@@ -2018,7 +2018,7 @@ ShellRoot {
             expanded: root.flyExpanded
             avatarSlot: composer.avatarSlot
             cardsDown: barWin.top
-            x: barWin.implicitWidth / 2 - width / 2
+            x: barWin.implicitWidth / 2 - width / 2 + (root.flyExpanded ? 0 : barWin.m.orbDX)   // off-centre near a side edge
             y: (barWin.top ? root.heroInset : barWin.implicitHeight - root.heroInset) - height / 2
             opacity: HL.idleOpacity(root.idleDim, root.expanded)
             Behavior on opacity { NumberAnimation { duration: 600; easing.type: Easing.InOutSine } }

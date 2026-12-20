@@ -28,9 +28,9 @@ t("default centre is bottom middle with caption room", () => {
 })
 t("orb centre is clamped so the whole orb stays on screen", () => {
     const c = L.clampOrbCenter(10, 5, 1920, 1080, 112)
-    assert.deepStrictEqual(c, { x: 320, y: 68 })
+    assert.deepStrictEqual(c, { x: 68, y: 68 })          // right into the corner (orb radius 56 + 12)
     const d = L.clampOrbCenter(5000, 5000, 1920, 1080, 112)
-    assert.deepStrictEqual(d, { x: 1600, y: 1012 })
+    assert.deepStrictEqual(d, { x: 1852, y: 1012 })
 })
 t("window margins put the orb centre 84 px from the bar-side edge", () => {
     const w = L.windowMargins(960, 980, 1920, 1080, 84, 700)
@@ -46,6 +46,13 @@ t("window margins never leave more than 16 px off screen", () => {
     assert.strictEqual(w.bottomMargin, -16)
     assert.strictEqual(w.left, -60)
     assert.strictEqual(L.windowMargins(5000, 500, 1920, 1080, 84, 700).left, 1220)
+})
+t("near a side edge the orb leaves the window's middle so it reaches the corner", () => {
+    const l = L.windowMargins(68, 1012, 1920, 1080, 84, 700)
+    assert.strictEqual(l.left, -60); assert.strictEqual(l.left + 380 + l.orbDX, 68)
+    const r = L.windowMargins(1852, 1012, 1920, 1080, 84, 700)
+    assert.strictEqual(r.left, 1220); assert.strictEqual(r.left + 380 + r.orbDX, 1852)
+    assert.strictEqual(L.windowMargins(960, 980, 1920, 1080, 84, 700).orbDX, 0)   // the middle: no shift
 })
 t("shade follows the wallpaper: 0.30 dark, 0.40 mid, 0.50 bright", () => {
     assert.strictEqual(L.shadeFromLuma(0.05), 0.30)

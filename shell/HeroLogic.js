@@ -26,11 +26,12 @@ function cardGap(orbSize) { return Math.round(orbSize / 2 + 14) }
 // Default orb centre when none is saved: bottom middle, caption room below it.
 function defaultCenter(sw, sh, orbSize) { return { x: sw / 2, y: sh - (orbSize / 2 + 44) } }
 
-// Keep the whole orb on screen and the window's margins within what Quickshell accepts.
+// Keep the whole orb on screen. It may go right up to the side edges: the window stays on screen and the orb moves off
+// the window's middle instead (windowMargins().orbDX), so a corner drop really lands in the corner.
 function clampOrbCenter(cx, cy, sw, sh, orbSize) {
     var r = orbSize / 2
     return {
-        x: clamp(cx, 320, Math.max(320, sw - 320)),
+        x: clamp(cx, r + 12, Math.max(r + 12, sw - r - 12)),
         y: clamp(cy, r + 12, Math.max(r + 12, sh - r - 12))
     }
 }
@@ -48,7 +49,9 @@ function windowMargins(cx, cy, sw, sh, inset, winH) {
     var top = cy < sh / 2
     var left = clamp(cx - WIN_W / 2, -60, sw - 700)
     var edge = top ? clamp(cy - inset, -16, sh - winH) : clamp(sh - cy - inset, -16, sh - winH)
-    return { top: top, left: left, topMargin: top ? edge : 0, bottomMargin: top ? 0 : edge }
+    // orbDX: how far the orb sits from the window's middle when the window could not follow it to a side edge
+    return { top: top, left: left, topMargin: top ? edge : 0, bottomMargin: top ? 0 : edge,
+             orbDX: cx - (left + WIN_W / 2) }
 }
 
 // Wallpaper luminance 0..1 -> vignette strength. 0.30 on dark, 0.40 mid, 0.50 bright, smooth in between.
