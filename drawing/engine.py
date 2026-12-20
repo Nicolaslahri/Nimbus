@@ -15,6 +15,7 @@ Events go out through emit("draw2", {...}) (the shell and windows hosts both lis
 """
 from __future__ import annotations
 
+import threading
 import time
 from dataclasses import replace
 from typing import Callable
@@ -36,8 +37,11 @@ class DrawEngine:
     def __init__(self, emit: Callable[[str, dict], None], make_sources: Callable[[], Sources],
                  monitors: Callable[[], list[Monitor]], now: Callable[[], float] = time.time,
                  frame: Callable[[], object] | None = None, reduced_motion: Callable[[], bool] | None = None,
-                 on_step: Callable[[str, int], None] | None = None):
+                 on_step: Callable[[str, int], None] | None = None, confirm_s: float = 0.0):
         self.emit = emit
+        self.confirm_s = confirm_s      # > 0: a draw is only "ok" once the overlay reports it put the drawing on a window
+        self._shown: dict[str, threading.Event] = {}
+        self._shown_lock = threading.Lock()
         self.make_sources = make_sources
         self.monitors = monitors
         self.now = now
@@ -72,7 +76,15 @@ class DrawEngine:
                 continue
             self.store.add(d)
             ids.append(sid)
+        waits = self._expect_shown(ids)
         self._emit_group_changes(ids)
+        for sid in self._unconfirmed(waits):    # the overlay never put it on a window: do not claim it is on screen
+            d = self.store.get(sid)
+            self.store.remove(sid)
+            self.emit("draw2", {"op": "remove", "id": sid, "fade": False})
+            ids.remove(sid)
+            failures.append(f"{sid} {d.shape if d else ''}: the overlay did not show it"
+                            f"{' on ' + d.screen if d and d.screen else ''} (no overlay window answered)".replace("  ", " "))
         if not ids:
             return {"ok": False, "why": "; ".join(failures)}
         out = {"ok": True, "ids": ids}
@@ -137,8 +149,37 @@ class DrawEngine:
         return {"ok": True, "group": g, "step": self.tutorial.current(g), "done": r["done"]}
 
     # ------------------------------------------------------------ overlay callbacks
+    def _expect_shown(self, ids: list[str]) -> dict[str, threading.Event]:
+        """Register the ids the overlay must confirm (before the upsert goes out, so a fast answer is not lost)."""
+        if self.confirm_s <= 0:
+            return {}
+        out = {}
+        with self._shown_lock:
+            for i in ids:
+                d = self.store.get(i)
+                if d is not None and self.store.on_show(d):     # a hidden tutorial step is not drawn yet: nothing to confirm
+                    out[i] = self._shown[i] = threading.Event()
+        return out
+
+    def _unconfirmed(self, waits: dict[str, threading.Event]) -> list[str]:
+        if not waits:
+            return []
+        end = time.monotonic() + self.confirm_s
+        for ev in waits.values():
+            ev.wait(max(0.0, end - time.monotonic()))
+        with self._shown_lock:
+            for i in waits:
+                self._shown.pop(i, None)
+        return [i for i, ev in waits.items() if not ev.is_set()]
+
     def cmd(self, o: dict) -> dict | None:
         c = o.get("cmd")
+        if c == "draw_shown":        # the overlay put drawing `id` on a window of monitor `screen`
+            with self._shown_lock:
+                ev = self._shown.get(str(o.get("id", "")))
+            if ev is not None:
+                ev.set()
+            return {"ok": True}
         if c == "draw_cleared":      # the user clicked a drawing away (id) or all are gone
             i = o.get("id")
             if i:

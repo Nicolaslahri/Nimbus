@@ -92,6 +92,7 @@ import converse  # noqa: E402  (follow-up window and barge-in)
 import dictation  # noqa: E402
 import quick  # noqa: E402
 import replies  # noqa: E402
+import truth  # noqa: E402  (never claim a success that did not happen; no repeated replies)
 import hotpath  # noqa: E402  (keeps the instant-command path off slow external calls)
 import turn_note  # noqa: E402  (the compact per-turn note)
 import routing  # noqa: E402  (which path a request takes: instant, text, fast model, full model)
@@ -4448,6 +4449,7 @@ class Task:
         self.cfg["ask_before"] = self.ask_before
         self.undos: list[str] = []  # what the user could undo from this task
         self.said = ""  # the last thing said to the user (kept for follow-ups)
+        self.honest = truth.Honesty()  # what this task said and saw: decides if "done" may be reported
         self.probes: list[tuple[str, bytes]] = []
         self.screen = d.screen
         self.hands = Hands(dry)
@@ -4832,6 +4834,13 @@ class Task:
         takes down the highlight, reports a failure in plain words (raw text goes to the log), then exit."""
         if self.finished:
             return
+        if outcome in ("done", "unverified"):
+            new, why = self.honest.verdict(outcome, self.said)  # the model's own look said NOT DONE / a step failed / it asked
+            if new != outcome:
+                log_line(f"exit {outcome} -> {new}: {why or 'asked the user'}")
+                outcome, verified = new, False
+                if new == "failed":
+                    plain, source = truth.failure_say(why), source or "app"
         self.finished = True
         for sid in list(self.open_steps):
             self.close_step(sid, "not_run")
@@ -7074,8 +7083,10 @@ class Task:
             if any(x.get("do") in ("spotify", "web_go", "open", "workspace", "open_chat", "type_in") for x in actions):
                 screen_gate.silent_clear(self.d)  # speed-live: a highlight belongs to the view it was drawn on; no visible step
             if actions[0].get("do") not in ("quick", "install", "script", "script_list", "script_new", "devops", "errhelp", "premiere_quick", "edit_video", "premiere_cmd", "files", "screen_text", "routine", "widget"):  # these say their own result
-                emit("say", say)
-            self.said = say
+                say = self.honest.say_once(say)  # the model's fallback must not repeat it
+                if say:
+                    emit("say", say)
+            self.said = say or self.said
             self.lean = "instant"
             try:
                 res = self.run_actions(actions, self.windows())
@@ -7465,6 +7476,7 @@ class Task:
                 emit("think", {"ms": round((time.time() - ts) * 1000), "first_ms": round(((first or [time.time()])[0] - ts) * 1000),
                                "look_ms": look_ms, "brain": type(brain).__name__, "see": reply.get("see", ""), "shot": shot_stats,
                                "model": self.model_name})
+                self.honest.turn(reply.get("see"), results)
                 if self.stopped:
                     break
                 if self.queued_media:
@@ -7483,9 +7495,15 @@ class Task:
                         else:
                             self.finish_ok(t0)
                         return
-                if reply.get("say"):
-                    emit("say", reply["say"])
-                    self.said = reply["say"]
+                line = reply.get("say") or ""
+                if line and reply.get("done"):  # never say "done" over a look that says NOT DONE
+                    out, why = self.honest.verdict("done", line)
+                    if out == "failed" and (truth.not_done_reason(reply.get("see")) or not results):
+                        line = truth.failure_say(why)
+                line = self.honest.say_once(line) if line else ""
+                if line:
+                    emit("say", line)
+                    self.said = line
                 if any("said no" in r for r in results):  # winfix-r3:models  a declined confirm ends the task: no model retry
                     emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
                     return
@@ -10313,7 +10331,7 @@ class Daemon:
                     emit("models", {"models": model_list(self.cfg), "model": self.model})
                     emit("setup", setup_state(self.cfg, self.bridge.up))
                 threading.Thread(target=go_key, daemon=True).start()
-            elif cmd in ("draw_cleared", "draw_click", "draw_step", "draw_expired", "ink_done", "pen_cancel"):
+            elif cmd in ("draw_shown", "draw_cleared", "draw_click", "draw_step", "draw_expired", "ink_done", "pen_cancel"):
                 drawing_host.cmd(self, o)   # the overlay reports a click, step, expiry or finished pen stroke
             elif cmd == "mcp":  # settings: tools from MCP servers (list / add / remove / toggle / import / test)
                 def go_mcp(o=o):

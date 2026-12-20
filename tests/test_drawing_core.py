@@ -505,8 +505,8 @@ class HostTests(unittest.TestCase):
         self.assertGreater(task.d.overlay_until, 0)
         r = json.loads(host.act(task, {"do": "draw_edit", "id": "d1", "patch": {"color": "danger"}}))
         self.assertTrue(r["ok"])
-        r = json.loads(host.act(task, {"do": "draw", "shape": "box", "at": {"mark": "nope"}}))
-        self.assertFalse(r["ok"])
+        with self.assertRaises(host.DrawFailed):    # a draw that did not happen fails the step (was: a green tick)
+            host.act(task, {"do": "draw", "shape": "box", "at": {"mark": "nope"}})
         host.act(task, {"do": "clear_drawing"})
         self.assertEqual(task.d.overlay_until, 0.0)
 

@@ -45,7 +45,7 @@ class FakeBrain:
     model = "claude-sonnet-5-5"
 
     def __init__(self, actions=None, say="Red circle drawn for 2 minutes.", boom=None, delay=0.0):
-        self.actions = actions if actions is not None else [{"do": "draw", "shape": "circle", "x": 1797, "y": 161, "r": 103, "seconds": 120}]
+        self.actions = actions if actions is not None else [{"do": "draw", "shape": "circle", "x": 1198, "y": 107, "r": 69, "seconds": 120}]
         self.say, self.boom, self.delay, self.turns, self.repeat = say, boom, delay, 0, False
 
     def ask(self, content, on_action=None):

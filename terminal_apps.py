@@ -93,6 +93,12 @@ def match(low: str) -> tuple[str, list[dict]] | None:
                  r"\1 \2", low)
     m = re.fullmatch(r"(?:please\s+)?(?:open|launch|start|run|show(?:\s+me)?)(?:\s+up)?\s+(?:the\s+|my\s+)?([a-z][a-z0-9-]*)"
                      r"(?:\s+(?:in|on|inside|with)\s+(?:a\s+|the\s+|my\s+)?(?:new\s+)?terminal|\s+please)?", low)
+    if not m:  # "open my terminal with btop", "open a terminal and run btop", "in my terminal open btop"
+        m = re.fullmatch(r"(?:please\s+)?(?:open|launch|start|run)(?:\s+up)?\s+(?:a\s+|the\s+|my\s+)?terminal"
+                         r"(?:\s+window)?\s+(?:with|and\s+(?:then\s+)?(?:open|run|start|launch)|then\s+(?:open|run|start|launch)|"
+                         r"running|and\s+show(?:\s+me)?)\s+(?:the\s+|my\s+)?([a-z][a-z0-9-]*)(?:\s+please)?", low) \
+            or re.fullmatch(r"(?:please\s+)?(?:in|inside)\s+(?:a\s+|the\s+|my\s+)?terminal,?\s+(?:open|launch|start|run)\s+"
+                            r"(?:the\s+|my\s+)?([a-z][a-z0-9-]*)(?:\s+please)?", low)
     if not m or m.group(1) not in TUI_APPS:
         return None
     app = m.group(1)

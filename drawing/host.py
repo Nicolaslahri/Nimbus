@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import os
 import socket
+import sys
 import threading
 import time
 
@@ -72,7 +73,19 @@ def dom_hooks(daemon):
     return dom_id, by_id
 
 
-def make(daemon, emit, hypr, active_window_address, marks_for=None) -> DrawEngine:
+def ui_marks(task) -> list[dict]:
+    """Controls of the native app in front (the accessibility snapshot the model's app_elements came from) as marks, so
+    {"at":{"text":"Save"}} finds a real control instead of failing for want of OCR. Boxes are layout points."""
+    snap = getattr(task, "ui", None) or {}
+    out = []
+    for e in snap.get("elements", []) if isinstance(snap, dict) else []:
+        b = e.get("box")
+        if b and len(b) == 4 and b[2] > 1 and b[3] > 1 and e.get("name"):
+            out.append({"id": f"m{e.get('n')}", "box": list(b), "name": e["name"]})
+    return out
+
+
+def make(daemon, emit, hypr, active_window_address, marks_for=ui_marks) -> DrawEngine:
     """The engine for a running daemon. `daemon.screen` is the monitor the model sees; the current task (if any) has
     the page element list and browser window; `marks_for(task)` may return ui marks (boxes in layout points)."""
 
@@ -94,8 +107,24 @@ def make(daemon, emit, hypr, active_window_address, marks_for=None) -> DrawEngin
                                        active=active_window_address() or "",
                                        dom_id=dom_id, dom_by_id=dom_by_id)
 
-    eng = DrawEngine(emit, make_sources, lambda: monitors_now(hypr), frame=lambda: daemon.screen_frame() if hasattr(daemon, "screen_frame") else None)
+    eng = DrawEngine(emit, make_sources, lambda: monitors_now(hypr), frame=lambda: daemon.screen_frame() if hasattr(daemon, "screen_frame") else None,
+                     confirm_s=confirm_seconds())
     return eng
+
+
+def confirm_seconds() -> float:
+    """How long a draw waits for the Quickshell overlay to say it is on a window (Linux shell only: the Windows and
+    mac hosts do not answer, so they are not asked). NIMBUS_DRAW_CONFIRM=0 turns it off."""
+    if not sys.platform.startswith("linux"):
+        return 0.0
+    try:
+        return max(0.0, float(os.environ.get("NIMBUS_DRAW_CONFIRM", "2.5")))
+    except ValueError:
+        return 2.5
+
+
+class DrawFailed(RuntimeError):
+    """A draw / draw_edit / draw_step the engine could not put on screen: the step must fail, not show a green tick."""
 
 
 def act(task, a: dict) -> str:
@@ -110,6 +139,8 @@ def act(task, a: dict) -> str:
         r = eng.step(int(a.get("dir", 1)), str(a.get("group", "")))
     else:
         r = eng.clear(a)
+    if isinstance(r, dict) and r.get("ok") is False:
+        raise DrawFailed(str(r.get("why") or "nothing was drawn"))
     task.d.overlay_until = time.time() + 3600 if eng.open() else 0.0
     task.d.overlay = eng.context()
     return json.dumps(r)
@@ -117,7 +148,7 @@ def act(task, a: dict) -> str:
 
 def cmd(daemon, o: dict) -> bool:
     """A command from the overlay (draw_click, draw_step, draw_expired, ink_done, pen_cancel, draw_cleared)."""
-    if o.get("cmd") in ("draw_click", "draw_step", "draw_expired", "ink_done", "pen_cancel", "draw_cleared"):
+    if o.get("cmd") in ("draw_shown", "draw_click", "draw_step", "draw_expired", "ink_done", "pen_cancel", "draw_cleared"):
         r = daemon.draw.cmd(o)
         daemon.overlay_until = time.time() + 3600 if daemon.draw.open() else 0.0
         daemon.overlay = daemon.draw.context()
