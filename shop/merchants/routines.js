@@ -42,7 +42,7 @@
     const cs = (el.ownerDocument.defaultView || window).getComputedStyle(el);
     if (cs.display === "none") return true;
     if (cs.visibility === "hidden" || cs.visibility === "collapse") return true;
-    if (parseFloat(cs.opacity) <= 0.01) return true;
+    if (parseFloat(cs.opacity) <= 0.001) return true;   // 0.01 is a common clickable overlay (Amazon Add to Cart); only invisible is hidden
     if (px(cs.fontSize) === 0) return true;
     if (cs.display === "contents") return false;
     const r = el.getBoundingClientRect();
@@ -246,13 +246,18 @@
     }
     return "";
   }
+  // The text of the elements an aria-labelledby names (a label drawn elsewhere, often marked aria-hidden for screen readers).
+  function labelledBy(doc, n) {
+    const ids = (n.getAttribute && n.getAttribute("aria-labelledby") || "").split(/\s+/).filter(Boolean).slice(0, 4);
+    return clean(ids.map((id) => { const e = doc.getElementById(id); return e ? e.textContent : ""; }).join(" "), 120);
+  }
   function elementsOp(doc, spec) {
     const payRe = re(spec.pay_re), advRe = re(spec.advance_re), advDeny = re(spec.advance_deny);
     const rows = [], rowOf = new Map();
     const capFirst = Math.min(spec.max === undefined ? 80 : spec.max, 120);
     for (const n of doc.querySelectorAll(STRONG + ", " + WEAK)) {
       if (rows.length >= capFirst) {   // past the cap only action controls are looked at, and cheaply first
-        const quick = clean(n.getAttribute("value") || n.getAttribute("aria-label") || (n.children.length > 4 ? "" : n.textContent), 40);
+        const quick = clean(n.getAttribute("value") || n.getAttribute("aria-label") || labelledBy(doc, n) || (n.children.length > 4 ? "" : n.textContent), 40);
         if (!ACTION_LABEL.test(quick)) continue;
       }
       const tag = n.tagName.toLowerCase();
@@ -268,7 +273,8 @@
       let kind, label;
       if (tag === "input" || tag === "textarea" || tag === "select") {
         kind = (t === "checkbox" || t === "radio") ? "choice" : ((t === "submit" || t === "button" || t === "reset") ? "button" : (tag === "select" ? "select" : "input"));
-        label = kind === "button" ? n.getAttribute("value") : (n.getAttribute("aria-label") || n.getAttribute("placeholder") || n.getAttribute("name") || "");
+        label = kind === "button" ? (n.getAttribute("value") || n.getAttribute("aria-label") || labelledBy(doc, n) || n.getAttribute("title") || "")
+                                  : (n.getAttribute("aria-label") || labelledBy(doc, n) || n.getAttribute("placeholder") || n.getAttribute("name") || "");
         if (sensitive) label = "[sensitive field]";
       } else {
         kind = (tag === "a" || n.getAttribute("role") === "link") ? "link" : "button";
