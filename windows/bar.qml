@@ -108,6 +108,11 @@ Item {
     readonly property bool heroActive: heroOrb && !alwaysShowBar
     readonly property bool heroCollapsed: heroActive && !expanded    // the cards read this: they show beside a lone orb
     readonly property real orbShade: orbAdaptiveShade && orbLuma >= 0 ? HL.shadeFromLuma(orbLuma) : 0.40
+    // Where the orb sits in the (always on-screen) window: off its middle near an edge or a corner (bridge.orbDX / orbDY,
+    // from the default spot; see bar.py place()), and in the top half of a screen the bar hangs from the window's top.
+    readonly property real orbDX: heroActive ? (bridge.orbDX || 0) : 0
+    readonly property real orbDY: heroActive ? (bridge.orbDY || 0) : 0
+    readonly property bool orbTop: heroActive && !!bridge.orbTop
     readonly property real orbInset: HL.orbInset(orbSize)   // orb centre, in from the bottom window edge (84 at 112 px)
     property bool showSettings: false
     property var schedJobs: []       // scheduler rows for JobsPanel
@@ -1457,7 +1462,7 @@ Item {
         id: stack
         anchors.fill: parent
         ui: root
-        down: false
+        down: root.orbTop                        // the orb sits in the top half of its screen: the bar and the cards open downward
         orbInset: root.orbInset
         gap: HL.cardGap(root.orbSize)            // the caption sits under the orb here, so it never pushes the cards
         edgeMargin: 8
@@ -1480,7 +1485,7 @@ Item {
         LiveStrip {
             id: liveStrip
             objectName: "liveStrip"
-            Layout.row: 5
+            Layout.row: stack.down ? 44 : 5
             ui: root
             items: live
             bg: feedback.bg
@@ -1494,7 +1499,7 @@ Item {
         Loader {
             id: wizardHost
             objectName: "wizardHost"
-            Layout.row: 6
+            Layout.row: stack.down ? 43 : 6
             Layout.fillWidth: true
             Layout.preferredHeight: item && item.shown ? item.implicitHeight : 0
             visible: item !== null && item.shown
@@ -1522,7 +1527,7 @@ Item {
         // Camera on: the same pill and card as the Linux island (shared files), in the bar's column.
         CameraDot {
             id: cameraPill
-            Layout.row: 7
+            Layout.row: stack.down ? 42 : 7
             ui: root
             open: cameraCard.visible
             Layout.alignment: Qt.AlignHCenter
@@ -1530,7 +1535,7 @@ Item {
         }
         CameraCard {
             id: cameraCard
-            Layout.row: 8
+            Layout.row: stack.down ? 41 : 8
             property bool shown: false
             ui: root
             visible: shown && cameraPill.visible
@@ -1541,30 +1546,30 @@ Item {
         }
 
         GestureHud {
-            Layout.row: 9
+            Layout.row: stack.down ? 40 : 9
             ui: root
             pillHeight: 48
             Layout.alignment: Qt.AlignHCenter
         }
-        RepoStack { id: repoStack; ui: root; Layout.row: 10 }
+        RepoStack { id: repoStack; ui: root; Layout.row: stack.down ? 39 : 10 }
 
-        GrantsCard { ui: root; Layout.row: 11 }
-        UI.WalletCards { id: walletCards; ui: root; host: walletHostObj; Layout.row: 25 }
-        UI.PremiereHost { id: premiereHostObj; ui: root; Layout.row: 27 }   // shows only while Premiere is the active app
-        DiagnoseCard { ui: root; Layout.row: 12 }
-        UsageCard { ui: root; Layout.row: 13 }
-        ProfileChip { ui: root; Layout.row: 14 }
+        GrantsCard { ui: root; Layout.row: stack.down ? 38 : 11 }
+        UI.WalletCards { id: walletCards; ui: root; host: walletHostObj; Layout.row: stack.down ? 24 : 25 }
+        UI.PremiereHost { id: premiereHostObj; ui: root; Layout.row: stack.down ? 22 : 27 }   // shows only while Premiere is the active app
+        DiagnoseCard { ui: root; Layout.row: stack.down ? 37 : 12 }
+        UsageCard { ui: root; Layout.row: stack.down ? 36 : 13 }
+        ProfileChip { ui: root; Layout.row: stack.down ? 35 : 14 }
 
         GoalPill {
             id: goalPill
-            Layout.row: 15
+            Layout.row: stack.down ? 34 : 15
             ui: root
         }
 
         // the jobs strip (Windows only): background jobs as buttons above the cards
         ListView {
             id: jobStrip
-            Layout.row: 4
+            Layout.row: stack.down ? 45 : 4
             visible: root.expanded && root.showResults && count > 0
             Layout.fillWidth: true; implicitHeight: 34; orientation: ListView.Horizontal
             clip: true; spacing: 6
@@ -1587,7 +1592,7 @@ Item {
         // ---- what went wrong, in plain words, with one fix (replaces the raw error line)
         Item {
             id: failSlot
-            Layout.row: 16
+            Layout.row: stack.down ? 33 : 16
             visible: stack.cardsOn && root.showResults && root.failData !== null && !root.busy
             Layout.fillWidth: true
             implicitHeight: failCard.implicitHeight
@@ -1603,7 +1608,7 @@ Item {
 
         Item {   // what is running (keep scrolling, skipping ads...) with a stop button
             id: loopSlot
-            Layout.row: 17
+            Layout.row: stack.down ? 32 : 17
             Layout.alignment: Qt.AlignHCenter
             visible: root.loopList.length > 0
             implicitWidth: loopPill.implicitWidth
@@ -1621,7 +1626,7 @@ Item {
         }
 
         LoopFeedback {
-            Layout.row: 18
+            Layout.row: stack.down ? 31 : 18
             note: root.loopNote
             event: root.loopEvent
             running: root.loopList.length > 0
@@ -1632,7 +1637,7 @@ Item {
         // ---- what changed and whether it was confirmed (Undo while it can be)
         Item {
             id: receiptSlot
-            Layout.row: 19
+            Layout.row: stack.down ? 30 : 19
             visible: stack.cardsOn && root.showResults && !root.busy && root.card === null && root.failData === null
                      && receiptCard.relevant && root.rawChange !== null
             Layout.fillWidth: true
@@ -1651,7 +1656,7 @@ Item {
 
         RunControls {
             id: controls
-            Layout.row: 20
+            Layout.row: stack.down ? 29 : 20
             Layout.fillWidth: true
             ui: root
             live: root.busy && root.expanded && !root.confirm
@@ -1660,13 +1665,13 @@ Item {
 
         QuickPalette {
             id: paletteCard
-            Layout.row: 21
+            Layout.row: stack.down ? 28 : 21
             ui: root
         }
 
         ConnectionNotice {
             id: connection
-            Layout.row: 22
+            Layout.row: stack.down ? 27 : 22
             ui: root
             conn: feedback.conn
             lost: feedback.restartLost
@@ -1679,7 +1684,7 @@ Item {
 
         JobsPanel {
             id: jobsPanel
-            Layout.row: 23
+            Layout.row: stack.down ? 26 : 23
             ui: root
             open: root.showJobs && root.expanded
             jobs: root.schedJobs
@@ -1690,7 +1695,7 @@ Item {
         // ---- the listener's state / "ignored: TV audio" peek (collapsed bar only; the open bar has its status line)
         ListenChip {
             ui: root
-            Layout.row: 24
+            Layout.row: stack.down ? 25 : 24
             visible: !root.expanded && text !== ""
             Layout.alignment: Qt.AlignHCenter
         }
@@ -1711,7 +1716,7 @@ Item {
             ui: root
             feedback: fbView
             visible: root.heroActive ? root.barShown : root.expanded
-            Layout.row: 100
+            Layout.row: stack.down ? 0 : 100
             Layout.fillWidth: true
             HoverHandler { id: barHover }
             // old look only: the face orb in its bordered disc, in the bar's left inset (the hero orb itself lands there otherwise)
@@ -1816,13 +1821,16 @@ Item {
         orbSize: root.orbSize
         expanded: root.flyExpanded
         avatarSlot: composer.avatarSlot
-        cardsDown: false
+        cardsDown: root.orbTop
         shade: root.orbShade
-        x: Math.round((root.width - width) / 2)
-        y: Math.round(root.height - root.orbInset - height / 2)
+        // off-centre only while collapsed (the open bar is the same as ever, the orb flies into its avatar slot)
+        x: Math.round((root.width - width) / 2 + (root.flyExpanded ? 0 : root.orbDX))
+        y: Math.round((root.orbTop ? root.orbInset - height / 2 : root.height - root.orbInset - height / 2) + (root.flyExpanded ? 0 : root.orbDY))
         // The orb sees the button come up over itself after a drag (the window moved under the cursor), which is also a
         // click for it: the drag flag swallows that one. It is cleared a moment after the drop, from either side (the
         // orb's release, or Python's "the window was dropped", which can come first), so the release is never a click.
+        onXChanged: root.maskSoon()      // a drop near an edge moves the orb inside the window: the click mask follows
+        onYChanged: root.maskSoon()
         property bool dragged: false
         Timer { id: dragDone; interval: 160; onTriggered: orbHero.dragged = false }
         onClicked: { if (!dragged) { root.expanded ? root.talkDown() : root.toggle() } }
@@ -1831,6 +1839,20 @@ Item {
         onDragStarted: { dragged = true; dragDone.stop(); bridge.startMove() }
         onDragReleased: dragDone.restart()
         onResetRequested: bridge.resetPosition()
+    }
+
+    // Tell bar.py the look and the orb's size: they decide where a dropped orb may go (see place() there)
+    Item {
+        visible: false
+        property bool hero: root.heroActive
+        property int px: root.orbSize
+        function push() {
+            if (typeof bridge.setHero === "function") bridge.setHero(hero)
+            if (typeof bridge.setOrbSize === "function") bridge.setOrbSize(px)
+        }
+        onHeroChanged: push()
+        onPxChanged: push()
+        Component.onCompleted: push()
     }
 
     // The window was dropped (bridge.moving went false, the position is saved): a new wallpaper is behind the orb now.
