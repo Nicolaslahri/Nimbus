@@ -6,7 +6,7 @@ import QtQuick.Layouts
 Rectangle {
     id: panel
     required property var ui
-    readonly property var pal: ui.palette
+    readonly property var pal: ui.quickPalette
     readonly property int rowH: 46
     readonly property bool symbols: ui.iconFont === true   // asked once by the root: Qt.fontFamilies() lists every font
     readonly property var glyphs: ({ command: "⚡", fill: "⚡", widget: "▣", app: "◧", file: "▤", routine: "↻", recent: "↺", ask: "✦" })

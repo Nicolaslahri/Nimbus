@@ -112,7 +112,7 @@ class PaletteQml(unittest.TestCase):
         self.pump()
 
     def pal(self):
-        return self.root.property("palette")
+        return self.root.property("quickPalette")
 
     def last(self, cmd):
         return [m for m in self.bridge.sent if m.get("cmd") == cmd][-1]

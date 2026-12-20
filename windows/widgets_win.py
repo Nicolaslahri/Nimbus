@@ -39,7 +39,12 @@ class WidgetWindow(QObject):
         self.view = QQuickView()
         self.view.setColor(Qt.transparent)
         self.view.setResizeMode(QQuickView.SizeRootObjectToView)
-        self.view.setSource(QUrl.fromLocalFile(str(mgr.host_qml)))
+        try:   # winfix-r5: no Python Qt log handler while QML loads (GIL deadlock), see qt_quiet.py
+            from qt_quiet import quiet_load
+        except ImportError:
+            from contextlib import nullcontext as quiet_load
+        with quiet_load():
+            self.view.setSource(QUrl.fromLocalFile(str(mgr.host_qml)))
         self.root = self.view.rootObject()
         self.mode = ""
         self.timer = QTimer(self)
