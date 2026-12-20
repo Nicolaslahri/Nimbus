@@ -17,6 +17,7 @@ import "settings_wiring2/models_extra.js" as WModelsExtra
 import "settings_wiring2/meetings.js" as WMeetings
 import "settings_wiring2/setup.js" as WSetup
 import "settings_wiring2/discover.js" as WDiscover
+import "settings_wiring2/routines.js" as WRoutines
 
 Item {
     id: win
@@ -163,6 +164,7 @@ Item {
         } else if (id === "meetings") { WMeetings.attach(ui, p, Qt)
         } else if (id === "setup") { WSetup.attach(ui, p, Qt)
         } else if (id === "discover") { WDiscover.attach(ui, p, Qt)
+        } else if (id === "routines") { WRoutines.attach(ui, p, Qt)
         }
         // other pages keep their own defaults until the daemon sends their data (see shell/ui/README.md)
     }
@@ -178,6 +180,7 @@ Item {
         {id: "phone", label: qsTr("Phone"), icon: "smartphone", source: "PhonePage.qml"},
         {id: "wallet", label: qsTr("Wallet"), icon: "account_balance_wallet", source: "WalletPage.qml"},
         {id: "meetings", label: qsTr("Meetings"), icon: "event_note", source: "MeetingsPage.qml"},
+        {id: "routines", label: qsTr("Routines"), icon: "playlist_play", source: "RoutinesPage.qml"},
         {id: "learned", label: qsTr("Learned"), icon: "psychology", source: "LearnedPage.qml"},
         {id: "widgets", label: qsTr("Widgets"), icon: "widgets", source: "WidgetsPage.qml"},
         {id: "profiles", label: qsTr("Profiles"), icon: "person", source: "ProfilesPage.qml"},

@@ -63,6 +63,9 @@ def load() -> dict:
             out[str(k)] = {"phrases": [str(p) for p in v.get("phrases", []) if isinstance(p, str)],
                            "steps": [str(s) for s in v["steps"] if isinstance(s, str) and s.strip()],
                            "created": v.get("created", 0)}
+            for extra in ("schedule", "job"):  # kept for the Settings editor (routines_ui.py): the schedule words and the scheduler job id
+                if isinstance(v.get(extra), str) and v[extra]:
+                    out[str(k)][extra] = v[extra]
     _cache["key"], _cache["data"] = key, out
     return json.loads(json.dumps(out))
 
@@ -345,7 +348,7 @@ def apply(a: dict, history: list[dict], resolver, confirm) -> str:
                 return f"You already have {MAX_ROUTINES} routines. Delete one first."
             fast, slow = check_steps(steps, resolver)
             existed = name in rs
-            rs[name] = {"phrases": rs.get(name, {}).get("phrases", []), "steps": steps, "created": time.time()}
+            rs[name] = {**rs.get(name, {}), "phrases": rs.get(name, {}).get("phrases", []), "steps": steps, "created": time.time()}
             save(rs)
             tail = ("all instant, no model needed" if not slow else
                     f"{len(slow)} will use the model: {slow[0]}" + ("…" if len(slow) > 1 else ""))

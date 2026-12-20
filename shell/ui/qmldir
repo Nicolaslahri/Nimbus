@@ -9,6 +9,7 @@ Announcer 1.0 Announcer.qml
 OnboardingWizard 1.0 OnboardingWizard.qml
 SetupPage 1.0 SetupPage.qml
 DiscoverPage 1.0 DiscoverPage.qml
+RoutinesPage 1.0 RoutinesPage.qml
 AnswerCards 1.0 AnswerCards.qml
 AppearancePage 1.0 AppearancePage.qml
 AudioPage 1.0 AudioPage.qml

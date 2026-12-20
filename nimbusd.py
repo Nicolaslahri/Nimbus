@@ -10576,6 +10576,14 @@ class Daemon:
                 emit("learned", lh.command(o))
             elif cmd == "macro":  # Settings > Learned > Macros: list, rename, delete (running is a normal "run <name>" request)
                 macros.ui_command(o, emit)
+            elif cmd == "routines":  # Settings > Routines: {op: list|save|duplicate|delete|run}; answers with routines_state (routines_ui.py)
+                import routines_ui
+                _rh = lambda o=o: routines_ui.handle(o, emit, lambda s: fast_path(s, self.bridge, False, ""), None,  # noqa: E731
+                                                 lambda text: self.start({"cmd": "run", "text": text}))
+                if o.get("op") == "run":
+                    _rh()
+                else:
+                    threading.Thread(target=_rh, daemon=True).start()
             elif cmd == "sticky":  # Settings > Widgets > sticky notes: list, new, text, tint, pin, item, add_item, move, delete
                 quick.stickies.ui_command(o, emit)
             elif cmd == "ctl" and self.goals is not None:  # {"cmd":"ctl","op":"pause|resume|stop|set|status","params":{}}
