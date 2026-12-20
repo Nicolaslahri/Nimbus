@@ -313,6 +313,15 @@ class Capture:
             cap.release()
 
 
+def _open_failure(dev: Device) -> str:
+    """Why a camera would not open, as one sentence. OpenCV only says "not opened": on Linux look at the node itself."""
+    if dev.backend == "v4l2":
+        if not os.access(dev.path, os.R_OK | os.W_OK):
+            return f"no permission to use {dev.path}: add this user to the video group and log in again"
+        return f"{dev.path} could not be opened, another program is probably using the camera: close it and try again"
+    return "could not open the camera"
+
+
 def open_device(device_id: str | None = None, w: int = 640, h: int = 480, fps: int = 15) -> Capture:
     cv2 = _cv2()
     if cv2 is None:
@@ -329,7 +338,7 @@ def open_device(device_id: str | None = None, w: int = 640, h: int = 480, fps: i
         raise CameraError("no camera found" if not device_id else f"camera {device_id} not found")
     def open_it():
         if dev.backend == "v4l2":
-            c = cv2.VideoCapture(dev.path, cv2.CAP_V4L2)
+            c = cv2.VideoCapture(dev.path, cv2.CAP_V4L2)   # OpenCV 5 warns "by name" and falls back to the index itself
         else:
             c = cv2.VideoCapture(int(dev.path), cv2.CAP_MSMF if dev.backend == "msmf" else cv2.CAP_DSHOW)
             if not c.isOpened() and dev.backend == "msmf":
@@ -358,6 +367,6 @@ def open_device(device_id: str | None = None, w: int = 640, h: int = 480, fps: i
         raise CameraError("the camera did not respond")
     if not cap.isOpened():
         cap.release()
-        raise CameraError("could not open the camera")
+        raise CameraError(_open_failure(dev))
     _apply_props(cv2, cap, w, h, fps, dev.backend)
     return Capture(cap)

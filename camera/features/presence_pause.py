@@ -31,6 +31,7 @@ PRESENT_TO_BACK = 2      # consecutive samples with a face before the user count
 STAY_S = 3.0             # back and still here for this long before media resumes
 SAMPLE_S = 1.0           # one look per second
 NO_FRAME_STOP = 15       # this many samples in a row without a usable frame: the camera is gone, stop
+MAX_BAD_TICKS = 5         # this many ticks (or detector calls) failing in a row: stop and say so, never watch nothing in silence
 TOAST_S = 20.0           # how long the "Paused while you were away" card stays up
 CALL_CHECK_S = 5.0
 EPS = 1e-6
@@ -310,13 +311,19 @@ class PresenceWatcher:
                 self._thread.start()
 
     def _run(self) -> None:
+        bad = 0
         while not self._stop.wait(SAMPLE_S):
             if not self.running:
                 return
             try:
                 self.tick()
-            except Exception:  # noqa: BLE001  (a bad frame must not kill the watch, but a dead camera ends it in tick)
-                pass
+                bad = 0
+            except Exception as e:  # noqa: BLE001  (one bad frame must not kill the watch; a tick that keeps failing must say so)
+                bad += 1
+                if bad >= MAX_BAD_TICKS:
+                    self.stop("error")
+                    self.say(f"Presence watching stopped: it kept failing ({type(e).__name__}).")
+                    return
 
     def stop(self, reason: str = "stopped") -> None:
         """Stop watching. Releases the camera, unmutes speech and forgets the counters. Media Nimbus paused stays
@@ -410,7 +417,12 @@ class PresenceWatcher:
         self._no_frame = 0
         try:
             n = int(self.detector.count(frame.data))
-        except Exception:  # noqa: BLE001
+            self._det_fails = 0
+        except Exception as e:  # noqa: BLE001
+            self._det_fails = getattr(self, "_det_fails", 0) + 1
+            if self._det_fails >= MAX_BAD_TICKS:   # a detector that never works would otherwise watch nothing in silence
+                self.stop("detector failed")
+                self.say(f"Presence watching stopped: the face detector failed ({type(e).__name__}).")
             return
         finally:
             frame = None   # the pixels are not kept
