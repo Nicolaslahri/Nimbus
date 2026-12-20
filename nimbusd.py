@@ -1286,7 +1286,8 @@ def ordinal_of(group: str) -> int:
     return _ORD[m.group(1)] if m else 0
 
 
-YT_RESULT_LINKS = "ytd-video-renderer a#video-title, ytd-rich-item-renderer a#video-title-link"
+YT_RESULT_LINKS = ("ytd-rich-item-renderer a#video-title-link, ytd-video-renderer a#video-title, ytd-grid-video-renderer a#video-title, "
+                   "yt-lockup-view-model h3 a[href*='/watch']")  # new YouTube layout (yt-lockup-view-model) too
 
 
 def deictic_media(low: str, ctx: "ScreenCtx | None"):

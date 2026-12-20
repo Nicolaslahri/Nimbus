@@ -218,3 +218,14 @@ class FencedNames(unittest.TestCase):
         els = [{"n": 1, "role": "link", "name": f("YouTube Premium Home")}, {"n": 5, "role": "link", "name": f("Home")}]
         self.assertEqual(I.find_element(els, "home")["n"], 5)
         self.assertEqual(I.unfence(f("Shorts")), "Shorts")
+
+
+class NthVideo(unittest.TestCase):
+    """Live 2026-12-20: "play the first video" took 6 s through the model; the old selector missed YouTube's new layout."""
+
+    def test_nth(self):
+        import instant_more as I
+        r = I.match("play the second video", True)
+        self.assertEqual(r[1][0]["nth"], 2)
+        self.assertIn("yt-lockup-view-model", r[1][0]["selector"])
+        self.assertIsNone(I.match("play the second video", False))

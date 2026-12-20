@@ -183,6 +183,14 @@ _BACK_TO = re.compile(r"^(?:please\s+)?(?:go\s+back\s+to|back\s+to|switch\s+(?:b
                       r"return\s+to)\s+(.+?)(?:\s+please)?$")
 _OPEN_MY = re.compile(r"^(?:please\s+)?(?:open|launch|start|show)(?:\s+up)?\s+(.+?)(?:\s+(?:in\s+this|here|for me|please))*$")
 _QUOTE = urllib.parse.quote_plus
+_ORD_N = {"first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5, "sixth": 6, "seventh": 7, "eighth": 8,
+          "ninth": 9, "tenth": 10, "1st": 1, "2nd": 2, "3rd": 3}
+_NTH_VIDEO = re.compile(r"^(?:please\s+)?(?:play|open|click(?:\s+on)?|watch|start)\s+(?:the\s+)?"
+                        r"(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|\d{1,2}(?:st|nd|rd|th)?)\s+"
+                        r"(?:video|one|result|clip)(?:\s+on\s+youtube)?$")
+# video titles on YouTube home, search and channel pages (old and new layouts), one per video, in page order
+_YT_TITLES = ("ytd-rich-item-renderer a#video-title-link, ytd-video-renderer a#video-title, "
+              "ytd-grid-video-renderer a#video-title, yt-lockup-view-model h3 a[href*='/watch']")
 
 
 def match(low: str, bridge_up: bool, ctx=None) -> tuple[str, list[dict]] | None:
@@ -190,6 +198,14 @@ def match(low: str, bridge_up: bool, ctx=None) -> tuple[str, list[dict]] | None:
     for everything here (`bridge_up`)."""
     low = re.sub(r"\s+", " ", (low or "").replace("’", "'").strip().rstrip(".!?").strip())
     if not low or not bridge_up or len(low) > 90:
+        return None
+    m = _NTH_VIDEO.match(low)
+    if m:   # "play the first video", "open the 3rd one": the Nth video title on the YouTube page in front
+        w = m.group(1)
+        n = _ORD_N.get(w) or int(re.sub(r"\D", "", w) or 0)
+        if 1 <= n <= 30:
+            return f"Playing video {n}", [{"do": "web_click_selector", "selector": _YT_TITLES, "nth": n,
+                                           "label": f"Video {n}"}]
         return None
     m = _PLAY_VIDEO.match(low)
     if m:
