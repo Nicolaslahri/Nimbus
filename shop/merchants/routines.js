@@ -362,6 +362,16 @@
         if (denied(n, spec)) return Object.assign(base, { ok: false, reason: "pay_control_denied" });
         if (disabled(n)) return Object.assign(base, { ok: false, reason: "disabled" });
         n.scrollIntoView({ block: "center" });
+        // A link that opens a new tab on the same site (a shop's product pages, live 2026-12-21 on Amazon) would leave
+        // Nimbus reading the old tab: follow it in this tab instead. Other sites' links keep their normal behaviour.
+        const a = n.closest ? n.closest("a[href]") : null;
+        if (a && (a.getAttribute("target") || "").toLowerCase() === "_blank") {
+          let u = null; try { u = new URL(a.getAttribute("href") || "", doc.location.href); } catch (e) {}
+          if (u && (u.protocol === "https:" || u.protocol === "http:") && u.origin === doc.location.origin) {
+            doc.location.assign(u.href);
+            return Object.assign(base, { ok: true, clicked: 1, same_tab: true });
+          }
+        }
         n.click();
         return Object.assign(base, { ok: true, clicked: 1 });
       }
