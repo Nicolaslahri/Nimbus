@@ -4,18 +4,21 @@ import QtQuick
 Canvas {
     id: wave
     required property var ui
-    property real amplitude: ui.listening || ui.hearing ? 5 + Math.min(1, ui.level * 2) * 17 : ui.busy ? 12 : 8
+    // Nimbus talking back: a calmer, warmer ribbon, only while it is actually speaking.
+    readonly property bool talking: ui.speaking === true && !ui.listening && !ui.hearing
+    property real amplitude: ui.listening || ui.hearing ? 5 + Math.min(1, ui.level * 2) * 17
+                           : talking ? 6 + Math.min(1, ui.speakLevel) * 8 : ui.busy ? 12 : 8
     Behavior on amplitude { NumberAnimation { duration: 100 } }
     property real phase: 0
     Timer {
         // Animates only while listening, hearing or working; idle it is drawn once and stays still (a Canvas is
         // painted on the CPU, and repainting it 20 times a second for nothing made the Windows bar sluggish).
-        readonly property bool live: wave.ui.listening || wave.ui.hearing || wave.ui.busy
+        readonly property bool live: wave.ui.listening || wave.ui.hearing || wave.ui.busy || wave.talking
         interval: live ? 33 : 50
         running: wave.visible && wave.opacity > 0 && live
         repeat: true
         onTriggered: {
-            wave.phase = (wave.phase + (wave.ui.busy ? 0.13 : wave.ui.listening ? 0.09 : 0.035)) % (Math.PI * 4)
+            wave.phase = (wave.phase + (wave.ui.busy ? 0.13 : wave.ui.listening ? 0.09 : wave.talking ? 0.07 : 0.035)) % (Math.PI * 4)
             wave.requestPaint()
         }
     }
@@ -24,11 +27,11 @@ Canvas {
         ctx.reset()
         const g = ctx.createLinearGradient(0, 0, width, 0)
         const hc = wave.ui.hc === true  // high contrast: plain white ribbons on pure black, no tinted blends
-        g.addColorStop(0, hc ? "rgba(255,255,255,0)" : "rgba(110,210,255,0)")
-        g.addColorStop(0.32, hc ? "#ffffff" : "#79dcff")
-        g.addColorStop(0.65, hc ? "#ffffff" : "#bc9cff")
-        g.addColorStop(0.84, hc ? "#ffffff" : "#f0b8ff")
-        g.addColorStop(1, hc ? "rgba(255,255,255,0)" : "rgba(197,156,255,0)")
+        g.addColorStop(0, hc ? "rgba(255,255,255,0)" : talking ? "rgba(255,210,147,0)" : "rgba(110,210,255,0)")
+        g.addColorStop(0.32, hc ? "#ffffff" : talking ? "#ffd293" : "#79dcff")
+        g.addColorStop(0.65, hc ? "#ffffff" : talking ? "#ffb4ca" : "#bc9cff")
+        g.addColorStop(0.84, hc ? "#ffffff" : talking ? "#ffc9a8" : "#f0b8ff")
+        g.addColorStop(1, hc ? "rgba(255,255,255,0)" : talking ? "rgba(255,180,202,0)" : "rgba(197,156,255,0)")
         ctx.strokeStyle = g
         for (let j = 0; j < 9; j++) {
             ctx.beginPath()
@@ -45,7 +48,8 @@ Canvas {
             ctx.stroke()
         }
     }
-    onAmplitudeChanged: if (!visible || opacity === 0) return; else if (!(ui.listening || ui.hearing || ui.busy)) requestPaint()
+    onTalkingChanged: requestPaint()
+    onAmplitudeChanged: if (!visible || opacity === 0) return; else if (!(ui.listening || ui.hearing || ui.busy || talking)) requestPaint()
     Component.onCompleted: requestPaint()
     onWidthChanged: requestPaint()
     Connections { target: wave.ui; function onHcChanged() { wave.requestPaint() } }

@@ -1297,6 +1297,43 @@ bridge tests are `python3 -m unittest tests/test_bridge.py tests/test_bridge_sec
 the store rules and `extension/scripts/package.sh` builds the upload zip. The Web Store listing text, permission justifications and privacy policy draft are
 in [`extension/STORE.md`](extension/STORE.md). Nothing is ever submitted automatically.
 
+## Talkback (optional)
+
+Nimbus can speak its replies: short, calm, a little dry. It is **off by default**. Turn it on with **Speak replies** in
+Settings > Voice, or say "talk to me" (and "stop talking" to turn it off), or set `"tts": {"enabled": true}` in
+`config.json`. While it is off nothing is loaded and no thread runs.
+
+**Settings > Voice** lists what this computer really has: the Kokoro voices, Pocket TTS, and any speech program already
+installed (eSpeak NG, Piper with a voice in `~/.config/nimbus/voices`, Windows' own voices through SAPI). Preview speaks
+a sample, Speed and Speak replies write straight to the `tts` block of `config.json`, and "Nimbus can't speak yet"
+only shows when no engine at all can load. When Kokoro is installed but its voices are not on disk, the page offers
+**Download voices (~350 MB)** instead, fetched once from `hexgrad/Kokoro-82M` on Hugging Face (the same source
+Talkback always used). Automatic never starts that download on its own, and picks a system speech program only when
+nothing better is ready.
+
+- **Voices:** Atlas (British male, butler style), Sterling (British male, an original blend), Isla (British female),
+  Aria (American female), Meera and Arjun (Hindi, beta; Hinglish lines are turned into Devanagari first), and Alba
+  (the CPU voice). Say "use Isla" or pick one in Settings > Voice, and use Preview to hear it. Speed is a slider here; volume
+  and formality (casual, polished, formal) are `tts.volume` and `tts.persona.formality` in `config.json`.
+- **Fast:** speech streams sentence by sentence. On a GPU the first audio starts in about 50 to 100 ms; on the CPU
+  Alba starts in about 250 ms, and Kokoro on the CPU in about a second.
+- **Never in the way:** the model loads in the background, nothing blocks the assistant, saying "stop" or speaking
+  cuts it off at once, music is lowered while it talks, and the listener ignores Nimbus's own voice.
+- **Local by default:** it needs `pip install kokoro soundfile` (GPU or CPU) or `pip install pocket-tts` (CPU), and
+  `espeak-ng` for Kokoro. The weights download once, with the Download voices button. The online engines (Edge TTS, OpenAI) are
+  never used unless you name them in `tts.engine` and enable them under `tts.online`.
+
+| Part | Licence |
+|---|---|
+| Kokoro-82M model, voices and `kokoro` library | Apache-2.0 |
+| Pocket TTS code (Kyutai) | MIT |
+| Pocket TTS weights and the Alba voice | CC-BY-4.0 (credit Kyutai) |
+| Pocket TTS voices `jean` and `cosette` | non-commercial; Nimbus never offers them |
+| Edge TTS, OpenAI TTS (opt-in, online) | your own account and their terms |
+
+The Hindi voices are beta and the Hinglish word list is small, so some words are read in English. Sterling is a
+blend of two Kokoro voices, not an imitation of any real person.
+
 ## Something not working?
 
 | Symptom | Try |

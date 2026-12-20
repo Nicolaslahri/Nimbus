@@ -38,6 +38,23 @@ ShellRoot {
     property var grants: null          // folder access state from nimbusd ("grants" event)
     property bool showGrants: false
     property var prompts: []           // saved prompt shortcuts ("prompts" event), for the "/" picker
+    // ---- talkback (spoken replies): the daemon owns the engine and its config (config.json "tts"); this only mirrors it
+    property var ttsInfo: null             // the daemon's `tts` event: engines, voices, speed, replies, download (see voice/talkback/page.py)
+    property bool speaking: false          // Nimbus is talking right now (drives the bar's wave)
+    property real speakLevel: 0.5          // 0..1 loudness, or 0.5 when the daemon does not report it
+    property string ttsPreviewing: ""      // voice id whose sample is playing
+    property string ttsMsg: ""
+    property bool readAnswers: false       // accessibility "read results aloud" (the a11y event)
+    function onTtsEvent(ev, d) {
+        d = d || {}
+        if (ev === "tts") ttsInfo = d
+        else if (ev === "tts_state") {
+            if (d.speaking !== undefined) { speaking = d.speaking === true; if (!speaking) speakLevel = 0.5 }
+            if (typeof d.level === "number") speakLevel = Math.max(0, Math.min(1, d.level))
+            if (typeof d.preview === "string") ttsPreviewing = d.preview
+            else if (d.speaking === false) ttsPreviewing = ""
+        } else if (ev === "tts_msg") ttsMsg = d.text || ""
+    }
     property var setup: null          // first-run checklist state from nimbusd ("setup" event)
     property var profile: null        // the current mode (Work, Gaming...) from nimbusd's "profile" event
     readonly property bool profilePtt: profile !== null && profile.voice === "ptt"
@@ -964,6 +981,8 @@ ShellRoot {
             else if (r.op === "list") { root.learnedItems = r.data || []; root.learnedMsg = r.data && r.data.length ? "" : "Nothing learned yet. Teach me with \u201cwhen I say \u2026\u201d or \u201cremember that \u2026\u201d." }
             else if (r.op === "stats") root.learnedStats = r.data || ({})
             else { root.learnedMsg = r.op === "undo" ? "Undone." : ""; root.toClient({cmd: "learn", op: "list", limit: 80}); root.toClient({cmd: "learn", op: "stats"}) }
+        } else if (o.ev === "tts" || o.ev === "tts_state" || o.ev === "tts_msg") {
+            root.onTtsEvent(o.ev, d)
         } else if (o.ev === "keys") {
             root.keys = d || []
         } else if (o.ev === "apis") {
@@ -1018,7 +1037,8 @@ ShellRoot {
                                     if (d.setup) root.setup = d.setup
                                     if (d.keys) root.keys = d.keys
                                     if (d.apis) root.apis = d.apis
-                                    if (d.usage) root.usage = d.usage }
+                                    if (d.usage) root.usage = d.usage
+                                    if (d.tts) root.onTtsEvent("tts", d.tts) }
             if (d.bridge !== undefined) root.bridgeUp = d.bridge
             if (d.connected !== undefined) root.bridgeUp = d.connected
             if (o.ev === "ready") root.toClient({ cmd: "widget_list" })
@@ -1311,6 +1331,7 @@ ShellRoot {
     function setA11y(d) {
         root.fs = Math.max(1, Math.min(2, d.text_scale || 1))
         root.hc = d.high_contrast === true
+        root.readAnswers = d.read_answers === true
     }
     function a11y(op, dir) { toClient({ cmd: "a11y", op: op, dir: dir || 0 }) }
     Shortcut { sequences: ["Ctrl+=", "Ctrl++"]; onActivated: root.a11y("text_step", 1) }
