@@ -511,16 +511,20 @@ Item {
     }
     property bool listenOnly: false     // "listen to me only", as last set from the Hotkeys page key
 
-    // winfix-r6: the first Enter after a fresh start was lost when something took keyboard focus from the field after the
-    // text went in (the first-run wizard / cards load and grab focus), so the text stayed and the next request merged
-    // into it. While the field holds a draft and has no focus, the window itself sends it; with focus the field's own
-    // Enter does (this one is off then, so nothing is sent twice).
+    // winfix-r6, r17: Enter must send the draft whatever has the keyboard. r6: the first Enter after a fresh start was lost
+    // when something took focus from the field after the text went in. r17: on the laptop Enter did nothing even with the
+    // cursor in the field (the arrow worked), so this window-level Enter is also on while the field has focus. It is safe:
+    // the field's own handler and this one cannot both run for one key press (a Shortcut consumes the press, or the
+    // field gets it), and send() ignores a second call (it clears the field and sets busy). Off while an IME is
+    // composing (Enter commits the composition), while the quick-actions list is open (Enter runs the highlighted
+    // action) and while a card that owns Enter is up (a permission or repo question).
     Shortcut {
         sequences: ["Return", "Enter"]
         context: Qt.WindowShortcut
         enabled: root.expanded && !root.busy && !root.wizardOpen && !root.settingsOpen && !root.confirm
-                 && !input.activeFocus && input.text.trim() !== ""
-        onActivated: root.send(input.text)
+                 && !(root.repo && root.repo.modal) && !paletteModel.open && !input.inputMethodComposing
+                 && input.text.trim() !== ""
+        onActivated: composer.submit()
     }
 
     // ---------------------------------------------------------------- onboarding host
@@ -1814,6 +1818,7 @@ Item {
         visible: root.heroActive
         ui: root; arc: arc
         orbSize: root.orbSize
+        idleFps: root.calm ? 12 : 30     // the resting orb is a JS-drawn Canvas: 60 fps for ever cost over a core on a laptop
         expanded: root.flyExpanded
         avatarSlot: composer.avatarSlot
         cardsDown: false

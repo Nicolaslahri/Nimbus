@@ -11,6 +11,11 @@ Rectangle {
     readonly property bool recording: ui.listening || ui.transcribing
     readonly property bool working: recording || ui.busy
     readonly property bool drafted: editor.text.trim() !== ""
+    // What Enter does: run the highlighted quick action while that list is open, else send the draft.
+    function submit() {
+        if (bar.ui.quickPalette.open && bar.ui.quickPalette.hasItems) bar.ui.quickPalette.runSelected()
+        else if (!bar.blocked) bar.ui.send(editor.text)
+    }
     readonly property bool blocked: ui.confirm !== null || (!!ui.repo && ui.repo.modal)
     // Typing "/" shows the saved prompt shortcuts that fit what is typed, in place of the button row.
     readonly property var matches: {
@@ -109,7 +114,13 @@ Rectangle {
                              : bar.ui.status === "Loading speech model…" && !bar.ui.voiceReady ? bar.ui.status : "Ask " + bar.ui.assistantName + " anything…"
             Accessible.name: "Ask " + bar.ui.assistantName
             Accessible.description: placeholderText
-            onAccepted: bar.ui.quickPalette.open && bar.ui.quickPalette.hasItems ? bar.ui.quickPalette.runSelected() : bar.ui.send(text)
+            onAccepted: bar.submit()
+            // Enter and the numpad Enter, spelled out. The TextField's own `accepted` is not relied on alone: on Windows
+            // the first Enter was seen to do nothing while the click on the arrow worked. A specific key handler is
+            // accepted on its own, so the field never also fires onAccepted for the same press (nothing is sent twice,
+            // and send() ignores a second call anyway: it clears the field and marks the run busy).
+            Keys.onReturnPressed: (e) => bar.submit()
+            Keys.onEnterPressed: (e) => bar.submit()
             onTextEdited: {
                 if (bar.ui.quickPalette.open) bar.ui.quickPalette.search(text)
                 else if (bar.ui.showSettings) bar.ui.showSettings = false

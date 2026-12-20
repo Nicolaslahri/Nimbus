@@ -83,6 +83,7 @@ Item {
         if (Math.abs(p.x - slotPt.x) > 0.01 || Math.abs(p.y - slotPt.y) > 0.01) slotPt = p
     }
     onExpandedChanged: {
+        settling = true; settleTimer.restart()
         syncSlot()
         if (reduced) xfade.restart()
         if (expanded) { orbHover = false; chipHover = false }
@@ -90,14 +91,20 @@ Item {
     }
     onAvatarSlotChanged: syncSlot()
     // the bar is still settling (arrive scale) while the orb lands: follow the slot every frame, only then
-    FrameAnimation { running: root._fly > 0.001 || root.expanded; onTriggered: root.syncSlot() }
+    // Every frame only while the orb is flying or the bar is still settling (about 0.6 s). A FrameAnimation that keeps
+    // running ticks at the display rate (240 Hz on some panels) and keeps the whole window repainting; once the bar has
+    // settled a slow timer is enough to follow the slot.
+    property bool settling: false
+    Timer { id: settleTimer; interval: 700; onTriggered: root.settling = false }
+    FrameAnimation { running: root.settling || (root._fly > 0.001 && root._fly < 0.999); onTriggered: root.syncSlot() }
+    Timer { interval: 120; repeat: true; running: root.expanded && !root.settling; onTriggered: root.syncSlot() }
 
     // ---------------------------------------------------------------- hover, press, chip timing
     property bool orbHover: false
     property bool chipHover: false
     property bool hoverOn: false                // debounced: chip appears 150 ms after the pointer arrives
     onHoveredChanged: {
-        if (hovered) { offTimer.stop(); onTimer.restart(); if (!expanded && !ghost) root.forceActiveFocus() }
+        if (hovered) { offTimer.stop(); onTimer.restart(); if (!expanded && !ghost && !(ui && ui.input && ui.input.activeFocus)) root.forceActiveFocus() }   // never takes the keyboard from a field with a draft
         else { onTimer.stop(); offTimer.restart() }
     }
     Timer { id: onTimer; interval: 150; onTriggered: root.hoverOn = true }
