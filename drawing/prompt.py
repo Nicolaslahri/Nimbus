@@ -2,7 +2,10 @@
 from . import schema
 
 _TEMPLATE = """\
-Draw on the user's screen to point things out. Name the target, do not guess pixels:
+Draw on the user's screen ONLY when the user asks you to point at, show, find, circle, highlight or mark something there.
+Never draw to answer, confirm or chat ("can you hear me", "yes"): reply in "say" with no draw. Every draw needs an "at"
+target (a draw with only "text" and no "at" is invalid); with no target to name, do not draw.
+Name the target, do not guess pixels:
   {"do":"draw","shape":"circle","at":{"n":12}}        page element number n (from the page list)
   {"do":"draw","shape":"box","at":{"mark":"m7"}}      a control from the marks list
   {"do":"draw","shape":"underline","at":{"text":"Save"}}   words on screen (add "near":[x,y] or "nth":2 if it shows twice)

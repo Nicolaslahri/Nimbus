@@ -122,8 +122,66 @@ def ocr_provider(image_path: str, shot: ShotMap) -> Callable[[], list[Word]]:
     return get
 
 
+OCR_INSTALL_HINT = "sudo pacman -S tesseract tesseract-data-eng (Arch) or sudo apt install tesseract-ocr (Debian, Ubuntu)"
+
+
+def ocr_available() -> bool:
+    """Text search on the screen needs the tesseract program (called directly: no pytesseract, no gi) and grim."""
+    return bool(shutil.which("tesseract") and shutil.which("grim"))
+
+
+def _png_width(data: bytes) -> int:
+    return int.from_bytes(data[16:20], "big") if data[:8] == b"\x89PNG\r\n\x1a\n" and len(data) > 24 else 0
+
+
+def words_from_tsv_layout(tsv: str, shot: ShotMap, scale: float) -> list[Word]:
+    """Tesseract TSV of a grab of the whole monitor (image px; scale = image px per layout point) -> Words in layout points."""
+    out = []
+    for r in csv.DictReader(io.StringIO(tsv), delimiter="\t", quoting=csv.QUOTE_NONE):
+        try:
+            txt, conf = (r.get("text") or "").strip(), float(r.get("conf", -1))
+            if not txt or conf < 0:
+                continue
+            x, y, w, h = (float(r[k]) / scale for k in ("left", "top", "width", "height"))
+            out.append(Word(txt, Box(shot.x + x, shot.y + y, max(w, 1.0), max(h, 1.0), shot.name, "ocr"), conf / 100.0))
+        except (ValueError, KeyError, TypeError, ZeroDivisionError):
+            continue
+    return out
+
+
+def screen_ocr_provider(shot: ShotMap, run=subprocess.run, timeout: float = 20.0) -> Callable[[], list[Word]] | None:
+    """Lazy OCR of the monitor the model sees (Linux: grim grab piped to the tesseract CLI, cached after the first call
+    for a few seconds). None when tesseract or grim is missing: the anchor error then says so in plain words."""
+    if not ocr_available():
+        return None
+    import tempfile
+    import time
+    cache: list = []
+
+    def get() -> list[Word]:
+        if cache and time.time() - cache[0] < 3.0:
+            return cache[1]
+        words: list[Word] = []
+        geo = f"{round(shot.x)},{round(shot.y)} {round(shot.w)}x{round(shot.h)}"
+        try:
+            png = run(["grim", "-g", geo, "-t", "png", "-"], capture_output=True, timeout=15).stdout
+            width = _png_width(png)
+            if width:
+                with tempfile.NamedTemporaryFile(suffix=".png") as f:
+                    f.write(png)
+                    f.flush()
+                    tsv = run([shutil.which("tesseract") or "tesseract", f.name, "-", "--psm", "11", "tsv"], capture_output=True,
+                              text=True, timeout=timeout, encoding="utf-8", errors="replace").stdout
+                words = words_from_tsv_layout(tsv, shot, width / max(shot.w, 1.0))
+        except (OSError, subprocess.SubprocessError):
+            words = []
+        cache[:] = [time.time(), words]
+        return words
+    return get
+
+
 def build_sources(shot: ShotMap, *, page=None, win=None, marks=None, clients=None, active="", image_path="",
-                  words=None, dom_id=None, dom_by_id=None, elements=None, labels=None) -> Sources:
+                  words=None, dom_id=None, dom_by_id=None, elements=None, labels=None, screen_ocr=False) -> Sources:
     """The Sources for one request. Everything optional."""
     name = shot.name
     src = Sources(shot=shot)
@@ -139,7 +197,7 @@ def build_sources(shot: ShotMap, *, page=None, win=None, marks=None, clients=Non
     if clients is not None:
         src.windows = windows_provider(clients, active, name)
         src.window_at = window_at_provider(clients, name)
-    src.words = words or (ocr_provider(image_path, shot) if image_path else None)
+    src.words = words or (ocr_provider(image_path, shot) if image_path else None) or (screen_ocr_provider(shot) if screen_ocr else None)
     src.dom_id, src.dom_by_id = dom_id, dom_by_id
     boxes: list[Box] = []
     if page and win:

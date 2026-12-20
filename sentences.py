@@ -499,6 +499,12 @@ def _make_sentence(entry, lists) -> dict:
             "wait": bool(entry.get("wait")), "pats": pats, "rank": min(p[1] for p in pats)}
 
 
+# Built-in quicklink names that are everyday English words: "drive mode plus quick shell GUI" or "images of the sea" is a
+# sentence, not a search. Without a verb ("search drive for x", "open drive") they are not matched.
+PLAIN_WORD_LINKS = frozenset({"drive", "images", "calendar", "translate", "arch", "crates"})
+BARE_LINK_MAX_WORDS = 6   # "yt lo-fi beats": a short query; a long sentence starting with a name is not a search
+
+
 def _build_link_rx(b: Book) -> None:
     names: dict[str, str] = {}
     for key, v in b.links.items():
@@ -510,7 +516,7 @@ def _build_link_rx(b: Book) -> None:
     def alt(keys):
         return "|".join(re.escape(n).replace(r"\ ", r"\s+") for n in sorted(keys, key=len, reverse=True))
     qkeys = {n for n, k in names.items() if "{query" in b.links[k]["url"]}
-    short = {n for n in qkeys if n == names[n]}
+    short = {n for n in qkeys if n == names[n] and not (n in PLAIN_WORD_LINKS and b.links[n] == DEFAULT_LINKS.get(n))}
     if short:
         b.link_rx["bare"] = re.compile(rf"^(?P<k>{alt(short)})\s+(?:for\s+)?(?P<q>.+)$", re.I)
     if qkeys:
@@ -576,6 +582,8 @@ def find_link(text: str, b: Book | None = None):
         if which == "open":
             return key, (_origin(url) if "{query" in url else url), ""
         q = m.group("q").strip()
+        if which == "bare" and len(q.split()) > BARE_LINK_MAX_WORDS:
+            continue
         if q:
             return key, fill_url(url, q), q
     return None

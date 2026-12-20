@@ -13,6 +13,8 @@ intents.py decides what a phrase means; this module turns that into the same act
 """
 from __future__ import annotations
 
+import re
+
 from . import intents
 from .intents import Intent
 
@@ -141,3 +143,14 @@ def run(engine, text: str) -> dict | None:
         engine.emit("draw2", {"op": "pen_finish"})     # the overlay answers with ink_done and its strokes
         return {"do": do, "ok": True}
     return None
+
+
+_ASKS_TO_DRAW = re.compile(
+    r"\b(?:draw|circle|circled|highlight|underline|outline|box|arrow|annotate|spotlight|sketch|mark|ring)\b|"
+    r"\bpoint\s+(?:to|at|out)\b|\bshow\s+me\s+where\b", re.I)
+
+
+def asks_to_draw(text: str) -> bool:
+    """True when the user's own words ask for something to be drawn / highlighted / pointed at. A draw the model adds to a
+    plain answer ('Can you hear me?') is decoration: if it has no target it is dropped, not a failed task."""
+    return bool(_ASKS_TO_DRAW.search(text or ""))

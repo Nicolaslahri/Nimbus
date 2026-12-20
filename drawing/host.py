@@ -105,7 +105,8 @@ def make(daemon, emit, hypr, active_window_address, marks_for=ui_marks) -> DrawE
         clients = clients_now(hypr)
         return providers.build_sources(shot, page=page, win=win, marks=marks, clients=clients,
                                        active=active_window_address() or "",
-                                       dom_id=dom_id, dom_by_id=dom_by_id)
+                                       dom_id=dom_id, dom_by_id=dom_by_id,
+                                       screen_ocr=sys.platform.startswith("linux"))
 
     eng = DrawEngine(emit, make_sources, lambda: monitors_now(hypr), frame=lambda: daemon.screen_frame() if hasattr(daemon, "screen_frame") else None,
                      confirm_s=confirm_seconds())
