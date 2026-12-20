@@ -61,21 +61,24 @@ QtObject {
     }
 
     // ---------- neutral palette ----------
-    readonly property color bg:            pick("#14161e", "#f4f5f9", "#000000")
-    readonly property color surfaceBase:   pick("#1b1d28", "#ffffff", "#000000")
+    readonly property color bg:            pick("#0a0b10", "#f4f5f9", "#000000")
+    readonly property color surfaceBase:   pick("#10121a", "#ffffff", "#000000")
     readonly property real  surfaceAlpha:  (reduceTransparency || hc) ? 1.0 : 0.96
     readonly property color surface:       Qt.alpha(surfaceBase, surfaceAlpha)
-    readonly property color surfaceRaised: pick("#232636", "#eceef5", "#1a1a1a")
-    readonly property color surfaceInput:  pick("#11131b", "#ffffff", "#000000")
-    readonly property color stroke:        pick("#2c3040", "#d9dce8", "#ffffff")
+    readonly property color surfaceRaised: pick("#1a1d29", "#eceef5", "#1a1a1a")
+    readonly property color surfaceInput:  pick("#0b0c12", "#ffffff", "#000000")
+    readonly property color stroke:        pick("#232736", "#d9dce8", "#ffffff")
     readonly property color strokeStrong:  pick("#6e7190", "#6b6f86", "#ffffff")
     readonly property color text:          pick("#f5f5ff", "#14161f", "#ffffff")
-    readonly property color textDim:       pick("#b0b4ce", "#4a4e63", "#ffffff")
-    readonly property color textFaint:     pick("#8b90ad", "#62667c", "#e0e0e0")
+    readonly property color textDim:       pick("#aab0c6", "#4a4e63", "#ffffff")
+    readonly property color textFaint:     pick("#8a91a8", "#62667c", "#e0e0e0")
     readonly property color success:       pick("#8fe3b5", "#1a6b43", "#3ff23f")
     readonly property color warning:       pick("#ffca89", "#8a5300", "#ffff00")
     readonly property color danger:        pick("#ff899c", "#b3202f", "#ff7f7f")
     readonly property color textOnDanger: readable(danger)
+    // the bloom sheet: one dark glass pane with a hairline edge (settings window)
+    readonly property color sheet:         pick(Qt.rgba(0.039, 0.043, 0.063, reduceTransparency ? 1 : 0.97), "#f4f5f9", "#000000")
+    readonly property color sheetEdge:     pick(Qt.rgba(1, 1, 1, 0.09), "#d9dce8", "#ffffff")
     readonly property color scrim:         pick(Qt.rgba(0, 0, 0, 0.45), Qt.rgba(0, 0, 0, 0.25), Qt.rgba(0, 0, 0, 0.8))
 
     // ---------- accent (spent only on state) ----------
@@ -112,6 +115,7 @@ QtObject {
         readonly property int sm: 8
         readonly property int md: Math.max(8, Math.min(16, root.rounding))
         readonly property int lg: 16
+        readonly property int xl: 28           // the bloom sheet (settings window)
     }
     function pill(h) { return h / 2 }
     readonly property int hit: Type.scale >= 1.3 ? 44 : 32

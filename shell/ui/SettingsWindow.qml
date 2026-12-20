@@ -2,10 +2,12 @@ import QtQuick
 import QtQuick.Layouts
 import "c"
 import "SettingsWindow"
+import "settings_groups"
 
-// Settings app shell: fills a real window (min 640x480). Navigation pane (search + SideNav) on the
-// left, one rounded content pane on the right (Windows NavigationView layout; on Hyprland the
-// window corners come from the compositor, the 16 px outline here only draws the border).
+// Settings app shell, bloom look: fills a real window (min 640x480). Left rail: the orb (it changes with the section),
+// search, and the six groups (settings_groups/GroupNav, one open at a time, a strand and a bead down to the chosen
+// section). Right: a big light title, one line of what the page holds, then the real page. One dark glass sheet; on
+// Hyprland the window corners come from the compositor, the outline here only draws the border.
 //
 //   In:   sections [{id,label,icon,badge?,badgeTone?,source?}], current, query,
 //         searchIndex [{section,key,label,keywords?,hint?}], indexLoading, indexError,
@@ -17,7 +19,7 @@ import "SettingsWindow"
 //   Calls: focusSearch(), focusNav(), openSection(id, key)   deep links: ui.openSettings("hotkeys")
 //   Keys: Ctrl+F search, Up/Down + Enter pick a result, PageUp/PageDown previous/next section,
 //         Ctrl+Comma is handled by the host (it opens/focuses this window), Esc clears search then closes.
-//   A11y: SideNav is a tab list, content pane is a labelled Pane per section, the search results are a
+//   A11y: GroupNav is a tab list, content pane is a labelled Pane per section, the search results are a
 //         list with "n of m", section and result counts go through Announcer (polite, debounced).
 //   Page contract: see SettingsWindow/SettingsPage.qml (sectionId, query, focusSetting(key)).
 FocusScope {
@@ -47,10 +49,15 @@ FocusScope {
     // what is shown; follows `current`, also changed by the user without breaking a host binding
     property string shown: current
     onCurrentChanged: shown = current
+    // the orb's scenes that play once settle back to "ready" after their length
+    property bool sceneSettled: false
+    onShownChanged: { sceneSettled = false; var t = grouping.once[grouping.sceneFor(shown)]; if (t) settle.interval = 1000 * t; if (t) settle.restart(); else settle.stop() }
+    Timer { id: settle; onTriggered: root.sceneSettled = true }
     readonly property bool searching: search.text.trim() !== ""
     readonly property int shownIndex: indexOf(shown)
+    readonly property string groupName: { var gi = grouping.groupIndexOf(shown); return gi >= 0 ? grouping.groups[gi].g : "" }
     readonly property string shownLabel: shownIndex >= 0 ? sections[shownIndex].label : ""
-    readonly property int navW: Math.min(260, Math.round(200 * Math.max(1, Type.scale)))
+    readonly property int navW: Math.min(280, Math.round(210 * Math.max(1, Type.scale)))
 
     readonly property var defaultSections: [
         {id: "general", label: qsTr("General"), icon: "tune"},
@@ -130,6 +137,7 @@ FocusScope {
 
     Component.onCompleted: { if (fx.query !== undefined) search.text = fx.query; nav.forceActiveFocus() }
 
+    SettingsGroups { id: grouping; sections: root.sections }
     Announcer { id: ann }
     Accessible.role: Accessible.Pane
     Accessible.name: qsTr("Nimbus settings")
@@ -147,20 +155,29 @@ FocusScope {
     Shortcut { sequence: "Ctrl+PgDown"; onActivated: root.go(1) }
     Shortcut { sequence: "Ctrl+PgUp"; onActivated: root.go(-1) }
 
+    // ---- the sheet: one dark glass pane (bloom look)
     Rectangle {
         anchors.fill: parent
-        color: Theme.bg
-        radius: Theme.r.lg
+        color: Theme.sheet
+        radius: Theme.r.xl
         border.width: 1
-        border.color: Theme.hc ? Theme.text : Theme.stroke
+        border.color: Theme.hc ? Theme.text : Theme.sheetEdge
     }
+    MouseArea { anchors.fill: parent; z: -1 }       // the sheet swallows clicks meant for what is under it
 
-    // ---- navigation pane ----
+    // ---- the rail: orb that follows the section, search, six groups with a strand and a bead
     ColumnLayout {
         id: navPane
-        anchors { left: parent.left; top: parent.top; bottom: parent.bottom; leftMargin: 8; topMargin: 16; bottomMargin: 12 }
+        anchors { left: parent.left; top: parent.top; bottom: parent.bottom; leftMargin: 20; topMargin: 22; bottomMargin: 14 }
         width: root.navW + 8
         spacing: 12
+        RailHead {
+            id: railHead
+            Layout.fillWidth: true
+            Layout.preferredHeight: implicitHeight
+            scene: grouping.once[grouping.sceneFor(root.shown)] && root.sceneSettled ? "ready" : grouping.sceneFor(root.shown)
+            name: root.groupName
+        }
         TextField {
             id: search
             Layout.fillWidth: true
@@ -181,15 +198,33 @@ FocusScope {
             }
             onTextChanged: results.activeIndex = 0
         }
-        SideNav {
-            id: nav
+        Flickable {
+            id: navFlick
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.minimumHeight: 120
-            items: root.sections
-            navWidth: root.navW
-            focus: true
-            onNavigate: function (id) { root.shown = id; root.navigate(id); ann.announce(qsTr("%1 settings").arg(root.shownLabel)); if (root.searching) search.text = "" }
+            contentWidth: width
+            contentHeight: nav.implicitHeight
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            interactive: contentHeight > height
+            function reveal() {
+                var y0 = nav.y + 4 + nav.beadTarget - nav.rowH, y1 = y0 + nav.rowH * 2
+                if (y0 < contentY) contentY = Math.max(0, y0)
+                else if (y1 > contentY + height) contentY = Math.min(Math.max(0, contentHeight - height), y1 - height)
+            }
+            Connections { target: nav; function onBeadTargetChanged() { navFlick.reveal() } }
+            onHeightChanged: reveal()
+            Component.onCompleted: reveal()
+            GroupNav {
+                id: nav
+                width: navFlick.width
+                groups: grouping.groups
+                tint: railHead.tintText
+                navWidth: root.navW
+                focus: true
+                onNavigate: function (id) { root.shown = id; root.navigate(id); ann.announce(qsTr("%1 settings").arg(root.shownLabel)); if (root.searching) search.text = "" }
+            }
         }
         Binding { target: nav; property: "current"; value: root.shown }
         Label {
@@ -201,33 +236,45 @@ FocusScope {
             Layout.fillWidth: true
         }
     }
+    Rectangle { x: navPane.x + navPane.width + 10; y: 30; width: 1; height: parent.height - 60; color: Theme.hc ? Theme.text : Theme.sheetEdge }
 
-    // ---- content pane ----
-    Rectangle {
+    // ---- the page: big light title, one line of what it holds, then the real page
+    Item {
         id: content
-        anchors { left: navPane.right; right: parent.right; top: parent.top; bottom: parent.bottom; leftMargin: 4; rightMargin: 8; topMargin: 8; bottomMargin: 8 }
-        radius: Theme.r.md
-        color: Theme.surface
-        border.width: 1
-        border.color: Theme.hc ? Theme.text : Theme.stroke
+        anchors { left: navPane.right; right: parent.right; top: parent.top; bottom: parent.bottom; leftMargin: 22; rightMargin: 16; topMargin: 10; bottomMargin: 14 }
         clip: true
         Accessible.role: Accessible.Pane
         Accessible.name: root.searching ? qsTr("Search results") : qsTr("%1 settings").arg(root.shownLabel)
 
-        RowLayout {
+        Item {
             id: head
-            anchors { left: parent.left; right: parent.right; top: parent.top; leftMargin: Theme.pagePad; rightMargin: 12; topMargin: 8 }
-            height: Math.max(56, headTitle.implicitHeight + 24)
-            spacing: 8
-            Label {
+            anchors { left: parent.left; right: parent.right; top: parent.top; leftMargin: Theme.pagePad; rightMargin: 4 }
+            height: headTitle.implicitHeight + (headBlurb.visible ? headBlurb.implicitHeight : 0) + 36
+            Text {
                 id: headTitle
-                Layout.fillWidth: true
+                anchors { left: parent.left; right: closeBtn.left; top: parent.top; topMargin: 18 }
                 text: root.searching ? qsTr("Search") : root.shownLabel
-                role: "title"
-                wrapMode: Text.NoWrap; elide: Text.ElideRight
+                color: Theme.text
+                font: Qt.font({ families: Type.families, pixelSize: Math.round(34 * Type.scale), weight: Font.ExtraLight, letterSpacing: -0.5 })
+                elide: Text.ElideRight
                 Accessible.role: Accessible.Heading
+                Accessible.name: text
             }
-            IconButton { visible: root.showClose; iconName: "close"; tip: qsTr("Close settings"); onClicked: root.close() }
+            Label {
+                id: headBlurb
+                anchors { left: parent.left; right: closeBtn.left; top: headTitle.bottom; topMargin: 2; rightMargin: 12 }
+                visible: !root.searching && text !== ""
+                text: grouping.blurbFor(root.shown)
+                role: "bodyLg"; dim: true
+                wrapMode: Text.NoWrap; elide: Text.ElideRight
+            }
+            IconButton {
+                id: closeBtn
+                visible: root.showClose
+                anchors { right: parent.right; top: parent.top; topMargin: 14 }
+                iconName: "close"; tip: qsTr("Close settings")
+                onClicked: root.close()
+            }
         }
 
         Item {
