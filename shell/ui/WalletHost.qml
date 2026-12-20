@@ -217,7 +217,7 @@ QtObject {
         if (String(d.cart_hash || "") !== "" && Number(d.total) > 0) kind = "pay"
         else if (isHandle && !hasLines && String(d.cart_hash || "") === "") kind = "approval"
         const exp = Number(d.expires_at) > 0 ? Number(d.expires_at) * 1000 : Date.now() + 120000
-        confirm = Object.assign({}, d, { kind: kind, exp: exp })
+        confirm = Object.assign({}, d, { kind: kind, exp: exp, seen: Date.now() })
         attention()
     }
 

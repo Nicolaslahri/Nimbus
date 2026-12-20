@@ -546,7 +546,9 @@ class Reminders:
         except Exception:
             pass
         self.emit("card", {"type": "ring", "kind": "alarm" if r["alarm"] else "reminder", "label": body or title,
-                           "id": r["id"], "snooze": True})
+                           "id": r["id"], "snooze": True,
+                           "name": "" if r["text"] in ("Reminder", "Alarm") else r["text"],
+                           "created": r.get("created"), "at": r["trigger"].get("at")})
         self.emit("say", f"{title}: {body}" if body else title)
 
     # ------------------------------------------------ for the cards and the list

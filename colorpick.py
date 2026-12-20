@@ -512,5 +512,5 @@ def run(a: dict, emit=None) -> dict:
         sims = ({k: [hex_of(simulate(c, k)) for c, _ in pal] for k in CVD_NAMES} if a.get("sim") else None)
         copied = copy_text(", ".join(c["hex"] for c in cols))
         return {"say": f"{len(cols)} colours: " + " ".join(c["hex"] for c in cols) + (", copied" if copied else ""),
-                "card": _color_card(cols, "Palette", copied=copied, **({"sims": sims} if sims else {}))}
+                "card": _color_card(cols, "Palette", copied=copied, source=src, **({"sims": sims} if sims else {}))}
     raise ValueError(f"unknown colour request {op}")

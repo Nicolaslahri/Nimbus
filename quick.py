@@ -177,10 +177,11 @@ class Timers:
     def __init__(self) -> None:
         self.path = os.path.join(STATE, "timers.json")
         self.items: list[dict] = []
+        self.rung: dict[str, dict] = {}      # id -> {kind, label} of what rang lately, so a Snooze can ring it again
         self.lock = threading.Lock()
         self.emit = lambda ev, data: None
         try:
-            self.items = [t for t in win_store.read_json(self.path, []) if t["at"] > time.time() - 60]
+            self.items = [t for t in win_store.read_json(self.path, []) if t.get("paused") or t["at"] > time.time() - 60]
         except (TypeError, KeyError):
             pass
         threading.Thread(target=self._loop, daemon=True).start()
@@ -212,19 +213,63 @@ class Timers:
             time.sleep(0.5)
             now = time.time()
             with self.lock:
-                due = [t for t in self.items if t["at"] <= now]
+                due = [t for t in self.items if t["at"] <= now and not t.get("paused")]
                 if due:
-                    self.items = [t for t in self.items if t["at"] > now]
+                    self.items = [t for t in self.items if t not in due]
                     self.save()
             for t in due:
                 self.ring(t)
+
+    def find(self, tid: str) -> dict | None:
+        return next((t for t in self.items if t["id"] == tid), None)
+
+    def pause(self, tid: str) -> dict | None:
+        """Freeze a running timer (the bloom's Pause). The time left is kept; nothing rings while it is paused."""
+        with self.lock:
+            t = self.find(tid)
+            if not t or t.get("paused"):
+                return t
+            t["paused"] = True
+            t["left"] = max(0.0, t["at"] - time.time())
+            self.save()
+            return t
+
+    def resume(self, tid: str) -> dict | None:
+        with self.lock:
+            t = self.find(tid)
+            if not t or not t.get("paused"):
+                return t
+            t["at"] = time.time() + float(t.pop("left", 0) or 0)
+            t.pop("paused", None)
+            self.save()
+            return t
+
+    def snooze(self, tid: str, secs: float = 300) -> dict | None:
+        """Ring a timer that just finished again later: a new timer with the same label (the old one is gone)."""
+        old = self.rung.get(tid)
+        if not old:
+            return None
+        return self.add(old["kind"], time.time() + secs, old["label"])
+
+    @staticmethod
+    def card_for(t: dict, total: float | None = None) -> dict:
+        """The timer card: `ends` is when it rings, or (paused) `left` seconds are frozen."""
+        total = total if total is not None else max(1.0, t["at"] - t.get("start", t["at"]))
+        card = {"type": "timer", "id": t["id"], "label": t["label"] or "Timer", "ends": t["at"], "total": total}
+        if t.get("paused"):
+            card.update(paused=True, left=t.get("left", 0))
+        return card
 
     def ring(self, t: dict) -> None:
         title = "Timer done" if t["kind"] == "timer" else "Reminder"
         body = t["label"] or ("Your timer is up" if t["kind"] == "timer" else "")
         notify(title, body)
         sound("alarm-clock-elapsed")
-        self.emit("card", {"type": "ring", "kind": t["kind"], "label": body, "id": t["id"]})
+        self.rung[t["id"]] = {"kind": t["kind"], "label": t["label"]}
+        if len(self.rung) > 8:
+            self.rung.pop(next(iter(self.rung)))
+        self.emit("card", {"type": "ring", "kind": t["kind"], "label": body, "name": t["label"], "id": t["id"], "snooze": True,
+                           "created": t.get("start")})
         self.emit("say", f"{title}: {body}" if body else title)
 
 
@@ -477,10 +522,13 @@ def weather(where: str = "", day: str = "") -> dict:
                       "icon": ic,
                       "temp": round(r["hourly"]["temperature_2m"][i])})
     d = r["daily"]
+    rain_until = _rain_until(r["hourly"], now_i)
     card = {"type": "weather", "place": p["name"], "temp": round(c["temperature_2m"]), "cond": cond, "icon": icon,
             "age_min": round(age / 60) if age >= 900 else 0,
             "feels": round(c["apparent_temperature"]), "wind": round(c["wind_speed_10m"]),
             "low": round(d["temperature_2m_min"][0]), "high": round(d["temperature_2m_max"][0]), "hours": hours}
+    if rain_until:
+        card["rain_until"] = rain_until
     if day == "tomorrow":
         tc, ti = WMO.get(d["weather_code"][1], ("", "cloud"))
         card.update(title="Tomorrow", temp=round(d["temperature_2m_max"][1]), cond=tc, icon=ti,
@@ -489,6 +537,22 @@ def weather(where: str = "", day: str = "") -> dict:
     else:
         say = f"{p['name']}: {round(c['temperature_2m'])} degrees, {cond.lower()}, feels like {card['feels']}."
     return {"say": say, "card": card}
+
+
+_RAIN_CODES = set(range(51, 68)) | {80, 81, 82, 95, 96, 99}
+
+
+def _rain_until(hourly: dict, now_i: int) -> str:
+    """When the rain that is falling now stops, as a clock word ("midnight", "3 PM"); "" when it is dry now or the
+    forecast ends before the rain does."""
+    codes, times = hourly.get("weather_code") or [], hourly.get("time") or []
+    if now_i >= len(codes) or codes[now_i] not in _RAIN_CODES:
+        return ""
+    for i in range(now_i + 1, len(codes)):
+        if codes[i] not in _RAIN_CODES:
+            at = dt.datetime.fromisoformat(times[i])
+            return "midnight" if at.hour == 0 else "noon" if at.hour == 12 else at.strftime(tf("%-I %p"))
+    return ""
 
 
 _wx_thread: threading.Thread | None = None
@@ -613,8 +677,15 @@ def known_unit(u: str) -> bool:
     return k in TEMPS or k in CURRENCY or any(k in d for d in UNITS.values())
 
 
+CURRENCY_NAME = {"USD": "US dollars", "EUR": "euros", "INR": "rupees", "GBP": "pounds", "JPY": "yen", "AED": "dirhams",
+                 "CNY": "yuan", "CHF": "Swiss francs", "CAD": "Canadian dollars", "AUD": "Australian dollars",
+                 "RUB": "roubles", "KRW": "won", "THB": "baht", "MYR": "ringgit", "SGD": "Singapore dollars", "SAR": "riyals"}
+CURRENCY_SYMBOL = {"USD": "$", "EUR": "€", "INR": "₹", "GBP": "£", "JPY": "¥", "CNY": "¥", "KRW": "₩", "RUB": "₽", "THB": "฿"}
+
+
 def convert(amount: float, a: str, b: str) -> dict:
     ka, kb = unit_key(a), unit_key(b)
+    extra: dict = {}     # a currency also says its rate and symbol (the bloom's "at today's rate" line and the orb's glyph)
     if ka in TEMPS and kb in TEMPS:
         x, fa, fb = amount, TEMPS[ka], TEMPS[kb]
         c = x if fa == "c" else (x - 32) * 5 / 9 if fa == "f" else x - 273.15
@@ -625,6 +696,9 @@ def convert(amount: float, a: str, b: str) -> dict:
         r = get_json(f"https://api.frankfurter.app/latest?amount={amount}&from={ca}&to={cb}")
         y = r["rates"][cb]
         sa, sb = f"{fmt(amount)} {ca}", f"{y:,.2f} {cb}"
+        extra = {"rate": f"{y / amount:.4g}" if amount else "", "symbol": CURRENCY_SYMBOL.get(cb, cb),
+                 "from_text": f"{fmt(amount)} {CURRENCY_NAME.get(ca, ca)}",
+                 "to_text": f"{y:,.2f} {CURRENCY_SYMBOL.get(cb, cb)}"}
     else:
         for dim in UNITS.values():
             if ka in dim and kb in dim:
@@ -633,7 +707,7 @@ def convert(amount: float, a: str, b: str) -> dict:
                 break
         else:
             raise ValueError(f"I can't convert {a} to {b}")
-    return {"say": f"{sa} is {sb}", "card": {"type": "convert", "from": sa, "to": sb}}
+    return {"say": f"{sa} is {sb}", "card": {"type": "convert", "from": sa, "to": sb, **extra}}
 
 
 # ================================================================ screenshots
@@ -1747,6 +1821,54 @@ _REAL = r"(?:legit|legitimate|real|fake|genuine|safe|suspicious|trustworthy)"
       r"|^(?:am i|is someone)\s+(?:being\s+)?(?:scammed|scamming me).*$")
 def _scam(m):
     return {"do": "scam_check", "source": scamcheck.source_of(m.group(0))}
+
+
+_ZONE_ALIAS = {"new york": "America/New_York", "nyc": "America/New_York", "la": "America/Los_Angeles", "san francisco": "America/Los_Angeles",
+               "dubai": "Asia/Dubai", "delhi": "Asia/Kolkata", "mumbai": "Asia/Kolkata", "india": "Asia/Kolkata", "bangalore": "Asia/Kolkata",
+               "bengaluru": "Asia/Kolkata", "japan": "Asia/Tokyo", "uk": "Europe/London", "england": "Europe/London", "china": "Asia/Shanghai",
+               "beijing": "Asia/Shanghai", "singapore": "Asia/Singapore", "hong kong": "Asia/Hong_Kong", "seoul": "Asia/Seoul",
+               "sydney": "Australia/Sydney", "paris": "Europe/Paris", "berlin": "Europe/Berlin", "rome": "Europe/Rome",
+               "madrid": "Europe/Madrid", "moscow": "Europe/Moscow", "istanbul": "Europe/Istanbul", "cairo": "Africa/Cairo",
+               "toronto": "America/Toronto", "chicago": "America/Chicago", "mexico city": "America/Mexico_City", "lisbon": "Europe/Lisbon",
+               "porto": "Europe/Lisbon", "tokyo": "Asia/Tokyo", "london": "Europe/London", "karachi": "Asia/Karachi", "dhaka": "Asia/Dhaka"}
+
+
+def _zone_for(place: str):
+    """A place name -> (zoneinfo.ZoneInfo, the name to show). Raises ValueError for a place nobody can find."""
+    import zoneinfo
+    want = re.sub(r"\s+", " ", place.strip().lower().strip(".?!"))
+    key = _ZONE_ALIAS.get(want)
+    if not key:
+        for z in zoneinfo.available_timezones():
+            if z.split("/")[-1].replace("_", " ").lower() == want:
+                key = z
+                break
+    if not key:
+        raise ValueError(f"I don't know the time in {place.strip()}")
+    return zoneinfo.ZoneInfo(key), want.title()
+
+
+def world_clock(place: str, now: dt.datetime | None = None) -> dict:
+    """What time it is somewhere else: the card carries the place, the weekday there and how far ahead of you it is."""
+    zone, name = _zone_for(place)
+    here = (now or dt.datetime.now().astimezone())
+    there = here.astimezone(zone)
+    delta = (there.utcoffset() - here.utcoffset()).total_seconds() / 3600
+    if abs(delta) < 1e-9:
+        gap = "the same time as you"
+    else:
+        h, m = divmod(round(abs(delta) * 60), 60)
+        span = " ".join(x for x in (f"{h} hour" + ("s" if h != 1 else "") if h else "", f"{m} minutes" if m else "") if x)
+        gap = f"{span} {'ahead of' if delta > 0 else 'behind'} you"
+    clock = there.strftime("%H:%M")
+    return {"say": f"It's {there.strftime(tf('%-I:%M %p'))} in {name}", "card": {
+        "type": "info", "icon": "schedule", "title": there.strftime(tf("%-I:%M %p")), "text": f"{name}  ·  {gap}",
+        "place": name, "weekday": there.strftime("%A"), "time": clock, "offset": gap}}
+
+
+@rule(r"^(?:what(?:'s| is) the |tell me the |what )?time(?: is it)? in ([a-z][a-z .'-]{1,40})$")
+def _time_in(m):
+    return {"do": "say_time", "place": m.group(1)}
 
 
 @rule(r"^(?:what(?:'s| is) the |tell me the |what )?time(?: is it)?(?: now)?$|^what time is it$|^(?:abhi\s+)?(?:kitne\s+baje\s+(?:hain?|hue)|time\s+kya\s+(?:hai|hua)|samay\s+kya\s+hai)(?:\s+abhi)?$")
@@ -3343,11 +3465,14 @@ def _run(a: dict, emit, confirm=None) -> str:
     elif do == "clip_that":
         import clipthat
         r = clipthat.run(a, emit)
+    elif do == "say_time" and a.get("place"):
+        r = world_clock(a["place"])
     elif do == "say_time":
         now = dt.datetime.now()
         r = {"say": now.strftime(tf("It's %-I:%M %p")), "card": {"type": "info", "icon": "schedule",
                                                             "title": now.strftime(tf("%-I:%M %p")),
-                                                            "text": now.strftime(tf("%A, %-d %B"))}}
+                                                            "text": now.strftime(tf("%A, %-d %B")),
+                                                            "time": now.strftime("%H:%M"), "weekday": now.strftime("%A")}}
     elif do == "trigger":
         import triggers
         r = triggers.voice_run(a)
@@ -3363,8 +3488,7 @@ def _run(a: dict, emit, confirm=None) -> str:
         if not secs:
             raise ValueError("how long?")
         t = TIMERS.add("timer", time.time() + secs, a.get("label") or "")
-        r = {"say": f"Timer set for {human(secs)}", "card": {"type": "timer", "id": t["id"], "label": t["label"] or "Timer",
-                                                             "ends": t["at"], "total": secs}}
+        r = {"say": f"Timer set for {human(secs)}", "card": Timers.card_for(t, secs)}
     elif do in ("remind_in", "remind_at"):
         if do == "remind_in":
             at = time.time() + (a.get("secs") or 0)
@@ -3435,9 +3559,9 @@ def _run(a: dict, emit, confirm=None) -> str:
         elif not items:
             r = "No timers running"
         else:
-            r = {"say": "; ".join(f"{t['label'] or t['kind']}: {human(t['at'] - time.time())} left" for t in items),
-                 "card": {"type": "timer", "id": items[0]["id"], "label": items[0]["label"] or "Timer",
-                          "ends": items[0]["at"], "total": items[0]["at"] - items[0]["start"]}}
+            r = {"say": "; ".join(f"{t['label'] or t['kind']}: {human(t['left'] if t.get('paused') else t['at'] - time.time())} left"
+                                  + (" (paused)" if t.get("paused") else "") for t in items),
+                 "card": Timers.card_for(items[0])}
     elif do == "focus":
         act = a.get("act", "start")
         r = {"start": lambda: FOCUS.start(a.get("secs"), a.get("label", ""), a.get("music", False)),
@@ -3572,7 +3696,7 @@ def _run(a: dict, emit, confirm=None) -> str:
     elif do == "remember":
         saved = memory.remember(a["text"])
         r = ({"say": "Got it, I'll remember that", "card": {"type": "info", "icon": "neurology", "title": "Learned",
-                                                            "text": saved}} if saved else
+                                                            "text": saved, "kind": "remembered"}} if saved else
              "I don't store passwords, keys or card numbers, so I skipped that one")
     elif do == "reveal":
         r = reveal_file(a.get("name", ""))
@@ -3925,8 +4049,29 @@ def card_action(what: str, arg, emit) -> None:
         import widget_ai
         widget_ai.card_action(what, arg, emit)
         return
+    elif what in ("timer_pause", "timer_resume"):  # the timer pill's Pause / Resume
+        t = (TIMERS.pause if what == "timer_pause" else TIMERS.resume)(str(arg or ""))
+        if t:
+            emit("card", Timers.card_for(t))
+            emit("say", "Timer paused" if t.get("paused") else "Timer running")
+    elif what == "mem_forget":  # the Remembered card's Forget: the one fact it showed
+        gone = memory.forget(str(arg or ""))
+        emit("say", f"Forgot {len(gone)} thing{'s' if len(gone) != 1 else ''}" if gone else "I didn't know that anyway")
+        emit("card", {"type": "cancelled", "id": ""})
     elif what == "rem_snooze":
-        rm = REMINDERS.snooze(None, str(arg) if arg else None)
+        rid, _, secs = str(arg or "").partition("@")        # "id" or "id@seconds" ("In an hour" is r12@3600)
+        try:
+            secs_f = float(secs) if secs else None
+        except ValueError:
+            secs_f = None
+        if rid.startswith("t"):                              # a timer or an old plain reminder that rang
+            t = TIMERS.snooze(rid, secs_f or 300)
+            if t:
+                emit("card", {"type": "cancelled", "id": rid})
+                emit("card", Timers.card_for(t))
+                emit("say", f"Snoozed for {human(secs_f or 300)}")
+            return
+        rm = REMINDERS.snooze(secs_f, rid or None)
         if rm:
             emit("card", REMINDERS.card_for(rm))
             emit("say", f"Snoozed for {reminders.human(rm['trigger']['at'] - time.time())}")

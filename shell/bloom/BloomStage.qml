@@ -170,7 +170,7 @@ Item {
     readonly property string tickLive: tk ? tk.pre + MB.clockText(tk.dir > 0 ? nowMs / 1000 - tk.t0 : Math.ceil(tk.t0 - nowMs / 1000)) + tk.post : ""
     readonly property string textLive: tk && tk.field === "text" ? tickLive : (beat.text || "")
     readonly property string subLive: (tk && tk.field === "sub" ? tickLive : (beat.sub || "")) + (cd ? ((beat.sub ? "  ·  " : "") + cd.text + " " + leftText(cdLeft)) : "")
-    readonly property real timerLeft: beat && beat.timer ? Math.max(0, Math.ceil(beat.timer.end - nowMs / 1000)) : 0
+    readonly property real timerLeft: beat && beat.timer ? (beat.timer.paused ? Math.max(0, Math.ceil(beat.timer.left)) : Math.max(0, Math.ceil(beat.timer.end - nowMs / 1000))) : 0
     readonly property string figureText: {
         if (!beat) return ""
         if (beat.figure) return beat.figure
@@ -193,6 +193,7 @@ Item {
         if (a.k === "modes") { modes.act(a.d); return }
         if (a.k === "onb") { onb.act(a.d || {}); return }
         if (a.k === "d0") { d0.act(a.d || {}); return }
+        if (a.k === "panel") { pill.panelAct(a.d && a.d.op ? a.d.op : ""); return }       // the open panel answers it itself (answers_beats.js)
         if (a.k === "copy") { host.copyText(a.d && a.d.text !== undefined ? a.d.text : ""); return }
         if (a.k === "pick" && a.d && a.d.via === "model") panel = ""
         emit(a.k, a.d || {})
@@ -222,6 +223,8 @@ Item {
         actions: (stage.beat.acts || []).map(a => a.t)
         transport: (stage.beat.transport || []).map(t => t.n)
         panel: stage.beat.panel || ""
+        panelData: stage.beat.panelData || null
+        onPanelIntent: (k, d) => stage.emit(k, d)
         input: stage.beat.input === true
         secret: stage.beat.secret === true
         placeholder: stage.beat.hint || "Ask Nimbus anything…"

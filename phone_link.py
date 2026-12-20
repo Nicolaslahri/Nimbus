@@ -425,7 +425,8 @@ def send_clipboard(text: str) -> dict:
     dev = device_for(b)
     b.share_text(dev, text)
     return {"say": f"Sent to {dev['name']}", "card": {"type": "info", "icon": "content_paste_go", "title": f"Sent to {dev['name']}",
-                                                       "text": text[:120] + ("…" if len(text) > 120 else "")}}
+                                                       "text": text[:120] + ("…" if len(text) > 120 else ""),
+                                                       "kind": "phone_sent", "device": dev["name"]}}
 
 
 def _notifs() -> list[dict]:
