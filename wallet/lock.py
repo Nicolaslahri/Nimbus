@@ -58,7 +58,7 @@ class LockManager:
         reason = None
         if suspended:
             reason = "suspend"
-        elif idle >= self.idle_s:
+        elif self.idle_s > 0 and idle >= self.idle_s:   # 0 = idle lock off
             reason = "idle"
         else:
             try:

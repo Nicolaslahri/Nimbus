@@ -269,8 +269,12 @@ class Locking(Base):
         self.assertEqual(self.audit.tail(1)[0]["action"], "unlock_failed")
 
     def test_autolock_setting_bounds(self):
+        self.ui("set_settings", autolock_s=5)
+        self.assertEqual(self.svc.settings.autolock_s, 0)     # below the minimum is refused, the default (never) applies
+        self.assertFalse(self.svc.settings.autolock_user_set)
         self.ui("set_settings", autolock_s=0)
-        self.assertEqual(self.svc.settings.autolock_s, 300)   # 0 (never) is refused, default kept
+        self.assertEqual(self.svc.settings.autolock_s, 0)     # 0 = never is allowed
+        self.assertTrue(self.svc.settings.autolock_user_set)
         self.ui("set_settings", autolock_s=60)
         self.assertEqual(self.lockman.idle_s, 60)
 
@@ -431,7 +435,7 @@ class Settings_(unittest.TestCase):
         self.assertEqual((s.autolock_s, s.per_order_limit, s.store_cvv, s.unlock_mode, s.remote_pay_yes),
                          (d.autolock_s, d.per_order_limit, False, "password", False))
         self.assertEqual(s.merchant_allowlist, ["https://ok.test"])
-        self.assertEqual((d.per_order_limit, d.per_day_limit, d.autolock_s, d.store_cvv, d.remote_pay_yes), (1000, 3000, 300, False, False))
+        self.assertEqual((d.per_order_limit, d.per_day_limit, d.autolock_s, d.store_cvv, d.remote_pay_yes), (1000, 3000, 0, False, False))
         self.assertEqual(d.merchant_allowlist, [])
 
 

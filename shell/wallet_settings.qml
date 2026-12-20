@@ -23,7 +23,7 @@ ColumnLayout {
         const s = settings || {}
         perOrder.text = String(s.per_order_limit !== undefined ? s.per_order_limit : 1000)
         perDay.text = String(s.per_day_limit !== undefined ? s.per_day_limit : 3000)
-        autolock.text = String(Math.round((s.autolock_s !== undefined ? s.autolock_s : 300) / 60))
+        autolock.text = String(Math.round((s.autolock_s !== undefined ? s.autolock_s : 0) / 60))
         allow = (s.merchant_allowlist || []).slice()
         storeCvv.checked = s.store_cvv === true
         remotePay.checked = s.remote_pay_yes === true
@@ -47,7 +47,7 @@ ColumnLayout {
         const po = Number(perOrder.text), pd = Number(perDay.text), al = Number(autolock.text)
         if (!(po >= 0) || !(pd >= 0) || perOrder.text.trim() === "" || perDay.text.trim() === "") { problem = "Limits must be numbers"; return }
         if (pd < po) { problem = "The daily limit cannot be smaller than the per-order limit"; return }
-        if (!(al >= 1 && al <= 1440)) { problem = "Auto-lock must be 1 to 1440 minutes"; return }
+        if (!(al === 0 || (al >= 1 && al <= 1440))) { problem = "Idle lock must be 0 (never) or 1 to 1440 minutes"; return }
         const s = settings || {}
         const out = {}
         if (po !== s.per_order_limit) out.per_order_limit = po
@@ -99,7 +99,7 @@ ColumnLayout {
 
     Row2 { title: "Limit per order (₹)"; detail: "Above this, an order needs an extra confirmation."; Num { id: perOrder; objectName: "perOrder" } }
     Row2 { title: "Limit per day (₹)"; detail: "Counts orders that were placed today."; Num { id: perDay; objectName: "perDay" } }
-    Row2 { title: "Lock after idle (minutes)"; detail: "The wallet also locks when the screen locks or the computer sleeps."; Num { id: autolock; objectName: "autolock" } }
+    Row2 { title: "Lock after idle (minutes, 0 = never)"; detail: "Off by default. With the switch below on, the wallet opens itself again from this computer's keyring after any lock except the Lock button. The wallet also locks when the screen locks or the computer sleeps."; Num { id: autolock; objectName: "autolock" } }
 
     Text {
         Layout.fillWidth: true; textFormat: Text.PlainText; topPadding: 6
