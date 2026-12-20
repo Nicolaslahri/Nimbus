@@ -66,6 +66,11 @@ def detect_terminal(cfg: dict | None = None) -> str | None:
     return None
 
 
+def _utf8_locale() -> bool:
+    v = os.environ.get("LC_ALL") or os.environ.get("LC_CTYPE") or os.environ.get("LANG") or ""
+    return "utf-8" in v.lower() or "utf8" in v.lower()
+
+
 def argv_for(term: str, app: str) -> list[str]:
     """The command line that runs `app` inside terminal `term`. The window is titled (and, where the terminal allows,
     classed) with the program's name, so "close btop" finds it: a bare terminal window is just "foot"."""
@@ -152,7 +157,12 @@ def launch(app: str, cfg: dict | None = None, run=None, clients=None, wait: floa
     if not term:
         raise RuntimeError("no terminal found (kitty, foot, alacritty, ghostty, wezterm, konsole)")
     tname = os.path.basename(term.split()[0])
-    cmd = shlex.join(argv_for(term, app))
+    argv = argv_for(term, app)
+    # btop and other TUIs quit at once without a UTF-8 locale. The program starts from Hyprland's environment, not
+    # ours (live 2026-12-21: LANG=en_IN there, not UTF-8, so btop exited 1), so set it unless it is already UTF-8 here.
+    if os.name != "nt" and not (_utf8_locale() and os.environ.get("NIMBUS_TRUST_LOCALE")):
+        argv = ["env", "LC_ALL=C.UTF-8", "LANG=C.UTF-8"] + argv
+    cmd = shlex.join(argv)
     get = clients or _clients
     before = get()
     seen = {c.get("address") for c in before} if before is not None else None

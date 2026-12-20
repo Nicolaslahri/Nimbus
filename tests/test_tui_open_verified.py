@@ -26,7 +26,7 @@ class TuiOpenIsVerified(unittest.TestCase):
         started = []
         with self.assertRaises(RuntimeError) as cm:
             terminal_apps.launch("btop", {"terminal": "foot"}, started.append, clients=lambda: [], wait=0.3)
-        self.assertEqual(started, ["foot -T btop -a btop btop"])
+        self.assertEqual(started, ["env LC_ALL=C.UTF-8 LANG=C.UTF-8 foot -T btop -a btop btop"])
         self.assertIn("did not open a window", str(cm.exception))
 
     def test_unrelated_new_window_does_not_count(self):

@@ -108,7 +108,7 @@ class BtopReplay(Base):
             with mock.patch.object(nimbusd.desktop, "hypr_exec", side_effect=started.append), \
                     mock.patch.object(terminal_apps, "_clients", return_value=None):
                 self.t.act(acts[0], [])
-        self.assertEqual(started, ["foot -T btop -a btop btop"])
+        self.assertEqual(started, ["env LC_ALL=C.UTF-8 LANG=C.UTF-8 foot -T btop -a btop btop"])
         self.assertEqual(self.bar.cards, [])
 
     def test_terminal_detection_order_and_argv(self):

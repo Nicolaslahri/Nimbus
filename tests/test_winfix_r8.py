@@ -124,6 +124,18 @@ class FirstCommandWarmUp(unittest.TestCase):
 
 
 class ClosedBrowserIsNotLost(unittest.TestCase):
+    def setUp(self):   # the process check (the Hyprland window check is its own test below)
+        p = mock.patch.dict(os.environ, {"HYPRLAND_INSTANCE_SIGNATURE": ""})
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_on_hyprland_a_browser_needs_a_window(self):
+        # live 2026-12-21: Chrome kept running with no window after its last tab closed, and "Browser disconnected" showed
+        with mock.patch.dict(os.environ, {"HYPRLAND_INSTANCE_SIGNATURE": "x"}), mock.patch.object(nimbusd, "WIN", False):
+            for clients, want in (('[{"class": "google-chrome"}]', True), ('[{"class": "foot"}]', False), ("[]", False)):
+                with mock.patch.object(nimbusd.subprocess, "run", return_value=mock.Mock(stdout=clients)):
+                    self.assertEqual(nimbusd.browser_running(), want, clients)
+
     def _procs(self, names):
         return [mock.Mock(info={"name": n}) for n in names]
 
