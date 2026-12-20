@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Nimbus installer for Linux (Wayland). Safe to run again: it skips what is already done and backs up any
 # config it edits (*.bak-nimbus). Usage: ./install.sh [--yes] [--dry-run] [--no-voice] [--model NAME] [--no-cuda]
-#   [--no-extension] [--no-autostart] [--claude|--no-claude] [--no-color]. On a terminal it asks first, then shows each
+#   [--no-camera] [--no-extension] [--no-autostart] [--claude|--no-claude] [--no-color]. On a terminal it asks first, then shows each
 #   step live; --yes (or no terminal) keeps the plain, question-free run. Env: NIMBUS_DATA NIMBUS_CONFIG NIMBUS_VENV NIMBUS_WHISPER NO_COLOR.
 # The last thing it writes is first-run.json in the config folder: the shell sees it and opens the setup wizard.
 set -euo pipefail
@@ -14,14 +14,16 @@ CONF="${NIMBUS_CONFIG:-${NIMBUS_DATA:+$NIMBUS_DATA/config}}"
 CONF="${CONF:-${XDG_CONFIG_HOME:-$HOME/.config}/nimbus}"
 UINPUT="${NIMBUS_UINPUT:-/dev/uinput}"
 LOG="${NIMBUS_DATA:-${XDG_DATA_HOME:-$HOME/.local/share}/nimbus}/install.log"
-DRY=0; VOICE=1; ASSUME_YES=0; CUDA=auto; EXT=1; AUTOSTART=1; CLAUDE=auto; WM_OPT=""
-SET_VOICE=0; SET_CUDA=0; SET_EXT=0; SET_AUTOSTART=0; SET_CLAUDE=0; SET_MODEL=0
+DRY=0; CAMERA=1; VOICE=1; ASSUME_YES=0; CUDA=auto; EXT=1; AUTOSTART=1; CLAUDE=auto; WM_OPT=""
+SET_CAMERA=0; SET_VOICE=0; SET_CUDA=0; SET_EXT=0; SET_AUTOSTART=0; SET_CLAUDE=0; SET_MODEL=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) DRY=1 ;;
     --no-voice) VOICE=0; SET_VOICE=1 ;;
     -y|--yes|--non-interactive) ASSUME_YES=1 ;;
     --no-cuda) CUDA=0; SET_CUDA=1 ;;
+    --no-camera) CAMERA=0; SET_CAMERA=1 ;;
+    --camera) CAMERA=1; SET_CAMERA=1 ;;
     --no-extension) EXT=0; SET_EXT=1 ;;
     --no-autostart) AUTOSTART=0; SET_AUTOSTART=1 ;;
     --claude) CLAUDE=1; SET_CLAUDE=1 ;;
@@ -189,6 +191,7 @@ choose_options() {
     fi
     if [ "$SET_MODEL" = 0 ]; then ask_model; fi
   fi
+  if [ "$SET_CAMERA" = 0 ]; then if ask_yn "Camera features (OpenCV and MediaPipe, for gestures and posture; the camera stays off until you turn a feature on in Settings)?" 1; then CAMERA=1; else CAMERA=0; fi; fi
   if [ "$SET_EXT" = 0 ]; then if ask_yn "Register the browser extension host (Chrome, Chromium, Brave, Edge)?" 1; then EXT=1; else EXT=0; fi; fi
   if [ "$SET_AUTOSTART" = 0 ]; then if ask_yn "Start Nimbus with your computer (edits your Hyprland config, with a backup)?" 1; then AUTOSTART=1; else AUTOSTART=0; fi; fi
   if [ "$SET_CLAUDE" = 0 ]; then
@@ -204,6 +207,7 @@ confirm_screen() {
   if [ "$VOICE" = 1 ]; then
     ui '    %-18s %s\n' "Voice" "faster-whisper, model $wm (~$(wm_size "$wm") GB)$([ "$USE_CUDA" = 1 ] && echo ', with CUDA')"
   else ui '    %-18s %s\n' "Voice" "off"; fi
+  ui '    %-18s %s\n' "Camera features" "$([ "$CAMERA" = 1 ] && echo 'OpenCV + MediaPipe (camera stays off by default)' || echo off)"
   ui '    %-18s %s\n' "Browser extension" "$([ "$EXT" = 1 ] && echo 'register the native host' || echo off)"
   ui '    %-18s %s\n' "Start at login" "$([ "$AUTOSTART" = 1 ] && echo yes || echo no)"
   ui '    %-18s %s\n' "Claude Code" "$(if have claude; then echo 'already installed'; elif [ "$CLAUDE" = 1 ]; then echo 'install'; else echo 'skip'; fi)"
@@ -343,6 +347,11 @@ if have python3; then
               pypdf:pypdf psutil:psutil PIL:pillow numpy:numpy packaging:packaging pyrage:pyrage; do
     python3 -c "import ${pair%%:*}" 2>/dev/null || pipmiss+=("${pair##*:}")
   done
+  if [ "$CAMERA" = 1 ]; then  # camera features: OpenCV reads the camera, MediaPipe recognises hands and faces. Nothing opens a camera until a feature is switched on.
+    # mediapipe brings its own opencv-contrib (cv2); a second OpenCV build next to it would overwrite files, so cv2 is only added alone.
+    if ! python3 -c "import mediapipe" 2>/dev/null; then pipmiss+=("mediapipe")
+    elif ! python3 -c "import cv2" 2>/dev/null; then pipmiss+=("opencv-python-headless"); fi
+  fi
   if [ ${#pipmiss[@]} -gt 0 ]; then
     if python3 -m pip --version >/dev/null 2>&1; then
       say "Installing Python packages with pip (user): ${pipmiss[*]}"

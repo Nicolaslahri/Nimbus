@@ -44,7 +44,7 @@ SKIP = ("docs/", "design/", ".github/")  # web page images and build files: not 
 UA = {"User-Agent": "nimbus-updater"}
 STATE = ROOT / ".update"        # backups, lock, journal: everything the updater needs to undo an update
 HASHES = ROOT / ".filehashes"   # sha256 of each file as the updater wrote it: tells local edits from upstream ones
-REQ_FILES = ("requirements.txt", "requirements-voice.txt", "windows/requirements.txt", "windows/requirements-voice.txt",
+REQ_FILES = ("requirements.txt", "requirements-voice.txt", "windows/requirements.txt", "windows/requirements-voice.txt", "windows/requirements-camera.txt",
              "voice/requirements.txt")
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 MAX_ZIP = 60 * 1024 * 1024        # the repository is a few MB; refuse anything wildly bigger
@@ -414,6 +414,9 @@ def _sync_packages(root: Path | None = None) -> bool:
     voice = subprocess.run([str(py), "-c", "import faster_whisper"], capture_output=True, creationflags=flags).returncode == 0
     if voice:
         files.append(root / "windows" / "requirements-voice.txt")
+    cam = subprocess.run([str(py), "-c", "import cv2"], capture_output=True, creationflags=flags).returncode == 0
+    if cam:   # camera features were installed (or added from Settings): keep them current
+        files.append(root / "windows" / "requirements-camera.txt")
     side = _venv_side(v)
     shutil.rmtree(side, ignore_errors=True)
     _unlink(_venv_marker(v))

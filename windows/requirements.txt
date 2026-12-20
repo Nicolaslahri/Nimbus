@@ -43,5 +43,8 @@ pynacl>=1.5
 keyring>=25
 pyrage>=1.1                   # encrypted wallet backups (wallet/backends/local.py)
 
+# Camera features (gestures, posture coach, presence pause ...): see windows/requirements-camera.txt, which install.ps1
+# adds unless -NoCamera and the updater keeps current. Kept apart so the option can be declined.
+
 # Optional, not installed by default:
 #   dxcam   DXGI desktop duplication, only used with NIMBUS_CAPTURE=dxcam (needs a GPU output)

@@ -279,6 +279,49 @@ class MovedIntoTheWindow(unittest.TestCase):
         pump(0.05)
         self.assertIn({"op": "kill"}, self.got(s))
 
+    def test_camera_page_live_banner_hint_and_start_stop(self):
+        s = Scene(PAGE, page="CameraPage",
+                  props='st: ({killed: false, error: "", cloud_target: null, ledger: {persist: false}, '
+                        'deps: {cv2: false, mediapipe: false, cameras: 0, missing: ["opencv-python", "mediapipe"], install_hint: "pip install opencv-python mediapipe", installing: false, error: ""}, '
+                        'features: [{id: "gesture-keys", title: "Gestures", description: "Keys from hand signs.", enabled: true, how: "say: turn on gestures", running: false, can_start: true}, '
+                        '{id: "posture-coach", title: "Posture", description: "", enabled: true, how: "", running: true, can_start: true}]})',
+                  conn='onCamera: function (m) { parent.got = parent.got.concat([m]) }')
+        pump(0.05)
+        self.assertTrue(s.find("depsBanner").isVisible())
+        self.assertFalse(s.find("noCameraBanner").isVisible())
+        self.assertIn("Camera support is not installed", s.shown_texts())
+        self.assertTrue(any("say: turn on gestures" in t for t in s.shown_texts()))
+        self.assertTrue(s.find("camRunning_posture-coach").isVisible())
+        self.assertFalse(s.find("camRunning_gesture-keys").isVisible())
+        QMetaObject.invokeMethod(s.find("depsBanner"), "action")
+        QMetaObject.invokeMethod(s.find("camStart_gesture-keys"), "click")
+        QMetaObject.invokeMethod(s.find("camStop_posture-coach"), "click")
+        pump(0.05)
+        got = self.got(s)
+        self.assertIn({"op": "install_deps"}, got)
+        self.assertIn({"op": "start", "feature": "gesture-keys"}, got)
+        self.assertIn({"op": "stop", "feature": "posture-coach"}, got)
+
+    def test_camera_page_installing_and_no_camera(self):
+        s = Scene(PAGE, page="CameraPage",
+                  props='st: ({killed: false, error: "", cloud_target: null, ledger: {persist: false}, features: [], '
+                        'deps: {cv2: false, mediapipe: false, cameras: 0, missing: ["opencv-python"], install_hint: "", installing: true, error: "pip failed"}})',
+                  conn='onCamera: function (m) { parent.got = parent.got.concat([m]) }')
+        pump(0.05)
+        self.assertTrue(s.find("depsBusy").isVisible())
+        self.assertTrue(s.find("depsError").isVisible())
+        self.assertIn("Installing camera support...", s.shown_texts())
+        QMetaObject.invokeMethod(s.find("depsBanner"), "action")
+        pump(0.05)
+        self.assertNotIn({"op": "install_deps"}, self.got(s))
+        s2 = Scene(PAGE, page="CameraPage",
+                   props='st: ({killed: false, error: "", cloud_target: null, ledger: {persist: false}, features: [], '
+                         'deps: {cv2: true, mediapipe: true, cameras: 0, missing: [], install_hint: "", installing: false, error: ""}})',
+                   conn='')
+        pump(0.05)
+        self.assertTrue(s2.find("noCameraBanner").isVisible())
+        self.assertIn("No camera found", s2.shown_texts())
+
     def test_settings_window_has_a_camera_section(self):
         body = (ROOT / "shell" / "SettingsAppBody.qml").read_text(encoding="utf-8")
         self.assertIn('source: "CameraPage.qml"', body)

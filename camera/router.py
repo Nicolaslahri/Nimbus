@@ -6,7 +6,7 @@ feature the user has not enabled gets one sentence pointing at Settings and the 
 import re
 import threading
 
-from . import consent, kill
+from . import consent, deps, kill, live
 from . import features as feat
 from .broker import get_broker
 from .errors import CameraError
@@ -127,6 +127,8 @@ def route(text: str, *, sync: bool = False, done=None) -> bool:
             else:
                 consent.grant(spec.id)
                 _info(spec.title, f"Camera access is on for {spec.title}. Say camera off any time to stop it.")
+                if live.is_continuous(spec.id):   # gestures, presence pause, posture coach: on means running
+                    threading.Thread(target=live.start, args=(spec.id,), name=f"camera-start-{spec.id}", daemon=True).start()
             _finish(done, True)
             return True
     hit = feat.match_phrase(t)
@@ -206,4 +208,8 @@ def boot() -> list:
         if spec.start_loop and consent.is_granted(spec.id) and not kill.is_tripped():
             threading.Thread(target=spec.start_loop, args=(make_context(spec),), name=f"camera-loop-{spec.id}", daemon=True).start()
             started.append(spec.id)
+    for fid in live.continuous_ids():   # granted before this start (a restart): they run again, as they did before
+        if fid in feat.registry and consent.is_granted(fid) and not kill.is_tripped() and fid not in started and deps.have("cv2"):
+            threading.Thread(target=live.start, args=(fid,), name=f"camera-start-{fid}", daemon=True).start()
+            started.append(fid)
     return started
