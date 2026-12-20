@@ -439,7 +439,7 @@ function gestureBeat(g, now) {
     if (st === "armed") text = "Open palm: gestures ready."
     else if (st === "flash") text = str(g.caption)
     if (!text) return null
-    return mk("a-gesture", GROUPS.answers, { scene: "complete", label: "Gesture", text: text })
+    return mk("a-gesture", GROUPS.answers, { scene: str(g.tone) === "danger" ? "fault" : "complete", label: "Gesture", text: text })
 }
 
 function hitList(list) {
