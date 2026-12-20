@@ -397,6 +397,7 @@ class Bridge:
         self.on_event = None  # callback(msg, client_info) for {"type": "event"} messages
         self.on_page = None  # called with {url, title} when the active tab finishes loading (prompt auto-trigger)
         self.rejected = 0
+        self.ext_sync = None  # ext_build.ExtSync: reload the extension when the folder on disk is newer than what Chrome loaded
         self._ever_up = 0.0  # when a client was last live
         self._stop = threading.Event()
         self._srv: socket.socket | None = None
@@ -850,6 +851,7 @@ class Bridge:
         info["id"] = iid if isinstance(iid, str) and _INSTALL_ID.match(iid) else None
         info["v"] = 2 if msg.get("v") in (2, "2") or (isinstance(msg.get("v"), int) and msg["v"] >= 2) else 1
         info["ext"] = str(msg.get("ext") or "")[:40]
+        info["build"] = str(msg.get("build") or "")[:80]  # the extension build baked into the code Chrome loaded
         caps = msg.get("caps")
         info["caps"] = [str(x)[:40] for x in caps[:200]] if isinstance(caps, list) else []
         was_authed = info["authed"]
@@ -863,12 +865,34 @@ class Bridge:
         c.settimeout(self.read_timeout)
         if not was_authed:
             self._became_live(c)
+        self._sync_extension(c, info)  # also with no pairing code: such a client is authed from the first byte
         for o in old:  # one live socket per install: the reconnect wins
             try:
                 self._send(o, b'{"type":"replaced"}')
             except Exception:  # noqa: BLE001
                 pass
             self._drop(o, "replaced", code="replaced")
+
+    def _sync_extension(self, c: socket.socket, info: dict) -> None:
+        """The extension on disk changed since Chrome loaded it: have it reload itself (ext_build decides; at most once per
+        build per 10 min). Off the read thread because hashing the folder reads every file."""
+        sync = getattr(self, "ext_sync", None)
+        if sync is None:
+            return
+        reported, iid = info.get("build", ""), info.get("id")
+
+        def run() -> None:
+            try:
+                go, why = sync.decide(reported, iid)
+                if go:
+                    self._log("bridge_ext_reload", {"why": why, "id": iid})
+                    self.send_obj(c, {"id": 0, "op": "reload"})
+                elif why in ("stamp not writable", "rate limited", "still stale after reloads"):
+                    self._log("bridge_ext_stale", {"why": why, "id": iid})
+            except Exception:  # noqa: BLE001
+                pass
+
+        threading.Thread(target=run, daemon=True).start()
 
     def _drop(self, c: socket.socket, why: str = "", code: str = "disconnected") -> None:
         with self.lock:
@@ -982,7 +1006,13 @@ class Bridge:
         extension is connected, so nothing can be poked from here (there is no native messaging host to reach a worker that
         is gone; the extension reconnects by itself every 10 s at most and also on any tab, window or toolbar click)."""
         n = 0
-        for c, _info in self._live():
+        for c, info in self._live():
+            sync = getattr(self, "ext_sync", None)
+            if sync is not None:
+                try:
+                    sync.prepare_manual(info.get("id"))  # the reload must load the files as they are now
+                except Exception:  # noqa: BLE001
+                    pass
             try:
                 self.send_obj(c, {"id": 0, "op": "reload"})
                 n += 1

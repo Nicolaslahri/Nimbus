@@ -223,6 +223,14 @@ test("v1 'reload' means reload the extension, v2 'reload' is the tab op", async 
   await api.handle(req("reload")); assert.equal(tabReload, 1);
 });
 
+test("reload_extension (what the daemon asks for when the files on disk changed) replies, then reloads once", async () => {
+  const { api, chrome } = await build();
+  const out = await api.handle(req("reload_extension"));
+  assert.equal(out.ok, true); assert.equal(out.result.reloading, true);
+  assert.equal(chrome._reloaded, undefined, "the reply goes out before the reload");
+  await tick(150); assert.equal(chrome._reloaded, true);
+});
+
 test("builtin ops: ping, caps, status", async () => {
   const { api } = await build();
   assert.equal((await api.handle(req("ping"))).result.pong, true);

@@ -61,6 +61,18 @@ test("hello carries token, id, caps, versions", () => {
   assert.equal(h.type, "hello"); assert.equal(h.v, 2); assert.equal(h.token, "t"); assert.equal(h.min_daemon, 1);
 });
 
+test("hello without a build reports an empty string, never undefined", () => {
+  assert.equal(buildHello({ token: "t", ext: "1.0", id: "abc", caps: [] }).build, "");
+  assert.equal(buildHello({ token: "t", ext: "1.0", id: "abc", caps: [], build: "1.0+ff" }).build, "1.0+ff");
+});
+
+test("src/build.js exports a string BUILD the bridge imports", async () => {
+  const m = await import("../../src/build.js");
+  assert.equal(typeof m.BUILD, "string");
+  const { readFileSync } = await import("node:fs");
+  assert.match(readFileSync(new URL("../../src/bridge/index.js", import.meta.url), "utf8"), /from "\.\.\/build\.js"/);
+});
+
 // ---------------------------------------------------------------- handshake
 
 test("v2: hello sent on open, welcome makes it connected, popup status has no token", async () => {
@@ -72,6 +84,7 @@ test("v2: hello sent on open, welcome makes it connected, popup status has no to
   const hello = ws.sent[0];
   assert.equal(hello.type, "hello"); assert.equal(hello.token, "SECRET"); assert.equal(hello.ext, "9.9.9");
   assert.deepEqual(hello.caps, ["state", "click"]);
+  assert.equal(hello.build, "9.9.9+abc123def456");   // the build baked at load; the daemon reloads the extension when it differs from disk
   assert.match(hello.id, /^[0-9a-f]{32}$/);
   assert.equal(r.client.getStatus().state, "handshaking");
   ws.recv({ type: "welcome", v: 2, daemon: "2.0" });
