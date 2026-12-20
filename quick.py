@@ -2494,10 +2494,18 @@ def _meeting_archive(m):
     return {"do": "meeting_brief"} if q["kind"] == "brief" else {"do": "meeting_ask", "q": m.group(0)}
 
 
+def mail_ready() -> bool:
+    """Is there a mail setup Nimbus itself reads (a connected account or the IMAP config)? If not, mail questions are not
+    instant commands: the model reads the signed-in webmail in the browser."""
+    return mailcal.connected() or integrations.mail_configured()
+
+
 @rule(r"^(?:do i have |are there |any )?(?:any )?(?:new |unread )?(?:e-?mails?|mails?|messages in my inbox)(?: from ([a-z0-9 .@'-]+?))?\??$"
       r"|^check (?:my )?(?:e-?mails?|mail|inbox)(?: for (?:mail |emails? )?from ([a-z0-9 .@'-]+))?$"
       r"|^(?:did i get|have i got) (?:any )?(?:new )?(?:e-?mails?|mail)(?: from ([a-z0-9 .@'-]+?))?\??$")
 def _mail(m):
+    if not mail_ready():
+        return None  # no mail setup: the model reads the user's signed-in webmail in the browser (same path as "summarize my inbox")
     return {"do": "mail", "from": next((x for x in m.groups() if x), "").strip()}
 
 

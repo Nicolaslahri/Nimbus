@@ -277,6 +277,16 @@ def _mail_cfg() -> dict:
     return {"host": host, "user": m["user"], "password": _read_secret(m["password_file"])}
 
 
+def mail_configured() -> bool:
+    """True when the old IMAP app-password setup exists. Without it (and without a mailcal account), mail questions go to
+    the signed-in webmail in the user's browser through the normal model path, not to a setup card."""
+    try:
+        _mail_cfg()
+        return True
+    except (NotSetUp, OSError, ValueError):
+        return False
+
+
 def _dec(s: str) -> str:
     try:
         return str(email.header.make_header(email.header.decode_header(s or ""))).strip()

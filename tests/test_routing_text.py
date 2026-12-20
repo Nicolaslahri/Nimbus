@@ -35,6 +35,11 @@ def check_case(test: unittest.TestCase, phrase: str, expected, got, name) -> Non
 
 
 class QuickMatch(unittest.TestCase):
+    def setUp(self):  # the corpus assumes a mail account; without one mail phrases are not instant (see MailWithoutSetup)
+        p = mock.patch.object(quick, "mail_ready", lambda: True)
+        p.start()
+        self.addCleanup(p.stop)
+
     def test_corpus(self):
         for phrase, expected in C.QUICK:
             with self.subTest(phrase=phrase):
@@ -143,3 +148,40 @@ class Intent(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MailWithoutSetup(unittest.TestCase):
+    """Owner report 2026-12-21: "do I have any new emails" said "Mail needs a one-time setup" and "read my latest email" went to
+    chat messaging, while "summarize my inbox" worked through the signed-in Gmail in the browser. With no mail setup every mail
+    question takes that browser path (the model), never a setup card and never the chat tool."""
+    PHRASES = ["do I have any new emails", "check my email", "emails from Sam", "any new email from Sam", "read my latest email",
+               "what's my latest email", "how many unread emails do I have", "show my unread emails", "summarize my inbox"]
+
+    def test_not_an_instant_command_without_setup(self):
+        with mock.patch.object(quick, "mail_ready", lambda: False):
+            for t in self.PHRASES:
+                self.assertIsNone(quick.match(t), t)
+
+    def test_instant_command_with_a_mail_account(self):
+        with mock.patch.object(quick, "mail_ready", lambda: True):
+            self.assertEqual(quick.match("do I have any new emails")[1]["do"], "mail")
+            self.assertEqual(quick.match("emails from Sam")[1], {"do": "mail", "from": "Sam"})
+
+    def test_routes_to_the_model_with_the_screen_not_text_only(self):
+        import routing
+        with mock.patch.object(quick, "mail_ready", lambda: False):
+            for t in self.PHRASES:
+                d = routing.classify(t, quick_match=quick.match)
+                self.assertNotIn(d.tier, ("instant", "text"), f"{t}: {d}")
+
+    def test_prompt_sends_mail_to_the_browser_not_chat_messages(self):
+        src = (Path(nimbusd.__file__)).read_text(encoding="utf-8")
+        self.assertIn("never reads email", src)
+        self.assertIn("open mail.google.com in a new tab", src)
+
+    def test_mail_configured_false_without_config(self):
+        import integrations
+        with mock.patch.object(integrations, "_mail_cfg", side_effect=integrations.NotSetUp("mail")):
+            self.assertFalse(integrations.mail_configured())
+        with mock.patch.object(integrations, "_mail_cfg", return_value={"host": "h", "user": "u", "password": "p"}):
+            self.assertTrue(integrations.mail_configured())

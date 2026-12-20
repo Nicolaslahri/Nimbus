@@ -86,6 +86,7 @@ TEXT_START = re.compile(
 TEXT_BLOCK = re.compile(r"\b(?:on (?:my|the) (?:screen|desktop|pc|computer|laptop|monitor)|my (?:files?|folder|desktop|"
                         r"downloads|inbox|calendar|emails?|messages|battery|cpu|ram|disk|wifi|volume|screen)|"
                         r"currently (?:open|playing|running)|what(?:'s| is) (?:on|open|playing|running)|"
+                        r"(?:new|unread|latest|last|recent|any) (?:e-?mails?|mail)\b|(?:my|the) (?:inbox|mail)\b|e-?mails? from\b|\binbox\b|"
                         r"open (?:windows|tabs|apps)|installed|in (?:this|the) (?:window|tab|page|video|file|folder|"
                         r"document|chat)|do (?:it|that|this) for me|for me\b.*\b(?:click|type|open|send|book|buy))\b", re.I)
 # not a quick, cheap answer: needs the strong model even without a screenshot
