@@ -70,12 +70,14 @@ class MoverTest(unittest.TestCase):
         self.view.resize(self.b.WIN_W, self.b.WIN_H)
         self.view.setPosition(100, 50)
         self.ptr = Pointer()
-        self.mover = self.b.WindowMover(self.view, cursor=self.ptr.cursor, button_down=self.ptr.button)
+        self.areas = [(0, 0, 2000, 1200)]       # one big monitor: the offscreen screen (800x600) is smaller than the window
+        self.mover = self.b.WindowMover(self.view, cursor=self.ptr.cursor, button_down=self.ptr.button, areas=lambda: self.areas)
         self.done = []
         self.mover.finished.connect(lambda x, y: self.done.append((x, y)))
 
     def tearDown(self):
         self.b.POSITION = self.old
+        self.b.ORB.update(ox=self.b.WIN_W / 2, oy=self.b.WIN_H - self.b.ORB_CY_FROM_BOTTOM, dx=0.0, dy=0.0, top=False)
 
     def test_window_follows_the_cursor_live(self):
         self.assertTrue(self.mover.begin())
@@ -131,8 +133,11 @@ class MoverTest(unittest.TestCase):
         self.mover.step()
         self.ptr.down = False
         self.mover.step()
-        sc = QGuiApplication.primaryScreen().availableGeometry()
-        self.assertTrue(sc.contains(self.view.x() + self.b.WIN_W // 2, self.view.y() + self.b.WIN_H - self.b.ORB_CY_FROM_BOTTOM))
+        self.mover.areas = None
+        sc = self.areas[0]
+        self.assertTrue(0 <= self.view.x() and self.view.x() + self.b.WIN_W <= sc[2])        # the window is back on the screen
+        o = self.b.ORB                                                                       # and the orb sits at the right edge
+        self.assertEqual(self.view.x() + o["ox"], sc[2] - 56 - 12)
         self.assertEqual(self.done[-1], (self.view.x(), self.view.y()))
 
     def test_can_drag_again_after_a_drop(self):
@@ -145,6 +150,75 @@ class MoverTest(unittest.TestCase):
         self.ptr.pos = (510, 500)
         self.mover.step()
         self.assertEqual(self.view.x(), self.done[0][0] + 10)
+
+
+    def _drop(self, to):
+        self.mover.begin()
+        self.ptr.pos = to
+        self.mover.step()
+        self.ptr.down = False
+        self.mover.step()
+        return self.b.ORB, (self.view.x(), self.view.y())
+
+    def test_orb_reaches_every_corner_of_the_work_area(self):
+        self.areas = [(0, 0, 1536, 864)]
+        w, h = self.b.WIN_W, self.b.WIN_H
+        for name, cur, want in (("tl", (-500, -500), (68, 68)), ("tr", (9000, -500), (1536 - 68, 68)),
+                                ("bl", (-500, 9000), (68, 864 - 68)), ("br", (9000, 9000), (1536 - 68, 864 - 68))):
+            self.setUp_again()
+            orb, (x, y) = self._drop(cur)
+            self.assertEqual((x + orb["ox"], y + orb["oy"]), want, name)       # the orb centre is radius + 12 from both edges
+            self.assertTrue(0 <= x and x + w <= 1536 and 0 <= y and y + h <= 864, name)   # the window stays on screen
+            self.assertEqual(orb["top"], want[1] < 432, name)                  # top corners: the bar and cards open downward
+
+    def setUp_again(self):
+        self.tearDown(); self.ptr.down = True; self.ptr.pos = (500, 500)
+        self.b.POSITION = Path(self.tmp) / "position.json"
+        self.view.setPosition(100, 50)
+
+    def test_drop_past_the_laptop_panel_stays_on_the_laptop_panel(self):
+        # primary 1920x1040 on the left, the laptop panel 1536x864 to its right and lower; drop past the panel's bottom right
+        self.areas = [(0, 0, 1920, 1040), (1920, 100, 1536, 864)]
+        self.view.setPosition(2400, 300)
+        self.ptr.pos = (2800, 700)
+        orb, (x, y) = self._drop((2800 + 4000, 700 + 4000))
+        ax, ay, aw, ah = self.areas[1]
+        self.assertEqual((x + orb["ox"], y + orb["oy"]), (ax + aw - 68, ay + ah - 68))
+        self.assertTrue(ax <= x and x + self.b.WIN_W <= ax + aw and ay <= y and y + self.b.WIN_H <= ay + ah or ah < self.b.WIN_H)
+
+    def test_drop_uses_the_monitor_under_the_cursor(self):
+        self.areas = [(0, 0, 1920, 1040), (1920, 100, 1536, 864)]
+        self.view.setPosition(1000, 300)
+        orb, (x, y) = self._drop((500 + 1600, 500))        # the cursor is over the second monitor
+        self.assertGreaterEqual(x, 1920)
+
+    def test_the_saved_spot_remembers_where_the_orb_is_in_the_window(self):
+        self.areas = [(0, 0, 1536, 864)]
+        self._drop((-500, 9000))
+        d = json.loads(self.b.POSITION.read_text(encoding="utf-8"))
+        self.assertEqual((d["x"] + d["ox"], d["y"] + d["oy"]), (68, 864 - 68))
+        plan = self.b.place(self.view, (d["x"], d["y"]), orb=(d["ox"], d["oy"]), areas=self.areas)   # a restart puts it back
+        self.assertEqual((plan["cx"], plan["cy"]), (68, 864 - 68))
+
+
+class PlanTest(unittest.TestCase):
+    def test_plan_keeps_window_inside_and_orb_off_centre(self):
+        from windows import win_bar_support as S
+        p = S.plan_orb_window(5, 5, [(0, 0, 1920, 1080)], 760, 700, 84, 56)
+        self.assertEqual((p["x"], p["y"], p["cx"], p["cy"], p["top"]), (0, 0, 68, 68, True))
+        self.assertEqual((p["dx"], p["dy"]), (68 - 380, 68 - 84))
+        p = S.plan_orb_window(960, 1070, [(0, 0, 1920, 1080)], 760, 700, 84, 56)
+        self.assertEqual((p["dx"], p["top"], p["x"]), (0, False, 580))
+        self.assertEqual(p["oy"], 1080 - 68 - p["y"])
+        p = S.plan_orb_window(960, 980, [(0, 0, 1920, 1080)], 760, 700, 84, 56)
+        self.assertEqual((p["dx"], p["dy"]), (0, 0))      # the default spot: nothing shifts
+
+    def test_never_picks_another_monitor(self):
+        from windows import win_bar_support as S
+        areas = [(0, 0, 1920, 1040), (1920, 100, 1536, 864)]
+        self.assertEqual(S.pick_area(areas, 6000, 6000, cursor=(5000, 5000)), areas[1])
+        self.assertEqual(S.pick_area(areas, 100, 100, cursor=(2000, 500)), areas[1])
+        self.assertEqual(S.pick_area(areas, 1900, 500), areas[0])
 
 
 class BridgeTest(unittest.TestCase):
@@ -175,13 +249,18 @@ class BridgeTest(unittest.TestCase):
         self.assertEqual(events, [("moving", True), ("moving", False), "finished"])
 
 
-from PySide6.QtCore import QEvent, QPoint, QPointF, Qt, Signal   # noqa: E402
+from PySide6.QtCore import Property, QEvent, QPoint, QPointF, Qt, Signal   # noqa: E402
 from PySide6.QtGui import QMouseEvent                              # noqa: E402
 from tests import test_windows_hero as H                           # noqa: E402
 
 
 class DragBridge(H.MockBridge):
     moveFinished = Signal()
+    orbChanged = Signal()
+    orbDX = Property(float, lambda self: self.dx, notify=orbChanged)
+    orbDY = Property(float, lambda self: self.dy, notify=orbChanged)
+    orbTop = Property(bool, lambda self: self.top, notify=orbChanged)
+    dx, dy, top = 0.0, 0.0, False
 
 
 class QmlDrag(H.Host):
@@ -221,6 +300,28 @@ class QmlDrag(H.Host):
         QTest.mouseClick(self.view, Qt.LeftButton, Qt.NoModifier, self.centre())
         spin(80)
         self.assertTrue(self.prop("expanded"))
+
+
+class OffCentre(QmlDrag):
+    def _orb_mask(self):
+        return next(r for r in self.last_mask() if len(r) == 5)
+
+    def test_orb_sits_off_the_windows_middle_and_the_mask_follows(self):
+        c0 = self._orb_mask()
+        self.bridge.dx, self.bridge.dy = -300.0, -50.0
+        self.bridge.orbChanged.emit()
+        c1 = self._orb_mask()
+        self.assertEqual((c1[0] - c0[0], c1[1] - c0[1]), (-300, -50))
+        self.assertFalse(self.prop("orbTop"))
+
+    def test_top_half_hangs_the_bar_from_the_top(self):
+        inset = self.prop("orbInset")
+        self.bridge.dx, self.bridge.dy, self.bridge.top = -312.0, -16.0, True
+        self.bridge.orbChanged.emit()
+        r = self._orb_mask()
+        self.assertTrue(self.prop("orbTop"))
+        self.assertAlmostEqual(r[1] + r[3] / 2, inset - 16, delta=2)        # the orb is near the window's top now
+        self.assertAlmostEqual(r[0] + r[2] / 2, 380 - 312, delta=2)
 
 
 if __name__ == "__main__":

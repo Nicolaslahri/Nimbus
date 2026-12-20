@@ -306,3 +306,66 @@ def center_in_area(area, w: int, h: int, top_margin: int = 0):
     ax, ay, aw, ah = (int(v) for v in area)
     x, y = ax + (aw - int(w)) // 2, ay + (ah - int(h)) // 2
     return clamp_to_work_area(x, y, w, h, [(ax, ay, aw, ah)], top_margin=top_margin)
+
+
+# ---------------------------------------------------------------- the orb may sit off the window's middle
+
+def _rect_distance(area, px: float, py: float) -> float:
+    ax, ay, aw, ah = area
+    dx = max(ax - px, 0, px - (ax + aw))
+    dy = max(ay - py, 0, py - (ay + ah))
+    return (dx * dx + dy * dy) ** 0.5
+
+
+def _contains(area, px: float, py: float) -> bool:
+    ax, ay, aw, ah = area
+    return ax <= px < ax + aw and ay <= py < ay + ah
+
+
+def pick_area(areas, cx: float, cy: float, cursor=None):
+    """The work area a dropped orb belongs to: the monitor under the cursor, else the one holding the orb centre,
+    else the nearest one. Never another monitor just because the drop was past an edge."""
+    areas = [tuple(int(v) for v in a) for a in areas if a]
+    if not areas:
+        return None
+    for pt in ((cursor,) if cursor else ()) + ((cx, cy),):
+        for a in areas:
+            if _contains(a, pt[0], pt[1]):
+                return a
+    ref = cursor or (cx, cy)
+    return min(areas, key=lambda a: _rect_distance(a, ref[0], ref[1]))
+
+
+def plan_orb_window(cx: float, cy: float, areas, win_w: int, win_h: int, inset: int, radius: float, cursor=None,
+                    centred: bool = False):
+    """Where a win_w x win_h bar window goes so the orb centre lands at (cx, cy), and where the orb is in it.
+
+    The window always stays inside one monitor's work area; the orb may leave the window's middle (and its bottom
+    edge), so its centre reaches radius + 12 px from any edge of that work area, the corners included. In the top half
+    the window hangs from the top edge (top=True) and the bar and cards open downward, otherwise upward.
+    Returns dict: x, y (window), cx, cy (orb centre, clamped), ox, oy (orb centre in the window), top, area,
+    dx (ox - win_w / 2), dy (oy - inset from the bar-side edge: 0 at the default spot). centred=True keeps the orb in
+    the window's middle at the bottom (dx = dy = 0, top=False)."""
+    area = pick_area(areas, cx, cy, cursor)
+    if area is None:
+        area = (0, 0, win_w, win_h)
+    ax, ay, aw, ah = area
+    m = radius + 12
+    cx = min(max(cx, ax + m), max(ax + m, ax + aw - m))
+    cy = min(max(cy, ay + m), max(ay + m, ay + ah - m))
+    top = cy < ay + ah / 2
+    lo_x, hi_x = ax, ax + aw - win_w
+    x = ax if hi_x < lo_x else min(max(round(cx - win_w / 2), lo_x), hi_x)
+    lo_y, hi_y = ay, ay + ah - win_h
+    want = round(cy - inset) if top else round(cy + inset - win_h)
+    if hi_y < lo_y:
+        y = lo_y if top else hi_y
+    else:
+        y = min(max(want, lo_y), hi_y)
+    if centred:   # the old small orb is fixed in the window's middle, bottom: the window follows it, nothing is off-centre
+        top = False
+        y = hi_y if hi_y < lo_y else min(max(round(cy + inset - win_h), lo_y), hi_y)
+        cx, cy = x + win_w / 2, y + win_h - inset
+    ox, oy = cx - x, cy - y
+    return {"x": int(x), "y": int(y), "cx": cx, "cy": cy, "ox": ox, "oy": oy, "top": top, "area": area,
+            "dx": ox - win_w / 2, "dy": (oy - inset) if top else (oy - (win_h - inset))}
