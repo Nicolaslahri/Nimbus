@@ -251,6 +251,20 @@
     const ids = (n.getAttribute && n.getAttribute("aria-labelledby") || "").split(/\s+/).filter(Boolean).slice(0, 4);
     return clean(ids.map((id) => { const e = doc.getElementById(id); return e ? e.textContent : ""; }).join(" "), 120);
   }
+  // The price printed in the same product card as a control (its nearest ancestor that shows exactly one price, up to 8
+  // levels): on many shops the price sits beside the title link, not in it (live 2026-12-21, Amazon search results).
+  const MONEY = /(?:\u20b9|rs\.?\s|inr\s)\s?[0-9][0-9,]*(?:\.[0-9]{1,2})?/gi;
+  function priceOf(n) {
+    let a = n;
+    for (let i = 0; i < 8 && a && a.parentElement; i++) {
+      a = a.parentElement;
+      const t = a.textContent || "";
+      if (t.length > 1500) break;
+      const m = t.match(MONEY);
+      if (m && m.length) return m.length <= 3 ? clean(m[0], 30) : "";   // more than a card's few prices: a whole list, no answer
+    }
+    return "";
+  }
   function elementsOp(doc, spec) {
     const payRe = re(spec.pay_re), advRe = re(spec.advance_re), advDeny = re(spec.advance_deny);
     const rows = [], rowOf = new Map();
@@ -295,7 +309,7 @@
         let o = ""; try { const u = new URL(n.getAttribute("href") || "", doc.location.href); if (u.protocol === "http:" || u.protocol === "https:") o = u.origin.toLowerCase(); } catch (e) {}
         row.href_origin = o;
       }
-      if (kind === "link" || kind === "button") row.image = imageOf(doc, n);
+      if (kind === "link" || kind === "button") { row.image = imageOf(doc, n); row.price = priceOf(n); }
       // The list is capped, but a page's action controls (add to cart, buy, +/-) always make it: on a big product page
       // the add button sits after hundreds of links (live 2026-12-21, Amazon: never listed, "no_add_control"). Any site.
       const cap = Math.min(spec.max === undefined ? 80 : spec.max, 120);

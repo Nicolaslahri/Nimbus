@@ -395,6 +395,8 @@ class ModelDriver(AdapterDriver):
                 price = parse_money(price_txt)
             elif MONEY_TOKEN.search(v.label):
                 price = parse_money(v.label)
+            if price is None and getattr(v, "price", "") and MONEY_TOKEN.search(v.price):   # printed in the same card (any site)
+                price = parse_money(v.price)
             if price is None:                                                 # printed beside the control, not in it: the amount just after its name
                 if lines is None:
                     try:

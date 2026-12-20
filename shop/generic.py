@@ -66,6 +66,7 @@ class ControlView:
     cls: str = ""  # '' | 'advance' | 'pay' (classified in the page by label text)
     inside: int = 0  # number of the nearest control this one sits in (a product card holds its own ADD), 0 = none
     image: str = ""  # the product photo address read from the same control/card (https only); never shown to the model
+    price: str = ""  # the first price printed in the same product card (page text, cleaned); used to price a pick
 
 
 @dataclass(frozen=True)
@@ -185,7 +186,7 @@ class GenericShopper(MerchantAdapter):
                 blocked = True  # free-text fields other than search are the user's or the wallet's, not the model's
             cls = str(r.get("class") or "")
             out.append(ControlView(i, str(r.get("kind", "button")), label, blocked, note, cls if cls in ("advance", "pay") else "",
-                                   num.get(str(r.get("in") or ""), 0), clean_image_url(r.get("image"))))
+                                   num.get(str(r.get("in") or ""), 0), clean_image_url(r.get("image")), clean(r.get("price"), 30)))
             refs[i] = str(r["ref"])
         heads = [("[suspicious text removed]" if looks_like_injection(h) else clean(h, 80)) for h in raw.get("headings", [])]
         return out, heads, refs
