@@ -491,6 +491,28 @@ class Contract(unittest.TestCase):
                     self.fail(f"{a} {cx}: {e!r}")
 
 
+class RealModelClickLabels(unittest.TestCase):
+    """Labels as the vision model really writes them: with where the control is, its colour, the app name."""
+    GMAIL = page("https://mail.google.com/mail/u/0/#inbox?compose=new", typed=True)
+    WA = page("https://web.whatsapp.com/", typed=True)
+
+    def cat(self, label, pg):
+        c = rd.classify({"do": "click", "x": 1200, "y": 933, "label": label}, ctx(page=pg))
+        return c.category if c else None
+
+    def test_position_and_colour_do_not_hide_the_verb(self):
+        for label in ("Send button at bottom of compose", "Send button at bottom left", "Send button, bottom-left",
+                      "Send button, blue", "Send button in compose window", "Gmail Send button", "Click Send button at bottom left of compose window"):
+            self.assertEqual(self.cat(label, self.GMAIL), "email", label)
+        for label in ("Send button (paper plane icon)", "green send arrow", "Send icon at bottom right"):
+            self.assertEqual(self.cat(label, self.WA), "message", label)
+
+    def test_position_does_not_make_a_harmless_control_pause(self):
+        for label in ("Search button at top", "Send feedback button at bottom left", "Compose button, top-left", "Discard draft button at bottom right",
+                      "Formatting options button in compose window"):
+            self.assertIsNone(self.cat(label, self.GMAIL), label)
+
+
 if __name__ == "__main__":
     unittest.main()
 

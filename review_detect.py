@@ -929,12 +929,21 @@ def classify_scored(action: dict, ctx: DetectCtx | None = None) -> tuple[Candida
 
 # A pixel click's label is written by the model ("Send button", "the blue Send icon"), not read off the page:
 # drop the describing words so the final-button vocabulary still matches it whole.
-_LABEL_LEAD = re.compile(r"^(?:click(?: on)?|press|tap|hit|the|a|blue|green|primary|gmail s?|outlook s?)\s+", re.I)
+_LABEL_LEAD = re.compile(r"^(?:click(?: on)?|press|tap|hit|the|a|blue|green|primary|(?:gmail|outlook)(?: s)?)\s+", re.I)
 _LABEL_TAIL = re.compile(r"\s+(?:button|btn|icon|link|key|arrow|option|control|pill)$", re.I)
+
+
+# ...and it often says where the control is: "Send button at bottom left", "Send button, blue", "Send in compose window".
+_LABEL_CONTROL_WORD = re.compile(r"\b(?:button|btn|icon|arrow|link)\s+(?:\S+\s*)+$", re.I)
+_LABEL_WHERE = re.compile(r"\s+(?:at|in|on|near|by|to|under|below|above|beside)\s+(?:the\s+)?(?:bottom|top|left|right|centre|center|lower|upper|middle|corner|compose|message|reply|window)\b.*$", re.I)
 
 
 def _model_label(label: str) -> str:
     s = norm(label)
+    s = _LABEL_WHERE.sub("", s)
+    m = _LABEL_CONTROL_WORD.search(s)
+    if m:
+        s = s[:m.start() + len(m.group(0).split()[0])].strip()
     for _ in range(4):
         t = _LABEL_TAIL.sub("", _LABEL_LEAD.sub("", s)).strip()
         if t == s:
