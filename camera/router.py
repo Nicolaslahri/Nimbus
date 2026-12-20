@@ -1,6 +1,6 @@
 """Camera commands, handled before any model is asked. route(text) returns True when the camera layer took it.
 
-Order: kill phrases, status questions, consent grants and "camera on", then feature phrases. A feature phrase for a
+Order: kill phrases, status questions, consent grants and "camera on", "turn on / off <feature>" (by title or alias), then feature phrases. A feature phrase for a
 feature the user has not enabled gets one sentence pointing at Settings and the camera stays shut.
 """
 import re
@@ -18,6 +18,27 @@ CLEAR_RE = re.compile(r"^\W*(?:(?:hey\s+)?nimbus\W+)?(?:camera\s+on|(?:turn|swit
                       r"|(?:turn|switch)\s+on\s+(?:the\s+|my\s+)?camera)\W*$", re.I)
 GRANT_RES = (re.compile(r"^\W*(?:(?:hey\s+)?nimbus\W+)?(?:turn\s+on|enable|switch\s+on)\s+(?:the\s+)?camera\s+for\s+(?P<f>.+?)\W*$", re.I),
              re.compile(r"^\W*(?:(?:hey\s+)?nimbus\W+)?allow\s+(?P<f>.+?)\s+to\s+use\s+(?:the\s+|my\s+)?camera\W*$", re.I))
+
+# "turn on / enable / start / switch on / activate <feature>" and "turn off / disable / stop <feature>": a camera feature
+# named by its title or a plain alias is the camera layer's, always, before any model or chat relay can see the words.
+ONOFF_RE = re.compile(r"^\W*(?:(?:hey\s+)?nimbus\W+)?(?:please\s+)?(?:(?P<on>turn\s+on|switch\s+on|enable|start|activate|begin)"
+                      r"|(?P<off>turn\s+off|switch\s+off|disable|stop|deactivate|end|quit))\s+(?:the\s+|my\s+)?(?P<f>.+?)"
+                      r"(?:\s+(?:feature|mode|please))?\W*$", re.I)
+# Words people use for a feature, besides its id and title (compared with everything but letters and digits removed).
+ALIASES = {
+    "presence-pause": ("presence pause", "presence", "pause when i leave", "presence watching", "away pause", "auto pause",
+                       "pause on leave", "pause media", "presence detection"),
+    "posture-coach": ("posture coach", "posture", "posture reminders", "posture check", "posture watch", "the coach"),
+    "gesture-keys": ("gestures", "gesture", "hand gestures", "hand gesture", "gesture keys", "gesture control", "hand signs"),
+    "air-draw": ("air draw", "air drawing", "airdraw", "draw in the air", "air pen"),
+    "call-check": ("call check", "camera check", "check my camera"),
+    "look-at-this": ("look at this", "what am i holding"),
+    "doc-scan": ("document scan", "doc scan", "document scanner", "scanner", "scan this"),
+    "lens-translate": ("lens translate", "lens translation", "camera translate"),
+    "sketch-to-ui": ("sketch to ui", "sketch to web", "sketch to page"),
+    "reframe-track": ("reframe track", "reframe", "face track", "face tracking"),
+    "maker-helper": ("maker helper", "build helper", "maker mode"),
+}
 
 RESUME_RE = re.compile(r"^\W*(?:(?:hey\s+)?nimbus\W+)?(?:please\s+)?(?:resume|restart|continue)\s+(?:the\s+|my\s+)?camera(?:\s+features?)?\W*$", re.I)
 _LIST_CAMS_RE = re.compile(r"^\W*(?:(?:hey\s+)?nimbus\W+)?(?:please\s+)?(?:(?:list|show)(?:\s+me)?(?:\s+(?:all|the|my|available))*\s+(?:cameras|webcams)"
@@ -68,6 +89,57 @@ def _find_feature(name: str):
     return None
 
 
+def _norm(name: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "", name.lower())
+
+
+def _feature_by_name(name: str):
+    """The camera feature a plain name points at (id, title or alias), else None."""
+    if not feat.registry:
+        feat.discover()
+    key = _norm(name)
+    if not key:
+        return None
+    for spec in feat.registry.values():
+        if not spec.uses_camera or spec.id not in live.TABLE:
+            continue
+        names = (spec.id, spec.title) + ALIASES.get(spec.id, ())
+        if key in {_norm(n) for n in names}:
+            return spec
+    return None
+
+
+def _feature_switch(t: str, done, sync: bool = False) -> bool:
+    """"turn on presence pause", "stop posture coach", "disable gestures": run the feature's own start or stop phrase,
+    or say how to use it. True when t named a camera feature (done was called), False when it did not."""
+    m = ONOFF_RE.match(t)
+    if not m:
+        return False
+    spec = _feature_by_name(m.group("f"))
+    if spec is None:
+        return False
+    on = bool(m.group("on"))
+    fid = spec.id
+    phrase = live.TABLE[fid][1 if on else 2]
+    if phrase is None:
+        how = live.how(fid)
+        if on:
+            _info(spec.title, f"{spec.title} runs when you ask for it. Say \"{how}\"." if how else f"{spec.title} runs when you ask for it.")
+        else:
+            _info(spec.title, f"{spec.title} is not running: it only looks when you ask, then lets go of the camera.")
+        _finish(done, True)
+        return True
+    if not on and not live.running(fid) and not consent.is_granted(fid):
+        _info(spec.title, f"{spec.title} is already off.")
+        _finish(done, True)
+        return True
+    if route(phrase, sync=sync, done=done, _canon=True):   # the feature's own start or stop phrase: its consent, lease and timeout rules
+        return True
+    _info(spec.title, f"Say \"{live.how(fid)}\" to use {spec.title}.")   # never hand a feature's name on to a model
+    _finish(done, True)
+    return True
+
+
 def _device_command(t: str):
     """"switch/use/change the camera to <name>" and "list cameras": answered here, no model. None when t is neither."""
     from . import camdevice  # noqa: PLC0415
@@ -108,7 +180,7 @@ def _finish(done, ok: bool) -> None:
         done(ok)
 
 
-def route(text: str, *, sync: bool = False, done=None) -> bool:
+def route(text: str, *, sync: bool = False, done=None, _canon: bool = False) -> bool:
     """True if the camera layer handled the text. done(ok) is called exactly once when it did."""
     t = (text or "").strip()
     if not t:
@@ -162,6 +234,8 @@ def route(text: str, *, sync: bool = False, done=None) -> bool:
             return True
     if not feat.registry:   # boot only discovers when something was already on: a feature turned on later must still match
         feat.discover()
+    if not _canon and _feature_switch(t, done, sync):
+        return True
     hit = feat.match_phrase(t)
     if hit is None:
         return False
