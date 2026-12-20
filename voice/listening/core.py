@@ -67,7 +67,7 @@ FEATURE_KEYS = (
     "asr.nwords",                   # raw
     "asr.lang_p",
     "hall.p",
-    "lex.cmd", "lex.other_addressee", "lex.incomplete", "lex.question",
+    "lex.cmd", "lex.other_addressee", "lex.incomplete", "lex.question", "lex.presence",
     "lex.continuation",
     "conv.followup_open",
     "conv.since_reply_s",           # raw

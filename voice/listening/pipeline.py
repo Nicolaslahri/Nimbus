@@ -75,7 +75,7 @@ PROVIDER_BUDGET_S = 0.12        # a provider that times out costs evidence (tts 
 WARMUP_BUDGET_S = 0.6           # first call of a provider: lazy imports / model loads
 MAX_MUTE_S = 4 * 3600.0         # "mute until unmute" still ends if the unmute line is ever lost
 WD_CALL_BUDGET_S = 0.5
-PROVIDER_BUDGETS = {"speaker": 0.25}     # it embeds audio on its own 150 ms-bounded worker
+PROVIDER_BUDGETS = {"speaker": 0.25, "lexical": 0.4}     # it embeds audio on its own 150 ms-bounded worker
 INTENT_BUDGET_S = 0.6
 BARE_WAKE_ID_BASE = 2_000_000_000
 STAGE_ERR_LIMIT = 5
@@ -1456,8 +1456,14 @@ class Pipeline:
             b = self._budgets[name]
             try:
                 fs = b.call(prov.compute, ev, PROVIDER_BUDGETS.get(name, PROVIDER_BUDGET_S))
-            except TimeoutError:
+            except TimeoutError as e:
                 self._count(f"provider_slow.{name}")
+                if self.counters[f"provider_slow.{name}"] == 1:      # never lose evidence silently
+                    try:
+                        sys.stderr.write(f"[nimbus-listening] WARNING provider {name} skipped: {e}\n")
+                        sys.stderr.flush()
+                    except Exception:
+                        pass
                 continue
             except Exception:
                 self._count(f"provider_error.{name}")

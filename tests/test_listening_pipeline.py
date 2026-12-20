@@ -163,10 +163,11 @@ class FollowUp(unittest.TestCase):
         self.assertEqual(rec.verdicts(), ["act", "act"])
         self.assertTrue(rec.items[1].feats.get("conv.followup_open", 0) >= 0.5)
 
-    def test_same_sentence_without_an_open_window_not_accepted(self):
+    def test_same_sentence_without_an_open_window_acts_when_alone(self):
+        # a clear command acts without the wake word when nothing suggests it is not for us
         pl, rec = self.two_turns("turn the volume up", reply_between=False)
         self.assertEqual(rec.items[0].verdict.value, "act")
-        self.assertNotEqual(rec.items[1].verdict.value, "act")
+        self.assertEqual(rec.items[1].verdict.value, "act")
 
     def test_followup_window_expires(self):
         sc = Script([("q", 0.5), ("s", 1.2), ("q", 1.0)] + [("q", 12.0)] + [("s", 1.0), ("q", 1.6)],
@@ -180,7 +181,8 @@ class FollowUp(unittest.TestCase):
         pl.pump(sc.frames)
         pl.advance(3.0)
         self.assertEqual(rec.items[0].verdict.value, "act")
-        self.assertNotEqual(rec.items[1].verdict.value, "act")
+        # window expired: no follow-up boost, but a clear command acts on its own when alone
+        self.assertFalse(rec.items[1].feats.get("conv.followup_open", 0) >= 0.5)
 
 
 class BargeIn(unittest.TestCase):

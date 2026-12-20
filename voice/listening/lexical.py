@@ -10,6 +10,7 @@ Features produced (all 0..1):
   lex.question         question shape (wh-word, aux inversion, '?', kya/kaun...)
   lex.other_addressee  vocatives to others, reported speech, lyrics, laughter...
   lex.incomplete       dangling conjunction/preposition/filler, too short
+  lex.presence         "can you hear me", "are you there", "hello nimbus", "how are you"
   lex.continuation     relatedness to ConvState.last_text / last_reply
   barge.word           stop/wait/ruko/bas style interruption phrase
 
@@ -42,6 +43,21 @@ _NUM_CMD_RE = re.compile(
     r"\b(workspace|desktop|tab|volume|brightness|window|screen|monitor)\s+"
     r"(\d+|one|two|three|four|five|six|seven|eight|nine)\b"
     r"|\b\d{1,3}\s*(percent|%)|\bset\b.*\bto\s+\d+")
+
+# ASR glues "Open Google.com" into "OpenGoogle.com": split lower->Upper joins, and spoken "dot com".
+_CAMEL_RE = re.compile(r"(?<=[a-z])(?=[A-Z])")
+_DOMAIN_RE = re.compile(r"\b[\w-]+\.(?:com|org|net|in|io|co|tv|app|dev|ai|gov|edu|info|me)\b|\bdot\s+(?:com|org|net|in|io|co)\b",
+                        re.I)
+# Presence checks: the user is just testing whether Nimbus is there. Anchored, whole utterance.
+_PRESENCE_RE = re.compile(
+    r"^(?:(?:hey|hi|hello|ok|okay|yo|oye)[\s,]+)*(?:nimbus[\s,]+)?"
+    r"(?:can you hear me|could you hear me|do you hear me|are you (?:there|listening|awake|up|alive|"
+    r"working|with me|here)|you there|you listening|is anyone there|anybody there|"
+    r"are you (?:still )?(?:there|listening)|how are you(?: doing| today)?|how('s| is) it going|"
+    r"what's up|whats up|can you hear me now|testing(?: one two)?|test(?:ing)?,? (?:one|1),? (?:two|2)|"
+    r"hello|hi|hey|hello nimbus|hey nimbus|hi nimbus|"
+    r"sun (?:rahe|raha) ho|kya tum sun (?:rahe|raha) ho|aap (?:sun|there)|kaise ho|kya haal hai)"
+    r"(?:\s+(?:nimbus|there|now|right now|again))*[\s?.!,]*$", re.I)
 
 _SUBJ_EN = frozenset("he she they we i it there his her their my our this that these those you "
                      "he's she's it's they're we're you're i'm i've i'll i'd he'll she'll they'll "
@@ -221,10 +237,12 @@ def analyze(text: str, conv: Optional[ConvState] = None, *, lexicon: Optional[Le
     lx = lexicon or _default_lexicon()
     S = lx.s
     conv = conv or ConvState()
+    text = _CAMEL_RE.sub(" ", text or "")
     toks = tokenize(text)
     n = len(toks)
     out = {"lex.cmd": 0.0, "lex.question": 0.0, "lex.other_addressee": 0.0,
-           "lex.incomplete": 0.0, "lex.continuation": 0.0, "barge.word": 0.0}
+           "lex.incomplete": 0.0, "lex.continuation": 0.0, "barge.word": 0.0,
+           "lex.presence": 0.0}
     if n == 0:
         out["lex.incomplete"] = 1.0
         return out
@@ -252,6 +270,9 @@ def analyze(text: str, conv: Optional[ConvState] = None, *, lexicon: Optional[Le
     n_ent = (len(S["apps"].find(r)) + len(S["media"].find(r)) + len(S["info"].find(r)))
     n_info = len(S["info"].find(r))
     n_app = len(S["apps"].find(r))
+    if _DOMAIN_RE.search(text):                         # "google.com", "google dot com": a site to open
+        n_app = max(n_app, 1)
+        n_ent = max(n_ent, 1)
     phrase_hits = S["phrases"].find(r)
     num_cmd = bool(_NUM_CMD_RE.search(" ".join(r)))
     qw = S["question_words"]
@@ -260,6 +281,8 @@ def analyze(text: str, conv: Optional[ConvState] = None, *, lexicon: Optional[Le
     q = 0.75 if raw.endswith("?") else 0.0
     if r and qw.at(r, 0):
         q = max(q, 0.55 if r[0] in _AUX_START else 0.65)
+    if toks[0] in _AUX_START and n >= 3 and "?" not in raw and any(t in _YOU_WORDS or t == "i" for t in toks[1:3]):
+        q = max(q, 0.6)                                 # ASR often drops the "?": "can you hear me"
     if any(t in _HI_Q for t in toks):
         q = max(q, 0.6)
     if raw.endswith("?") and q >= 0.6:
@@ -430,6 +453,9 @@ def analyze(text: str, conv: Optional[ConvState] = None, *, lexicon: Optional[Le
         inc = min(inc, 0.1)
     out["lex.incomplete"] = _clamp(inc)
 
+    if _PRESENCE_RE.match((text or "").strip()):
+        out["lex.presence"] = 0.95
+        out["lex.incomplete"] = 0.0
     out["lex.continuation"] = _continuation(lx, conv, r or toks, toks, cmd)
     return out
 
@@ -567,6 +593,23 @@ class LexicalProvider(StageBase):
                 if f["barge.word"] >= 0.9:
                     reasons.append(Reason("barge_word", self.name, f["barge.word"]))
             return FeatureSet(f, tuple(reasons))
-        except Exception:
+        except Exception as e:
             self.counters["errors"] += 1
+            self._warn_once(e)
             return FeatureSet({})
+
+    def _warn_once(self, exc: BaseException) -> None:
+        """Lexical must never fail silently: log the first exception of this session."""
+        if getattr(self, "_warned", False):
+            return
+        self._warned = True
+        import logging
+        import sys
+        import traceback
+        tb = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
+        logging.getLogger("nimbus.listening").warning("lexical provider failed (first error): %s", tb)
+        try:
+            sys.stderr.write(f"[nimbus-listening] WARNING lexical provider failed: {tb}\n")
+            sys.stderr.flush()
+        except Exception:
+            pass

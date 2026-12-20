@@ -61,6 +61,8 @@ DEFAULT_WEIGHTS: dict[str, float] = {
     "llm": 1.5,              # x 2 x (llm.p - 0.5)
     "pending": 0.8,          # x pending_q x (nwords <= 8)
     "short": -0.7,           # x (dur < 0.6 and no wake)
+    "solo": 1.3,             # x clear command while alone (no media/call/game/TV/echo)
+    "presence": 3.0,         # x "can you hear me" / "are you there" while alone
 }
 
 WAKE_TEXT_MIN = 0.7
@@ -106,6 +108,8 @@ _TERM_CODE = {
     "llm": ("llm_yes", "llm_no"),
     "pending": ("followup_open", "followup_open"),
     "short": ("too_short", "too_short"),
+    "solo": ("cmd_like", "cmd_like"),
+    "presence": ("cmd_like", "cmd_like"),
 }
 # which feature supplies the number shown in a reason's detail
 _TERM_FEAT = {
@@ -114,6 +118,7 @@ _TERM_FEAT = {
     "incomplete": "lex.incomplete", "hall": "hall.p", "play": "play.corr",
     "tts": "tts.overlap", "lp": "asr.avg_logprob", "media": "ctx.media",
     "llm": "llm.p", "pending": "conv.pending_q", "short": "asr.dur",
+    "solo": "lex.cmd", "presence": "lex.presence",
 }
 
 
@@ -201,6 +206,24 @@ def fuse(feats: dict[str, float], weights: Optional[dict[str, float]] = None, *,
     has_wake = wake if wake is not None else ((wt or 0.0) >= WAKE_PRESENT or (wh or 0.0) >= WAKE_PRESENT)
     if dur is not None and dur < SHORT_DUR_S and not has_wake:
         add("short", dur, 1.0)
+    # "Alone": nothing suggests the speech is not meant for us (no media, call, game,
+    # our own TTS, a playback echo, a third party being addressed, a hallucination).
+    # Then a clear command or a presence check is for us even without the wake word,
+    # and middling ASR confidence must not turn it into a silent drop.
+    alone = (not (g("ctx.media") or 0.0) and not (g("ctx.call") or 0.0)
+             and not (g("ctx.game") or 0.0)
+             and (g("tts.overlap") or 0.0) < 0.3 and (g("play.corr") or 0.0) < 0.5
+             and (g("lex.other_addressee") or 0.0) < 0.5
+             and (g("hall.p") or 0.0) < HALL_MAX_FOR_ACT
+             and (g("lex.incomplete") or 0.0) < 0.7)
+    nowake = 1.0 - _clip(max(wt or 0.0, wh or 0.0), 0.0, 1.0)   # a wake word already carries the weight
+    if alone and nowake > 0.0:
+        cmd = g("lex.cmd") or 0.0
+        if cmd >= CMD_MIN:
+            add("solo", cmd, _clip((cmd - 0.4) / 0.5, 0.0, 1.0) * nowake)
+        pres = g("lex.presence") or 0.0
+        if pres >= 0.5:
+            add("presence", pres, pres * nowake)
     logit = w["bias"] + sum(c for _, _, c in terms)
     return logit, terms
 
@@ -377,7 +400,8 @@ class Addressee(StageBase):
 
         logit, terms = fuse(feats, self.weights(), wake=has_wake)
         p = sigmoid(logit)
-        contribs = [_reason_for(t, v, c) for t, v, c in terms]
+        # only terms that actually moved the score (a zero-weight term is noise in the log)
+        contribs = [_reason_for(t, v, c) for t, v, c in terms if abs(c) >= 0.005]
         contribs.sort(key=lambda r: (-abs(r.weight), r.code))
 
         def reasons_with(rule: Reason) -> list[Reason]:
