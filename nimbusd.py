@@ -616,7 +616,18 @@ class Bridge(nimbus_bridge.Bridge):
 # YouTube result links: the long-standing renderer, and the newer lockup card that search and home now use
 YT_VIDEO_LINKS = ("ytd-video-renderer a#video-title, yt-lockup-view-model a.yt-lockup-metadata-view-model-wiz__title, "
                   "yt-lockup-view-model h3 a[href*='/watch'], ytd-rich-item-renderer a#video-title-link, "
-                  "yt-lockup-view-model a[href*='/watch']")   # YouTube's 2026 search layout (lockup cards) too
+                  "yt-lockup-view-model a[href*='/watch'], "
+                  "ytd-two-column-search-results-renderer a[href^='/watch?v=']")   # last resort: any watch link in the results column (Shorts are /shorts/, ads leave the site)
+CLICK_WAIT_MS = 10000   # a results page renders late (YouTube took >3 s): wait this long for a selector to appear before failing
+
+
+def click_selector_call(br, a: dict):
+    """web_click_selector: the extension polls for the selector up to wait_ms (a late-rendering results page), and the
+    bridge call is allowed that long plus its usual slack."""
+    wait_ms = max(0, min(int(a.get("wait_ms", CLICK_WAIT_MS)), 30000))
+    return br.call("click_selector", timeout=12 + wait_ms / 1000.0, selector=a["selector"], nth=int(a.get("nth") or 1), wait_ms=wait_ms)
+
+
 BROWSERS = re.compile(r"chrom|brave|vivaldi|edge|opera|thorium|helium", re.I)
 NON_PREMIERE_WIN = re.compile(r"mozilla|firefox|cabinetwclass", re.I)  # Windows classes that are never Premiere (Firefox, Explorer)
 ANY_BROWSER = re.compile(r"firefox|zen|librewolf|waterfox|floorp|safari|epiphany|falkon|tor.?browser|mullvad", re.I)   # no page bridge, still a browser
@@ -6690,7 +6701,7 @@ class Task:
             r = br.call("click", n=a["n"])
             return f"clicked {r.get('clicked', '')!r}"
         if do == "web_click_selector":
-            r = br.call("click_selector", selector=a["selector"], nth=int(a.get("nth") or 1))
+            r = click_selector_call(br, a)
             if not r:
                 raise RuntimeError(f"nothing on the page matches {a['selector']}")
             return f"clicked {r.get('clicked', '')!r}"

@@ -199,7 +199,7 @@ def match(low: str, bridge_up: bool, ctx=None) -> tuple[str, list[dict]] | None:
             return f"Playing {name}", [
                 {"do": "quiet"},
                 {"do": "web_go", "url": f"https://www.youtube.com/results?search_query={_QUOTE(name)}"},
-                {"do": "web_click_selector", "selector": "ytd-video-renderer a#video-title, a#video-title", "label": "First video"}]
+                {"do": "web_click_selector", "selector": "ytd-video-renderer a#video-title, a#video-title, ytd-two-column-search-results-renderer a[href^='/watch?v=']", "label": "First video"}]
         return None
     m = _BACK_TO.match(low)
     if m:
