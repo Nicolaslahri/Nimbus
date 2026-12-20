@@ -30,6 +30,12 @@ function attach(ui, p, Qt, goto) {
         if (op === "search") ask({ what: "list", q: q(payload.query) })
         else if (op === "export") ask({ what: "export", format: payload.format === "csv" || payload.format === "md" ? payload.format : "json", q: q(payload.query) })
         else if (op === "clear") ask({ what: "clear" })
+        else if (op === "set") {   // retention and privacy mode: only the keys the page sent; the daemon checks the values
+            var m = { what: "set", q: q(p.query) }
+            if (payload.privacy === "full" || payload.privacy === "requests" || payload.privacy === "off") m.privacy = payload.privacy
+            if (payload.days !== undefined && isFinite(Number(payload.days)) && Number(payload.days) >= 0) m.days = Math.round(Number(payload.days))
+            ask(m)
+        }
         else if (op === "run_again") {
             for (const e of (h().items || h().entries || []))
                 if (String(e.id) === String(payload.id)) { if (e.request) ui.send(String(e.request)); return }

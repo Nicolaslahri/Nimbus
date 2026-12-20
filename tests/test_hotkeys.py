@@ -38,7 +38,8 @@ class Chords(unittest.TestCase):
         for plat in ("linux", "windows", "mac"):
             d = hk.defaults(plat)
             self.assertEqual(set(d), set(hk.ACTION_IDS))
-            self.assertEqual(len(set(d.values())), len(d))
+            on = [v for v in d.values() if v]    # "" = no key by default (push to dictate on Windows, listen-only): not a clash
+            self.assertEqual(len(set(on)), len(on))
             self.assertEqual(hk.find_conflicts(d, None, plat), {})
             for c in d.values():
                 self.assertEqual(hk.normalize(c), c)
@@ -211,7 +212,7 @@ class Windows(unittest.TestCase):
         self.assertEqual(u.reg[1], (0x2 | 0x4000, 0x20))             # Ctrl+Space
         self.assertEqual(u.reg[2], (0x2 | 0x1 | 0x4000, 0x20))       # Ctrl+Alt+Space
         self.assertEqual(u.reg[3][1], ord("S"))
-        self.assertEqual(len(be.ids), 9)  # the six core actions plus region, dictate and actions-on-selection (push-to-dictate has no Windows chord)
+        self.assertEqual(len(be.ids), 12)  # the six core actions plus region, dictate, actions-on-selection, rewrite, read-selection and mute (push-to-dictate and listen-only have no default chord)
 
     def test_taken_chord_reported_and_reregister_releases_old(self):
         u = FakeUser32(taken={(0x2 | 0x1, ord("R"))})

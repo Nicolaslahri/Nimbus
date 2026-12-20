@@ -35,6 +35,14 @@ function attach(ui, p, Qt) {
     p.apiTest.connect(function (name) { lastApi = name; send({ cmd: "api_test", name: name }) })
     p.refresh.connect(function () { send({ cmd: "mcp", action: "list" }); send({ cmd: "apis" }) })
 
+    // ---- browser extension pairing (local only: the daemon refuses bridge_pair / bridge_forget from a phone, MCP or API caller)
+    p.bridgeConnected = Qt.binding(function () { return ui.bridgeUp === true })
+    p.pairCode = Qt.binding(function () { return ui.bridgePair && ui.bridgePair.code ? String(ui.bridgePair.code) : "" })
+    p.pairTtl = Qt.binding(function () { return ui.bridgePair && ui.bridgePair.ttl_s ? Number(ui.bridgePair.ttl_s) : 0 })
+    p.pairRequested.connect(function () { send({ cmd: "bridge_pair" }) })
+    p.pairForget.connect(function () { if (ui.bridgePair !== undefined) ui.bridgePair = null; send({ cmd: "bridge_forget" }) })
+    p.copyText.connect(function (t) { if (typeof ui.copyText === "function") ui.copyText(t) })
+
     // ---- fresh data on attach
     send({ cmd: "mcp", action: "list" })
     send({ cmd: "apis" })

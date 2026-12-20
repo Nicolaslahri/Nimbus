@@ -73,6 +73,16 @@ class WindowsWidgets(unittest.TestCase):
         self.mgr.on_line(line("widgets", {"widgets": [self.info(visible=False)]}))
         self.assertEqual(self.mgr.windows, {})
 
+    def test_the_layer_switch_hides_and_brings_back_every_widget(self):
+        self.mgr.on_line(line("widgets", {"widgets": [self.info(), self.info(id="notes", name="Notes")]}))
+        self.assertEqual(sorted(self.mgr.windows), ["clock", "notes"])
+        self.mgr.set_layer_visible(False)
+        self.assertEqual(self.mgr.windows, {})
+        self.mgr.on_line(line("widgets", {"widgets": [self.info()]}))     # a daemon refresh while hidden stays hidden
+        self.assertEqual(self.mgr.windows, {})
+        self.mgr.set_layer_visible(True)
+        self.assertEqual(list(self.mgr.windows), ["clock"])
+
     def test_frames_and_questions_reach_the_window(self):
         self.mgr.on_line(line("widgets", {"widgets": [self.info()]}))
         spec, _ = W.validate_spec(W.TEMPLATES["clock"])

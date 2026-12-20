@@ -533,8 +533,61 @@ class HostInQml(unittest.TestCase):
     def test_open_discover_event_shows_the_discover_page(self):
         self.start(argv=(), first_run=None)
         self.ev("open_discover", {})
-        self.assertTrue(self.root.property("settingsOpen"))
-        self.assertEqual(self.root.property("settingsSection"), "discover")
+        # the full settings window (same as Linux), not the older card: it opens on the Discover section
+        self.assertTrue(self.root.property("fullSettingsOpen"))
+        self.assertFalse(self.root.property("settingsOpen"))
+        self.assertEqual(self.root.property("settingsStart"), "discover")
+
+    def test_launch_at_login_shows_and_sets_the_real_autostart(self):
+        import time
+        from PySide6.QtCore import Q_ARG, QMetaObject, Qt
+        with mock.patch.object(bar, "autostart_enabled", return_value=True), \
+                mock.patch.object(bar, "set_autostart", return_value=False) as sa:
+            self.start(argv=(), first_run=None)
+            self.assertFalse(self.prop("launchAtLogin"))
+            QMetaObject.invokeMethod(self.root, "refreshLaunchAtLogin", Qt.DirectConnection)
+            for _ in range(100):
+                self.pump(5)
+                if self.prop("launchAtLogin"):
+                    break
+                time.sleep(0.01)
+            self.assertTrue(self.prop("launchAtLogin"))            # read from the Start-up shortcut / task, not assumed
+            QMetaObject.invokeMethod(self.root, "setLaunchAtLogin", Qt.DirectConnection, Q_ARG("QVariant", False))
+            for _ in range(100):
+                self.pump(5)
+                if sa.called and not self.prop("launchAtLogin"):
+                    break
+                time.sleep(0.01)
+            self.assertTrue(sa.called)
+            self.assertIs(sa.call_args.args[0], False)             # the toggle reached set_autostart
+            self.assertFalse(self.prop("launchAtLogin"))
+
+    def test_the_widget_layer_switch_reaches_the_widget_windows_and_is_kept(self):
+        self.start(argv=(), first_run=None)
+        seen = []
+        self.bridge.widgetLayerChanged.connect(seen.append)
+        self.root.setProperty("widgetLayerVisible", False)
+        self.pump()
+        self.assertEqual(seen, [False])
+        from PySide6.QtCore import QMetaObject, Qt
+        QMetaObject.invokeMethod(self.root, "saveSettings", Qt.DirectConnection)
+        self.assertIs(json.loads(self.bridge.loadSettings()).get("widgetLayerVisible"), False)
+
+    def test_the_new_hotkey_actions_do_their_job(self):
+        self.start(argv=(), first_run=None)
+        self.bridge.hotkeyAction.emit("rewrite")
+        self.bridge.hotkeyAction.emit("read_selection")
+        self.pump()
+        cmds = self.sent()
+        self.assertIn({"cmd": "rewrite", "preset": "proofread"}, cmds)
+        self.assertIn({"cmd": "tts_read"}, cmds)
+        self.bridge.hotkeyAction.emit("mute")
+        self.bridge.hotkeyAction.emit("listen_only")
+        self.bridge.hotkeyAction.emit("listen_only")
+        self.pump()
+        lines = self.voice_lines()
+        self.assertIn("mute", lines)
+        self.assertEqual([l for l in lines if l.startswith("listen_only")], ["listen_only on", "listen_only off"])
 
     def test_pages_see_the_published_state(self):
         self.start()

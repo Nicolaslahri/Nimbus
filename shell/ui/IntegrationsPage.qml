@@ -26,7 +26,11 @@ FocusScope {
     property string mcpMessage: fx.mcpMessage || ""
     property var apiEvent: fx.apiEvent || ({})            // {ok,message,name}
     property var serviceEvent: fx.serviceEvent || ({})    // {ok,message,id}
-    property string tab: fx.tab || "mcp"                  // mcp | rest | services
+    property string tab: fx.tab || "mcp"                  // mcp | rest | services | browser
+    property bool bridgeConnected: fx.bridgeConnected === true   // the browser extension is paired and connected
+    property string pairCode: fx.pairCode || ""           // from the daemon event bridge_pair {code, ttl_s}
+    property int pairTtl: fx.pairTtl || 0
+    property bool pairForgotten: fx.pairForgotten === true
     property string view: fx.view || "list"              // list | addMcp | addApi
     // ---- data out
     signal mcp(string op, var payload)
@@ -38,6 +42,9 @@ FocusScope {
     signal serviceTest(string id)
     signal serviceRemove(string id)
     signal refresh()
+    signal pairRequested()                                 // -> daemon bridge_pair (local only)
+    signal pairForget()                                    // -> daemon bridge_forget (local only)
+    signal copyText(string text)
 
     implicitWidth: 760
     implicitHeight: 640
@@ -71,7 +78,8 @@ FocusScope {
     readonly property var tabsModel: [
         mcpServers.length > 0 ? { id: "mcp", label: qsTr("MCP servers"), badge: String(mcpServers.length) } : { id: "mcp", label: qsTr("MCP servers") },
         apis.length > 0 ? { id: "rest", label: qsTr("REST connectors"), badge: String(apis.length) } : { id: "rest", label: qsTr("REST connectors") },
-        { id: "services", label: qsTr("Services") }
+        { id: "services", label: qsTr("Services") },
+        { id: "browser", label: qsTr("Browser") }
     ]
 
     onMcpMessageChanged: {
@@ -110,7 +118,7 @@ FocusScope {
     Announcer { id: ann }
 
     Keys.onEscapePressed: function (e) { if (view !== "list") { showList(); e.accepted = true } else e.accepted = false }
-    Shortcut { sequence: "Ctrl+N"; enabled: root.view === "list" && root.tab !== "services"; onActivated: root.view = root.tab === "mcp" ? "addMcp" : "addApi" }
+    Shortcut { sequence: "Ctrl+N"; enabled: root.view === "list" && (root.tab === "mcp" || root.tab === "rest"); onActivated: root.view = root.tab === "mcp" ? "addMcp" : "addApi" }
 
     Item {
         id: content
@@ -130,7 +138,7 @@ FocusScope {
                 title: root.embedded ? "" : qsTr("Integrations")
                 description: qsTr("Connect tools and services Nimbus can use for you.")
                 Button {
-                    visible: root.tab !== "services"
+                    visible: root.tab === "mcp" || root.tab === "rest"
                     text: root.tab === "mcp" ? qsTr("Add server") : qsTr("Add connector")
                     iconName: "add"; variant: "primary"
                     onClicked: root.view = root.tab === "mcp" ? "addMcp" : "addApi"
@@ -148,7 +156,7 @@ FocusScope {
             StackLayout {
                 visible: root.view === "list"
                 Layout.fillWidth: true; Layout.fillHeight: true
-                currentIndex: root.tab === "mcp" ? 0 : root.tab === "rest" ? 1 : 2
+                currentIndex: root.tab === "mcp" ? 0 : root.tab === "rest" ? 1 : root.tab === "services" ? 2 : 3
                 McpTab {
                     servers: root.mcpServers; loading: root.loading; loadError: root.loadError; message: root.mcpMsgInfo; openIds: root.openIds
                     onAddRequested: root.view = "addMcp"
@@ -177,6 +185,12 @@ FocusScope {
                     onToggleOpen: function (id) { root._toggleOpen(id) }
                     onDismissResult: function (id) { root.svcResults = root._set(root.svcResults, id) }
                     onRetry: root.refresh()
+                }
+                BrowserTab {
+                    connected: root.bridgeConnected; pairCode: root.pairCode; ttl: root.pairTtl; forgotten: root.pairForgotten
+                    onPairRequested: root.pairRequested()
+                    onForgetRequested: root.pairForget()
+                    onCopyRequested: function (t) { root.copyText(t) }
                 }
             }
 

@@ -109,6 +109,30 @@ class IntegrationsWiring(unittest.TestCase):
         self.assertIn({"cmd": "api_secret", "name": "pets", "auth": {"type": "bearer"}, "secret": {"token": "t"}}, got)
         self.assertIn({"cmd": "api_remove", "name": "pets"}, got)
 
+    def test_browser_pairing_shows_the_code_and_forgets(self):
+        s = self.scene(extra="property bool bridgeUp: false\n        property var bridgePair: null\n        property string copied: \"\"\n        function copyText(t) { copied = t }")
+        ui, page = s.find("ui"), s.find("page")
+        self.assertFalse(page.property("bridgeConnected"))
+        self.assertEqual(page.property("pairCode"), "")
+        page.pairRequested.emit()
+        self.assertIn({"cmd": "bridge_pair"}, sent(s))
+        ui.setProperty("bridgePair", {"code": "ABCD-1234", "ttl_s": 300})
+        ui.setProperty("bridgeUp", True)
+        pump(0.05)
+        self.assertEqual((page.property("pairCode"), page.property("pairTtl"), page.property("bridgeConnected")), ("ABCD-1234", 300, True))
+        page.copyText.emit("ABCD-1234")
+        self.assertEqual(ui.property("copied"), "ABCD-1234")
+        page.pairForget.emit()
+        pump(0.05)
+        self.assertIn({"cmd": "bridge_forget"}, sent(s))
+        self.assertEqual(page.property("pairCode"), "")      # the old code is gone from the page at once
+
+    def test_pairing_commands_are_local_only_in_the_daemon(self):
+        import nimbusd
+        src = open(nimbusd.__file__, encoding="utf-8").read()
+        self.assertIn('cmd == "bridge_pair" and not remote_blocked(cmd, o.get("source"))', src)
+        self.assertIn('cmd == "bridge_forget" and not remote_blocked(cmd, o.get("source"))', src)
+
     def test_refresh_asks_again(self):
         s = self.scene()
         before = len(sent(s))

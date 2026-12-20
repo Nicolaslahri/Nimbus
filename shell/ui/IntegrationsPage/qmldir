@@ -8,5 +8,6 @@ SkeletonRows 1.0 SkeletonRows.qml
 McpTab 1.0 McpTab.qml
 RestTab 1.0 RestTab.qml
 ServicesTab 1.0 ServicesTab.qml
+BrowserTab 1.0 BrowserTab.qml
 McpForm 1.0 McpForm.qml
 ApiForm 1.0 ApiForm.qml

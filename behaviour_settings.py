@@ -3,7 +3,7 @@
 It only reuses things that already exist (config keys and the helpers that read them); it adds no new behaviour:
   incognito       learning_hooks "learn"/"incognito"          step_mode       config "step_mode" + the running task's gate
   run_confirm     config "run_confirm" (risky | always)       auto_update     config "auto_update" (updater.mode)
-  game_mode       gamemode.command(on) / config game_mode.auto  breaks_*, *_min  breaks.json via the breaks engine
+  game_mode       gamemode.command(on) / config game_mode.auto  breaks_*, *_min  breaks.json via the breaks engine; quiet_hours and water_goal ({start,end} | null, ml/day) the same
   offline_mode    config "offline_mode" (auto | on | off)     spend_*         the wallet's per-order / per-day limits
 The review pause, feedback level and quiet mode already have their own host paths and are not handled here.
 
@@ -68,7 +68,8 @@ def state(d, cfg: dict | None = None) -> dict:
     try:
         import breaks
         c = breaks.engine().cfg
-        out["breaks"] = {k: c.get(k) for k in ("enabled", "eye", "stretch", "water", "notify", "eye_min", "stretch_min", "water_min")}
+        out["breaks"] = {k: c.get(k) for k in ("enabled", "eye", "stretch", "water", "notify", "eye_min", "stretch_min", "water_min",
+                                                 "quiet_start", "quiet_end", "goal_ml", "glass_ml")}
     except Exception:  # noqa: BLE001
         pass
     try:
@@ -134,6 +135,21 @@ def apply(d, key: str, value, save, task=None) -> str:
         with e.lock:
             e.cfg[key] = int(value)
             e.save_cfg()
+    elif key == "quiet_hours":   # null = off, or {"start": "22:00", "end": "08:00"} (may wrap past midnight)
+        import breaks
+        if value is None:
+            breaks.engine().set_quiet(None, None)
+        elif isinstance(value, dict) and isinstance(value.get("start"), str) and isinstance(value.get("end"), str):
+            if value["start"].strip() == value["end"].strip():
+                raise ValueError("pick two different times")
+            breaks.engine().set_quiet(value["start"], value["end"])
+        else:
+            raise ValueError("pick a start and an end time")
+    elif key == "water_goal":    # millilitres a day; the engine keeps it between 250 and 8000
+        import breaks
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not 250 <= value <= 8000:
+            raise ValueError("pick a goal between 250 ml and 8 litres")
+        breaks.engine().set_goal(int(value))
     elif key == "offline_mode":
         import offline
         if value not in OFFLINE:

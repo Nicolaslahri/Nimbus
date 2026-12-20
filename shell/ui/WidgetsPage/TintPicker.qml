@@ -3,10 +3,10 @@ import QtQuick.Controls.Basic as T
 import ".."
 import "../c"
 
-// Four tint swatches as a radio group: arrows move, Space/Enter pick. Selected = ring + check, never colour alone.
+// Seven tint swatches (the daemon's colours) as a radio group: arrows move, Space/Enter pick. Selected = ring + check, never colour alone.
 T.Control {
     id: root
-    property string current: "neutral1"
+    property string current: "yellow"
     property string label: qsTr("Note tint")
     signal picked(string tint)
     Tints { id: tints }
@@ -26,7 +26,7 @@ T.Control {
                 id: sw
                 required property string modelData
                 required property int index
-                readonly property bool sel: root.current === modelData
+                readonly property bool sel: tints.norm(root.current) === modelData
                 width: 28; height: 28
                 focusPolicy: Qt.StrongFocus
                 hoverEnabled: true

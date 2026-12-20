@@ -169,6 +169,17 @@ class BehaviourPage(unittest.TestCase):
         for key, value in (("breaks_stretch", True), ("breaks_all", False), ("breaks_notify", False), ("offline_mode", "on")):
             self.assertIn({"cmd": "behaviour", "op": "set", "key": key, "value": value}, sent, key)
 
+    def test_quiet_hours_and_water_goal_controls(self):
+        self.state(breaks={"enabled": True, "quiet_start": "", "quiet_end": "", "goal_ml": 2000, "glass_ml": 250})
+        self.clear()
+        click(self.s.find("quietHours"))
+        from PySide6.QtCore import Q_ARG, QMetaObject, Qt as QtC
+        QMetaObject.invokeMethod(self.s.find("waterGoal"), "activated", QtC.DirectConnection, Q_ARG(int, 3))   # the fourth choice: 2.5 L
+        pump(0.05)
+        sent = self.sent()
+        self.assertIn({"cmd": "behaviour", "op": "set", "key": "quiet_hours", "value": {"start": "22:00", "end": "08:00"}}, sent)
+        self.assertIn({"cmd": "behaviour", "op": "set", "key": "water_goal", "value": 2500}, sent)
+
     def test_spend_limits_are_prefilled_validated_and_saved(self):
         self.state()
         order, day = self.s.find("spendPerOrder"), self.s.find("spendPerDay")
@@ -282,6 +293,23 @@ class DaemonSide(unittest.TestCase):
         self.assertIs(self.breaks.cfg["notify"], False)
         with open(os.path.join(self.tmp, "b.json"), encoding="utf-8") as f:
             self.assertEqual(json.load(f)["eye_min"], 30)
+
+    def test_quiet_hours_and_water_goal(self):
+        st = self.run_cmd({"op": "set", "key": "quiet_hours", "value": {"start": "22:00", "end": "07:30"}})
+        self.assertEqual(st["error"], "")
+        self.assertEqual((self.breaks.cfg["quiet_start"], self.breaks.cfg["quiet_end"]), ("22:00", "07:30"))
+        self.assertEqual((st["breaks"]["quiet_start"], st["breaks"]["quiet_end"]), ("22:00", "07:30"))
+        for bad in ({"start": "22:00", "end": "22:00"}, {"start": "late", "end": "08:00"}, "22:00"):
+            self.assertNotEqual(self.run_cmd({"op": "set", "key": "quiet_hours", "value": bad})["error"], "")
+        self.assertEqual(self.breaks.cfg["quiet_start"], "22:00")        # a refusal changes nothing
+        self.run_cmd({"op": "set", "key": "quiet_hours", "value": None})
+        self.assertEqual((self.breaks.cfg["quiet_start"], self.breaks.cfg["quiet_end"]), ("", ""))
+        st = self.run_cmd({"op": "set", "key": "water_goal", "value": 2500})
+        self.assertEqual((st["error"], self.breaks.cfg["goal_ml"], st["breaks"]["goal_ml"]), ("", 2500, 2500))
+        for bad in (100, 9000, "2000", True):
+            self.assertNotEqual(self.run_cmd({"op": "set", "key": "water_goal", "value": bad})["error"], "")
+        self.assertEqual(self.breaks.cfg["goal_ml"], 2500)
+        self.assertNotEqual(self.run_cmd({"op": "set", "key": "water_goal", "value": 3000, "source": "phone"})["error"], "")
 
     def test_spend_limits_validate_and_use_the_wallet_ui_role(self):
         self.run_cmd({"op": "set", "key": "spend", "value": {"per_order": 500, "per_day": 2500}})

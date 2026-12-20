@@ -34,6 +34,10 @@ ACTIONS = [
     ("dictate", "Dictation on or off", "Type what you say into the focused field", "Super+Alt+D", "Ctrl+Alt+D"),
     ("dictate_talk", "Push to dictate", "Hold, speak, release: the words are typed into the focused field", "Super+Alt+S", ""),
     ("actions", "Actions on the selection", "Rewrite, translate, summarise or search the text you selected", "Super+Alt+M", "Ctrl+Alt+M"),
+    ("rewrite", "Rewrite selected text", "Proofread the selected text and paste it back (say \"undo that\" to restore it)", "Super+Alt+W", "Ctrl+Alt+W"),
+    ("read_selection", "Read selection aloud", "Speak the selected text", "Super+Alt+T", "Ctrl+Alt+T"),
+    ("mute", "Mute or unmute listening", "Stop Nimbus listening, or bring it back", "Super+Alt+U", "Ctrl+Alt+U"),
+    ("listen_only", "Listen to me only", "Answer only your voice, or everyone again (off by default: set a key)", "", ""),
 ]
 ACTION_IDS = [a[0] for a in ACTIONS]
 SCREEN_QUESTION = "What is this? Look at my screen and tell me what I am looking at."
@@ -271,7 +275,8 @@ BLOCK_END = "# <<< nimbus hotkeys"
 LUA_START = BLOCK_START.replace("#", "--", 1)
 LUA_END = BLOCK_END.replace("#", "--", 1)
 SHORTCUTS = {"toggle": "toggle", "talk": "talk", "stop": "stop", "repeat": "repeat", "askscreen": "askscreen",
-             "note": "note", "region": "region", "dictate": "dictate", "dictate_talk": "dictate-talk", "actions": "actions"}
+             "note": "note", "region": "region", "dictate": "dictate", "dictate_talk": "dictate-talk", "actions": "actions",
+             "rewrite": "rewrite", "read_selection": "read-selection", "mute": "mute", "listen_only": "listen-only"}
 
 
 def hypr_config_candidates(home: str | None = None) -> list[str]:

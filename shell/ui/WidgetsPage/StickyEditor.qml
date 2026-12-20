@@ -5,7 +5,7 @@ import ".."
 import "../c"
 
 // One sticky note, editable in place. Every change is sent as sticky({op, id, ...}) with ops:
-// text, tint, pin, item (index, done|t), add_item (text), delete. The daemon echoes the new note back.
+// text, title, tint (one of the seven colours), pin, item (index, done|t), add_item (text), delete. The daemon echoes the new note back.
 Rectangle {
     id: root
     property var note: ({})
@@ -14,9 +14,10 @@ Rectangle {
     Tints { id: tints }
 
     readonly property var items: note && note.checklist ? note.checklist : []
-    readonly property string tint: note && note.tint ? note.tint : "neutral1"
+    readonly property string tint: note && note.tint ? note.tint : "yellow"
     readonly property string heading: {
-        var t = (note && note.text ? note.text : "").split("\n")[0].trim()
+        var t = (note && note.title ? note.title : "").trim()
+        if (t === "") t = (note && note.text ? note.text : "").split("\n")[0].trim()
         return t !== "" ? t : qsTr("Empty note")
     }
     implicitHeight: col.implicitHeight + Theme.sp.md * 2
@@ -52,6 +53,23 @@ Rectangle {
                 onToggled: root.sticky({ op: "pin", id: root.note.id, pinned: checked })
             }
             IconButton { iconName: "delete"; tip: qsTr("Delete note"); tone: "danger"; onClicked: root.deleteRequested() }
+        }
+
+        T.TextField {
+            id: titleField
+            Layout.fillWidth: true
+            text: root.note && root.note.title ? root.note.title : ""
+            placeholderText: qsTr("Title (optional)")
+            placeholderTextColor: Theme.textDim
+            color: Theme.text
+            font: Type.font("bodyStrong")
+            maximumLength: 60
+            background: null
+            leftPadding: 0; rightPadding: 0
+            implicitHeight: Math.max(28, Theme.hit)
+            Accessible.name: qsTr("Note title")
+            onEditingFinished: if (text.trim() !== ((root.note && root.note.title) || "")) root.sticky({ op: "title", id: root.note.id, title: text.trim() })
+            FocusRing { target: titleField; active: titleField.activeFocus && titleField.focusReason === Qt.TabFocusReason; gap: 0 }
         }
 
         T.TextArea {
