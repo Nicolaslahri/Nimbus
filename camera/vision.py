@@ -187,7 +187,7 @@ _MODELS = {"hand_landmarker": ("HandLandmarker", "num_hands", "hand_landmarks"),
 
 def _landmarks(kind: str, image_bgr, n: int):
     """[[(x, y, z) normalised], ...] per hand/face/body using MediaPipe Tasks on the CPU. The model file
-    (<config>/models/<kind>.task) is not downloaded for you."""
+    (<config>/models/<kind>.task) is fetched by camera.models (Settings, Camera, Download model)."""
     try:
         import mediapipe as mp  # noqa: PLC0415
         from mediapipe.tasks import python as mpt  # noqa: PLC0415
@@ -198,7 +198,7 @@ def _landmarks(kind: str, image_bgr, n: int):
     from . import paths  # noqa: PLC0415
     model = os.path.join(paths.config_dir(), "models", kind + ".task")
     if not os.path.exists(model):
-        raise CameraError(f"missing {kind}.task in {os.path.dirname(model)}: download it from the MediaPipe model page")
+        raise CameraError(f"missing {kind}.task in {os.path.dirname(model)}: open Settings, Camera and press Download model")
     cls, nkey, out = _MODELS[kind]
     opts = getattr(mpv, cls + "Options")(
         base_options=mpt.BaseOptions(model_asset_path=model, delegate=mpt.BaseOptions.Delegate.CPU), **{nkey: n})

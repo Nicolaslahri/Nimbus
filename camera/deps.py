@@ -10,7 +10,7 @@ import sys
 import threading
 import time
 
-from . import devices
+from . import devices, models
 
 PIP_TIMEOUT_S = 1500
 INSTALL_HINT = "Install the camera packages with the Install button in Settings, Camera (or: python -m pip install mediapipe)."
@@ -78,8 +78,10 @@ def info() -> dict:
         installing, error = _st["installing"], _st["error"]
     cv2_ok, mp_ok = have("cv2"), have("mediapipe")
     miss = [name for name, ok in (("opencv", cv2_ok), ("mediapipe", mp_ok)) if not ok]
+    mm = models.missing()
     return {"cv2": cv2_ok, "mediapipe": mp_ok, "cameras": camera_count(), "missing": miss,
-            "install_hint": INSTALL_HINT if miss else "", "installing": installing, "error": error}
+            "install_hint": INSTALL_HINT if miss else "", "installing": installing, "error": error,
+            "models_missing": mm, "models_hint": models.how_to_get("") if mm else ""}
 
 
 def _in_venv() -> bool:
@@ -125,6 +127,8 @@ def _worker() -> None:
                 break
         if not err and missing():
             err = "The packages installed but Python cannot find them. Restart Nimbus."
+        if not err:   # the MediaPipe model files (gesture recognizer, hand, face, pose): official Google storage, checked
+            err = models.fetch_missing()
     except subprocess.TimeoutExpired:
         err = "The install took too long and was stopped."
     except Exception as e:  # noqa: BLE001
@@ -139,9 +143,31 @@ def install() -> str:
     with _lock:
         if _st["installing"]:
             return "Already installing."
-        if not missing():
+        if not missing() and not models.missing():
             return "The camera packages are already installed."
         _st.update(installing=True, error="")
     _poke()
     threading.Thread(target=_worker, name="camera-deps", daemon=True).start()
+    return ""
+
+
+def download_models() -> str:
+    """The Download model button: fetch only the missing model files, in the background. Returns "" or a sentence."""
+    with _lock:
+        if _st["installing"]:
+            return "Already installing."
+        if not models.missing():
+            return "The camera models are already downloaded."
+        _st.update(installing=True, error="")
+    _poke()
+
+    def work():
+        try:
+            err = models.fetch_missing()
+        except Exception as e:  # noqa: BLE001
+            err = f"{type(e).__name__}: {e}"
+        with _lock:
+            _st.update(installing=False, error=err, done_at=time.time())
+        _poke()
+    threading.Thread(target=work, name="camera-models", daemon=True).start()
     return ""

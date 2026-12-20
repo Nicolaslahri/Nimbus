@@ -8,7 +8,7 @@ import "GeneralPage"
 // Settings > Camera. One switch per camera feature, all off by default: nothing here is granted by a feature itself.
 // Instant apply: each change goes to the daemon ({cmd:"camera", op, ...}) and it answers with camera_settings,
 // which the host binds back into `st`.
-// Out: camera({op:"grant"|"revoke"|"cloud"|"ledger_persist"|"ledger_clear"|"forget_face"|"kill"|"clear"|"state"|"start"|"stop"|"install_deps", ...}).
+// Out: camera({op:"grant"|"revoke"|"cloud"|"ledger_persist"|"ledger_clear"|"forget_face"|"kill"|"clear"|"state"|"start"|"stop"|"install_deps"|"download_models", ...}).
 // start/stop: {op, feature}. install_deps: {op:"install_deps"}.
 Item {
     id: root
@@ -27,6 +27,7 @@ Item {
     readonly property var deps: (st && st.deps) || ({})
     readonly property bool depsMissing: !!(deps.missing && deps.missing.length > 0)
     readonly property bool installing: deps.installing === true
+    readonly property var modelsMissing: deps.models_missing || []
     readonly property bool noCamera: !!st && st.deps !== undefined && !depsMissing && deps.cameras === 0
     readonly property var target: (st && st.cloud_target) || null
     implicitWidth: 640
@@ -102,6 +103,18 @@ Item {
                     title: qsTr("Install failed")
                     text: root.deps.error || ""
                 }
+            }
+
+            // The MediaPipe model files (gesture recognizer, hand, face, pose) are not in the models folder yet.
+            Banner {
+                objectName: "modelsBanner"
+                visible: !root.depsMissing && !root.installing && root.modelsMissing.length > 0
+                Layout.fillWidth: true
+                severity: "warning"
+                title: qsTr("Camera models are not downloaded")
+                text: qsTr("Gestures and the other camera features need %1 model file(s) from Google's MediaPipe. They download once, about 26 MB, and nothing about you is sent.").arg(root.modelsMissing.length)
+                actionText: qsTr("Download model")
+                onAction: root.camera({ op: "download_models" })
             }
 
             Banner {

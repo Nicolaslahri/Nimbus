@@ -400,8 +400,7 @@ class FaceDetector:
         from . import paths  # noqa: PLC0415
         model = os.path.join(paths.config_dir(), "models", "face_detector.tflite")
         if not os.path.exists(model):
-            raise CameraError(f"missing face_detector.tflite in {os.path.dirname(model)}: download the BlazeFace short-range model "
-                              "from the MediaPipe model page (Nimbus does not download it for you)")
+            raise CameraError(f"missing face_detector.tflite in {os.path.dirname(model)}: open Settings, Camera and press Download model")
         opts = mpv.FaceDetectorOptions(base_options=mpt.BaseOptions(model_asset_path=model), min_detection_confidence=0.5)
         self._kind = "tasks"
         self._det = mpv.FaceDetector.create_from_options(opts)

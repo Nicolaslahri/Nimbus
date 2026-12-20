@@ -322,6 +322,25 @@ class MovedIntoTheWindow(unittest.TestCase):
         self.assertTrue(s2.find("noCameraBanner").isVisible())
         self.assertIn("No camera found", s2.shown_texts())
 
+    def test_camera_page_offers_download_model_when_a_model_is_missing(self):
+        s = Scene(PAGE, page="CameraPage",
+                  props='st: ({killed: false, error: "", cloud_target: null, ledger: {persist: false}, features: [], '
+                        'deps: {cv2: true, mediapipe: true, cameras: 1, missing: [], install_hint: "", installing: false, error: "", '
+                        'models_missing: ["gesture_recognizer.task"], models_hint: "x"}})',
+                  conn='onCamera: function (m) { parent.got = parent.got.concat([m]) }')
+        pump(0.05)
+        self.assertTrue(s.find("modelsBanner").isVisible())
+        self.assertIn("Download model", s.shown_texts())
+        QMetaObject.invokeMethod(s.find("modelsBanner"), "action")
+        pump(0.05)
+        self.assertIn({"op": "download_models"}, self.got(s))
+        s2 = Scene(PAGE, page="CameraPage",
+                   props='st: ({killed: false, error: "", cloud_target: null, ledger: {persist: false}, features: [], '
+                         'deps: {cv2: true, mediapipe: true, cameras: 1, missing: [], install_hint: "", installing: false, error: "", models_missing: []}})',
+                   conn='')
+        pump(0.05)
+        self.assertFalse(s2.find("modelsBanner").isVisible())
+
     def test_settings_window_has_a_camera_section(self):
         body = (ROOT / "shell" / "SettingsAppBody.qml").read_text(encoding="utf-8")
         self.assertIn('source: "CameraPage.qml"', body)

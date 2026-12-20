@@ -90,8 +90,8 @@ def _emit(ev: str, data: dict, actions: Actions | None = None) -> None:
 # ---------------------------------------------------------------- the recognizer (optional dependency)
 
 class MediaPipeRecognizer:
-    """MediaPipe Gesture Recognizer on the CPU. recognize(bgr_frame) -> (label, confidence, facing). The model file is
-    not downloaded for you."""
+    """MediaPipe Gesture Recognizer on the CPU. recognize(bgr_frame) -> (label, confidence, facing). The model file comes
+    from camera.models (Settings, Camera, Download model)."""
 
     def __init__(self) -> None:
         try:
@@ -102,8 +102,8 @@ class MediaPipeRecognizer:
             raise CameraError("Gestures need MediaPipe, which is not installed. To set it up: pip install mediapipe") from None
         model = os.path.join(paths.config_dir(), "models", MODEL_FILE)
         if not os.path.exists(model):
-            raise CameraError(f"Gestures need the model file {MODEL_FILE} in {os.path.dirname(model)}. Download it "
-                              f"from {MODEL_PAGE} and put it there; Nimbus does not download it for you.")
+            raise CameraError(f"Gestures need the model file {MODEL_FILE} in {os.path.dirname(model)}. "
+                              "Open Settings, Camera and press Download model (or run: python -m camera.models).")
         self._mp = mp
         opts = mpv.GestureRecognizerOptions(
             base_options=mpt.BaseOptions(model_asset_path=model, delegate=mpt.BaseOptions.Delegate.CPU),

@@ -279,6 +279,18 @@ _MAGIC = (b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"GIF87a", b"GIF89a", b"II*\x00
 _SELFTEST_LOCK = threading.Lock()
 
 
+class _Skip(Exception):
+    pass
+
+
+def _isolated(tmp: str) -> bool:
+    """True when consent reads and writes now go to the throwaway folder, not the user's real file."""
+    try:
+        return os.path.commonpath([os.path.abspath(paths.consent_path()), os.path.abspath(tmp)]) == os.path.abspath(tmp)
+    except ValueError:
+        return False
+
+
 def has_image_magic(head: bytes) -> bool:
     return head.startswith(_MAGIC) or (head[:4] == b"RIFF" and head[8:12] == b"WEBP")
 
@@ -378,6 +390,9 @@ def run_selftest(broker_cls=None, capture_cls=None, config_dir: str | None = Non
             add("Camera is closed when nothing holds it", not caps and not broker.is_active()
                 and not broker.stats()["device_open"])
 
+            if not _isolated(tmp):   # never touch the user's real consent or kill switch to test it
+                add("Self test is isolated from your settings", False, "skipped: nothing of yours was changed")
+                raise _Skip()
             consent.grant("selftest")
             lease = broker.lease("selftest", "self test", fps=5)
             first_ind = next((i for i, (ev, d) in enumerate(events) if ev == "camera" and d.get("active")), None)
@@ -422,6 +437,8 @@ def run_selftest(broker_cls=None, capture_cls=None, config_dir: str | None = Non
             cleared = not kill.is_tripped()
             add("Kill switch stops the camera", tripped and dropped and blocked and shut)
             add("Kill switch clears when told to", cleared)
+        except _Skip:
+            pass
         except Exception as e:  # noqa: BLE001
             add("Self test could run", False, type(e).__name__)
         finally:

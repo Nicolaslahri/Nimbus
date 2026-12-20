@@ -364,6 +364,13 @@ if (-not $NoCamera) {
     if (Test-Path $CamReq) {
         try { Pip @('-r', $CamReq) }
         catch { Warn "The camera packages did not install ($($_.Exception.Message)); Settings, Camera can retry with Install." }
+        # The MediaPipe model files (gestures, hands, face, pose; about 26 MB) from Google's official storage, size and
+        # SHA-256 checked, into %APPDATA%\nimbus\models. Offline or failing is only a warning: Settings, Camera has a Download model button.
+        Do-It 'download the camera models' {
+            Push-Location $Repo
+            try { Live { & $VenvPy -m camera.models }; $camCode = $LASTEXITCODE } finally { Pop-Location }
+            if ($camCode -ne 0) { Warn 'The camera models did not download; Settings, Camera, Download model can retry.' }
+        }
     }
 } else { Say 'Skipping camera packages (-NoCamera). Settings, Camera can install them later.' }
 # An NVIDIA card makes speech recognition several times faster: take the CUDA libraries when one is there.
