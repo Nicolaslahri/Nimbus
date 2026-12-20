@@ -26,7 +26,7 @@ Item {
         { g: "Talking", n: "Idle: the eyes", scene: "ready", ms: 16500, eyes: true },
         { g: "Talking", n: "Things still running", scene: "ready", ms: 7000, sats: true, eyes: true },
         { g: "Talking", n: "The orb’s menu", scene: "ready", ms: 6000, menu: true },
-        { g: "Talking", n: "Asleep", scene: "dormant", ms: 2400 },
+        { g: "Talking", n: "Asleep", scene: "ready", ms: 5000, eyes: true, asleep: true },
         { g: "Talking", n: "Waking", scene: "waking", ms: 1800, label: "Yes?", text: "I heard my name." },
         { g: "Talking", n: "Listening", scene: "listening", ms: 2600, label: "Listening", text: "Go ahead, I’m listening." },
         { g: "Talking", n: "Hearing you", scene: "userspeaking", ms: 3600, label: "Hearing you", say: "What is the weather in Lisbon tomorrow" },
@@ -109,7 +109,7 @@ Item {
         { g: "System", n: "Phone is watching", scene: "handoff", ms: 4200, label: "Screen shared", text: "Pixel 9 can see your screen.", sub: "for 2:14", actions: ["Stop"] },
         { g: "System", n: "Pay by UPI code", scene: "ready", ms: 6000, label: "Scan with your UPI app", text: "Coffee beans  ·  ₹1,180", sub: "Waiting for you  ·  screenshots paused", actions: ["Cancel", "I have finished"], qr: true },
         { g: "System", n: "Camera on", scene: "lens", ms: 4200, label: "Camera is on", text: "Frames stay on this computer.", sub: "Posture check  ·  Presence", actions: ["Camera off"] },
-        { g: "System", n: "Away", scene: "dormant", ms: 4200, label: "Paused while you were away", text: "Media is paused and speech is muted.", actions: ["Stop watching", "Resume"] },
+        { g: "System", n: "Away", scene: "muted", ms: 4200, label: "Paused while you were away", text: "Media is paused and speech is muted.", actions: ["Stop watching", "Resume"] },
         { g: "System", n: "Microphone setup", scene: "userspeaking", ms: 5200, label: "Set up your microphone", text: "Say a sentence in your normal voice…",
           rows: [{ text: "Level", note: "good", bar: 0.62 }, { text: "Room noise", note: "−52 dB", bar: 0.18 }], actions: ["Record and transcribe"] },
         { g: "System", n: "First setup", scene: "ignition", ms: 5200, label: "Finish setting up", text: "2 of 3",
@@ -258,7 +258,8 @@ Item {
         active: root.now.eyes === true
         x: root.ox - width / 2; y: root.oy - height / 2
         orbD: root.orbD; clock: root.clock; tint: orb.accent
-        following: hov.hovered && root.clock - root.lastMove < 2.5        // only while the pointer is moving about
+        asleep: root.now.asleep === true
+        following: !asleep && hov.hovered && root.clock - root.lastMove < 2.5        // only while the pointer is moving about
         lookX: Math.max(-1, Math.min(1, (hov.point.position.x - root.ox) / 260))
         lookY: Math.max(-1, Math.min(1, (hov.point.position.y - root.oy) / 200))
     }
