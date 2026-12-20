@@ -336,7 +336,7 @@ function computeBeat(ui, ctx) {
         return mk("pairing-done", GROUPS.system, { scene: "fault", label: st === "expired" ? "Code expired" : "Not paired", text: st === "expired" ? "That code ran out of time." : "The phone was declined.",
             acts: [act("Done", "phone", { what: "dismiss" }), act("Try again", "phone", { what: "pair_start", extra: {} })] })
     }
-    var qb = D0.ask(ui, ctx)            // a payment, a bank check, an install plan, a choice: design0_beats.js
+    var qb = D0.ask(ui, ctx, SB.isUpiWait(ui.walletHost ? ui.walletHost.handoff : null))           // a payment, a bank check, an install plan, a choice: design0_beats.js
     if (qb) return qb
     var mb = MB.mode(ui, ctx)           // your turn, dictation, voice learning, "In control" (modes_Beats.js)
     if (mb) return mb
@@ -364,7 +364,7 @@ function computeBeat(ui, ctx) {
         return mk("usage", GROUPS.system, { scene: "desktop", label: "Usage today", plain: true, value: money(td.cost),
             sub: Math.round(num(td.tokens) / 1000) + "k tokens  ·  " + money(mo.cost) + " this month", dismissable: true })
     }
-    var gst = AN.gesture(ui, ctx)       // a hand sign just read (answers_beats.js)
+    var gst = gestureBeat(ui.gesture, now || Date.now())       // a hand sign just read or armed: the one gesture path, below
     if (gst) return gst
     // 5. a result card
     if (ui.card && ui.showResults !== false && !ctx.care) {
@@ -399,8 +399,6 @@ function computeBeat(ui, ctx) {
     if (ui.busy === true)
         return mk("thinking", GROUPS.talking, { scene: "thinking", label: "Thinking", text: (str(ui.status) && ui.status !== "Thinking…") ? str(ui.status) : "", acts: [act("Stop", "stop", {})] })
     // a hand gesture: the design's "A gesture" state (label Gesture, scene complete, ~2.6 s): armed, or what it did
-    var gb = gestureBeat(ui.gesture, ctx && ctx.now ? ctx.now : Date.now())
-    if (gb) return gb
     var bgb = D0.background(ui, ctx)    // the Done receipt, a standing goal, a repeating task
     if (bgb) return bgb
     // 7. the reply, and a finished task
@@ -432,12 +430,12 @@ function computeBeat(ui, ctx) {
 // Which hit rects the stage reports: [[x, y, w, h] | [x, y, w, h, "e"]], rounded, empty ones dropped.
 // ui.gesture: the last "gesture" event plus recv (ms). armed -> "Open palm: gestures ready."; flash -> its caption.
 function gestureBeat(g, now) {
-    if (!g || !g.recv || now - num(g.recv) > 2600) return null
+    if (!g || !g.recv || now - num(g.recv) >= 2600 || g.tone === "dim") return null
     var st = str(g.state), text = ""
     if (st === "armed") text = "Open palm: gestures ready."
     else if (st === "flash") text = str(g.caption)
     if (!text) return null
-    return mk("a-gesture", GROUPS.answers, { scene: str(g.tone) === "danger" ? "fault" : "complete", label: "Gesture", text: text })
+    return mk("a-gesture", GROUPS.answers, { scene: str(g.tone) === "danger" ? "fault" : "complete", label: "Gesture", text: text, hold: 2600 })
 }
 
 function hitList(list) {

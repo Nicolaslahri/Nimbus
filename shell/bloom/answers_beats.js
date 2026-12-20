@@ -5,7 +5,6 @@
 //
 //   fromCard(d, ui)  a daemon `card` event -> a beat, or null when this file does not own that kind
 //   order(ui)        an order waiting for Pay (ui.walletHost.confirm) -> a beat or null
-//   gesture(ui, ctx) a hand sign just read (ui.gesture, stamped `recv` by the host) -> a beat or null
 //
 // Beats follow BloomBeats.js. Acts are { t, k, d }; k is a kind BloomStage.runAct already emits, plus
 //   "panel"    { op }   the open panel answers it itself (PanelBody.act: the screenshot pad's Undo / Done / Cancel)
@@ -282,18 +281,11 @@ function orderBeat(c) {
     return b
 }
 
-// an order waiting for Pay: the wallet host's open confirm_card (kind "pay"); a changed cart is the Cards group's beat
+// an order waiting for Pay: the wallet host's open confirm_card (kind "pay") when it carries a shop cart (its page, an address, an arrival slot or fees).
+// A plain payment (Paying, design0_beats.js) and a payment already in progress (a bank check, a UPI wait) are not orders; a changed cart is the Cards group's beat.
 function order(ui) {
-    var wc = ui && ui.walletHost ? ui.walletHost.confirm : null
-    return wc && wc.kind === "pay" ? orderBeat(wc) : null
-}
-
-// a hand sign was just read ("Thumbs up: confirmed"): the island's cyan caption lives 2.4 s, the bloom says it for 2.6
-function gesture(ui, ctx) {
-    var g = ui ? ui.gesture : null
-    if (!g || g.state !== "flash" || str(g.caption) === "" || g.tone === "dim") return null
-    ctx = ctx || {}
-    var age = num(ctx.now, Date.now()) - num(g.recv)
-    if (!(num(g.recv) > 0) || age >= 2600) return null
-    return mk("a-gesture", ANSWERS, { scene: g.tone === "danger" ? "fault" : "complete", label: "Gesture", text: str(g.caption), hold: 2600 })
+    var wh = ui ? ui.walletHost : null, wc = wh ? wh.confirm : null
+    if (!wc || wc.kind !== "pay" || wh.handoff) return null
+    var cart = /^https?:\/\//.test(str(wc.origin)) || str(wc.address_display) !== "" || str(wc.slot_or_eta) !== "" || (wc.fees || []).length > 0
+    return cart ? orderBeat(wc) : null
 }

@@ -148,7 +148,7 @@ function phoneWatching(ui) {
 function upiWait(ui) {
     var h = ui.walletHost ? ui.walletHost.handoff : null
     if (!h || str(h.state) !== "waiting_user_upi") return null
-    var qr = str(h.upi_view) !== "app"
+    var qr = str(h.upi_view) === "qr"
     var shop = ui.walletHost.shopState || {}
     var total = num(h.total !== undefined ? h.total : shop.total, -1)
     var cur = str(h.currency || shop.currency)

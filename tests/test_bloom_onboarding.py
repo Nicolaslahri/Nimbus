@@ -322,7 +322,7 @@ class Care(unittest.TestCase):
         self.assertEqual((b["id"], b["glyph"], b["acts"]), ("stretch-and-posture", "stretch", ["Later", "Done"]))
         self.card({"type": "ring", "kind": "reminder", "id": "r1", "label": "Call the dentist.", "snooze": True})
         b = self.beat()
-        self.assertEqual((b["id"], b["glyph"], b["acts"]), ("reminder", "bell", ["Snooze 10 min", "Done"]))
+        self.assertEqual((b["id"], b["glyph"], b["acts"]), ("reminder", "bell", ["In an hour", "Done"]))     # design/orb-bloom/Bloom.qml "Reminder"
 
     def test_other_info_cards_are_untouched(self):
         self.card({"type": "info", "title": "Nimbus updated", "text": "Now running version abc."})

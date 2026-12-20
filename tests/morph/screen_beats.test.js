@@ -92,7 +92,7 @@ b = beat({ walletHost: { handoff: { state: "waiting_user_upi", upi_view: "qr", m
 assert.strictEqual(b.id, "pay-by-upi-code"); assert.strictEqual(b.label, "Scan with your UPI app"); assert.strictEqual(b.text, "Coffee beans  ·  ₹1,180")
 assert.strictEqual(b.sub, "Waiting for you  ·  screenshots paused"); assert.deepStrictEqual(b.acts.map(a => a.t), ["Cancel", "I have finished"]); assert.strictEqual(b.qr, null)
 assert.strictEqual(beat({ walletHost: { handoff: { state: "waiting_user_upi", upi_view: "app", merchant: "Shop" }, shopState: {} } }).label, "Approve in your UPI app")
-assert.strictEqual(beat({ walletHost: { handoff: { state: "waiting_user_otp" }, shopState: {} } }).id, "resting")
+assert.strictEqual(beat({ walletHost: { handoff: { state: "waiting_user_otp" }, shopState: {} } }).id, "bank-check")     // other bank waits are the Working group's Bank check (design0_beats.js)
 assert.strictEqual(S.grouped(1250000, true), "12,50,000"); assert.strictEqual(S.grouped(1250000, false), "1,250,000")
 
 // ---- Camera on

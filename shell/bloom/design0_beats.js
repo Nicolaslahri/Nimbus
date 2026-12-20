@@ -209,8 +209,8 @@ function bankCheck(ui) {
 }
 
 // beats that need an answer before anything else on a card or in the voice: the host calls this ahead of the modes
-function ask(ui, ctx) {
-    return paying(ui) || bankCheck(ui) || installPlan(ui) || choice(ctx)
+function ask(ui, ctx, skipBank) {
+    return paying(ui) || (skipBank ? null : bankCheck(ui)) || installPlan(ui) || choice(ctx)
 }
 
 // ---------------------------------------------------------------- Working: what is going on
