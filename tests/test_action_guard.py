@@ -244,12 +244,13 @@ class Blackout(unittest.TestCase):
 class InNimbusd(unittest.TestCase):
     """The hooks in nimbusd.py."""
 
-    def task(self, mode="normal", dry=False):
+    def task(self, mode="normal", dry=False, more=False):
         import nimbusd
         d = mock.Mock()
         d.cfg = {"guard": {"mode": mode}}
         d.bridge = mock.Mock(up=True)
-        t = nimbusd.Task(d, "look at this page", dry)
+        # `more`: these cards belong to "Ask before: More"; in the default "Deletes only" mode the guard lets a non-delete go (logged as auto_ok)
+        t = nimbusd.Task(d, "look at this page", dry, ask_before="more" if more else None)
         return nimbusd, d, t
 
     def test_system_prompt_has_fencing_note(self):
@@ -258,7 +259,7 @@ class InNimbusd(unittest.TestCase):
         nimbusd.SYSTEM.format(os="Linux", iw=1, ih=1, layout="")
 
     def test_strict_buy_now_raises_confirm_card(self):
-        nimbusd, d, t = self.task("strict")
+        nimbusd, d, t = self.task("strict", more=True)
         t.page = {"elements": [{"n": 5, "role": "button", "name": "Buy now"}]}
         sent = []
         with mock.patch.object(nimbusd, "emit", lambda ev, data: sent.append((ev, data))), \
@@ -270,7 +271,7 @@ class InNimbusd(unittest.TestCase):
         d.bridge.call.assert_not_called()
 
     def test_confirmed_purchase_goes_ahead_then_is_remembered(self):
-        nimbusd, d, t = self.task("normal")
+        nimbusd, d, t = self.task("normal", more=True)
         t.page = {"elements": [{"n": 5, "role": "button", "name": "Buy now"}]}
         d.bridge.call.return_value = {"clicked": "Buy now"}
         gate = mock.Mock()
@@ -289,7 +290,7 @@ class InNimbusd(unittest.TestCase):
         conf.assert_not_called()
 
     def test_dry_run_reports_instead_of_asking(self):
-        nimbusd, d, t = self.task("normal", dry=True)
+        nimbusd, d, t = self.task("normal", dry=True, more=True)
         d.cfg["review_pause"] = {"enabled": False}  # with the review pause off, the guard is what asks before a send
         with mock.patch.object(nimbusd, "emit"), mock.patch.object(t, "confirm") as conf:
             r = t.act({"do": "discord", "to": "x", "text": "hi"}, [])
@@ -305,7 +306,7 @@ class InNimbusd(unittest.TestCase):
         conf.assert_not_called()
 
     def test_purchase_still_asks_while_the_review_pause_is_on(self):
-        nimbusd, d, t = self.task("normal")
+        nimbusd, d, t = self.task("normal", more=True)
         t.page = {"elements": [{"n": 5, "role": "button", "name": "Buy now"}]}
         with mock.patch.object(nimbusd, "emit"), mock.patch.object(t, "confirm", return_value=False) as conf:
             with self.assertRaises(PermissionError):

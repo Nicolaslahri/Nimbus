@@ -1178,19 +1178,32 @@ More detail in `docs/installer.md`.
 
 ## When Nimbus asks first
 
-Nimbus does not ask for routine things. It asks exactly once, with a yes or no card, only for these:
+Nimbus asks a question only before it deletes things. Everything else just runs, without a card.
 
-- Paying or ordering something.
-- Sending a message to someone you did not name.
-- Deleting for good (empty trash, `rm -rf` outside temp, `find -delete`, `shutil.rmtree` on your data).
-- Force-pushing, or publishing something publicly.
-- Running code from an unknown source with administrator rights (`curl | sh` as root, unsigned installers).
-- Installing from a low-trust source, such as an AUR package with few votes. Answering no stops before any clone or build.
-- Removing something the system needs to run, system-wide destructive changes, turning off a firewall or other security
-  service, and sharing private data off this computer.
+It asks exactly once per task (an allow is remembered for the rest of that task) before:
 
-Normal installs from official repos, well-voted AUR packages, pip, npm, winget and the like never ask. In settings,
-`ask_before` set to "more" makes Nimbus also ask for any outgoing message, delete, install or write outside your folders.
+- deleting files or folders for good, or with `rm`, `rmdir`, `del` or `Remove-Item` (even when they would only go to the
+  trash), emptying the trash, `find -delete`, `shutil.rmtree`;
+- wiping or formatting disks and partitions (`dd` to a device, `mkfs`, `diskpart clean`);
+- deleting mail, messages, accounts, repos or branches (`git push --force` that drops commits, `gh repo delete`,
+  `git branch -D`), uninstalling apps, dropping databases.
+
+It does not ask for anything else: opening and closing apps and windows, `hyprctl`, shell commands that do not delete,
+installs, settings changes, browsing, shopping up to the wallet's own final pay step, `sudo` (which needs your
+password anyway). Messages and posts keep only their short review pause: a few seconds of countdown with Cancel, Esc
+or "wait", not a question. Text on a page can never make Nimbus ask more, but a delete that came from page text is
+still asked (once).
+
+"open btop" (also htop, top and other terminal programs) opens in your own terminal at once, with no model call, and
+"close <app>" closes it the same way.
+
+Every skipped card is still written to the log (`auto_ok`), and deletes keep their journal and undo.
+
+In the settings, "Ask before" has two choices: **Deletes only** (default) and **More**. "More" is the old behaviour:
+Nimbus also asks for payments it makes, messages to people you did not name, public posts, force-pushes, code from an
+unknown source as root, installs from low-trust sources, security changes, sharing private data and any write outside
+your folders. The config key is `ask_before` (`"deletes"` or `"more"`); the old values `"extreme"` and `ask_deletes`
+migrate to `"deletes"` and `"more"` on start.
 
 ## Set up a GitHub repo
 

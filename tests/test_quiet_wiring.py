@@ -38,21 +38,32 @@ class GateTests(unittest.TestCase):
         self.assertEqual(c.asked, [])
 
     def test_extreme_asks_once_with_reason(self):
+        # updated for the deletes-only policy: an order no longer asks by default; "More" mode still asks once
         t = task("buy it")
+        c = Cards(t)
+        t.risk_gate(risk.Action("order", "headphones", label="Orders headphones"))
+        self.assertEqual(c.asked, [])
+        t = task("buy it", ask_before="more")
         c = Cards(t)
         t.risk_gate(risk.Action("order", "headphones", label="Orders headphones"))
         self.assertEqual(c.asked, ["Orders headphones"])
 
+    def test_a_delete_asks_once_with_reason(self):
+        t = task("clean up")
+        c = Cards(t)
+        t.risk_gate(risk.Action("delete", "~/old", label="Deletes ~/old"))
+        self.assertEqual(c.asked, ["Deletes ~/old"])
+
     def test_no_raises(self):
-        t = task("buy it")
+        t = task("delete it")
         Cards(t, answer=False)
         with self.assertRaises(PermissionError):
-            t.risk_gate(risk.Action("pay", money=True))
+            t.risk_gate(risk.Action("delete", "~/Documents", permanent=True))
 
     def test_dry_run_does_not_ask(self):
-        t = task("buy it", dry=True)
+        t = task("delete it", dry=True)
         c = Cards(t)
-        v = t.risk_gate(risk.Action("pay", money=True))
+        v = t.risk_gate(risk.Action("delete", "~/Documents", permanent=True))
         self.assertEqual((v.level, c.asked), ("ask", []))
 
     def test_undo_recorded(self):
@@ -62,10 +73,11 @@ class GateTests(unittest.TestCase):
         self.assertEqual(t.undos, ["undo send"])
 
     def test_mode_from_config_and_old_flag(self):
-        self.assertEqual(task().ask_before, "extreme")
+        self.assertEqual(task().ask_before, "deletes")
+        self.assertEqual(task(cfg={"ask_before": "extreme"}).ask_before, "deletes")   # the old name migrates
         self.assertEqual(task(cfg={"ask_before": "more"}).ask_before, "more")
         self.assertEqual(task(ask_deletes=True).ask_before, "more")
-        self.assertEqual(task(ask_deletes=True, ask_before="extreme").ask_before, "extreme")
+        self.assertEqual(task(ask_deletes=True, ask_before="extreme").ask_before, "deletes")
         t = task(ask_before="more")
         c = Cards(t)
         t.risk_gate(risk.Action("install", "obs", source_trust="A"))
@@ -78,7 +90,8 @@ class ActTests(unittest.TestCase):
         p.start()
         self.addCleanup(p.stop)
 
-    def test_delete_click_runs_without_card_by_default(self):
+    def test_delete_click_asks_by_default(self):
+        # updated for the deletes-only policy: a click on Delete used to run with no card; deleting is the one thing that asks now
         t = task("delete the draft")
         c = Cards(t)
         t.act({"do": "wait", "seconds": 0}, [])
@@ -86,7 +99,7 @@ class ActTests(unittest.TestCase):
             t.dry = True
             r = t.act({"do": "click", "label": "Delete", "x": 1, "y": 1}, [])
         self.assertEqual(c.asked, [])
-        self.assertEqual(r, "ok (dry run)")
+        self.assertTrue(r.startswith("would ask you first"), r)
 
     def test_permanent_delete_asks(self):
         t = task("clear it out")
@@ -113,8 +126,16 @@ class ActTests(unittest.TestCase):
             t2.act({"do": "run", "cmd": "ls ~"}, [])
         self.assertEqual(c2.asked, [])
 
-    def test_message_to_unnamed_asks(self):
+    def test_message_to_unnamed_just_sends_by_default(self):
+        # deletes-only policy: no question (the 5 s review pause is the safety net); "More" still asks, see the next test
         t = task("text my landlord that rent is late", dry=False)
+        c = Cards(t, answer=False)
+        t.whatsapp_message = mock.Mock(return_value="sent")
+        self.assertEqual(t.act({"do": "whatsapp", "to": "Dave", "text": "rent is late"}, []), "sent")
+        self.assertEqual(c.asked, [])
+
+    def test_message_to_unnamed_asks(self):
+        t = task("text my landlord that rent is late", dry=False, ask_before="more")
         c = Cards(t, answer=False)
         t.whatsapp_message = mock.Mock(return_value="sent")
         with self.assertRaises(PermissionError):
@@ -208,12 +229,16 @@ class InstallWiring(unittest.TestCase):
             self.assertIn("boom", t.act({"do": "install", "what": "obs"}, []))
 
     def test_installer_gate_tier_c_one_card(self):
-        t = task("get sketchy")
+        t = task("get sketchy", ask_before="more")   # deletes-only policy: a tier C install asks only in "More" now
         c = Cards(t)
         t.risk_gate(risk.Action("install", "sketchy", source_trust="C", args={"why": "Unsigned download from a site I do not know"}))
         self.assertEqual(c.asked, ["Unsigned download from a site I do not know"])
         t.risk_gate(risk.Action("install", "obs", source_trust="A", root=True))
-        self.assertEqual(len(c.asked), 1)
+        self.assertEqual(len(c.asked), 2)   # "More" asks for every install
+        t = task("get sketchy")
+        c = Cards(t)
+        t.risk_gate(risk.Action("install", "sketchy", source_trust="C", args={"why": "Unsigned download"}))
+        self.assertEqual(c.asked, [])
 
     def test_own_extension_vs_someone_elses(self):
         w = nimbusd.wants_own_extension
@@ -298,7 +323,7 @@ class UiIsQuiet(unittest.TestCase):
     def test_selector_in_settings(self):
         src = self.read("shell/AssistantPanel.qml")
         self.assertIn('"Ask before"', src)
-        self.assertIn("Extreme only", src)
+        self.assertIn("Deletes only", src)
         self.assertRegex(src, r'\["more", "More"\]')
         for rel in ("shell/shell.qml", "windows/bar.qml"):
             self.assertIn("askBefore", self.read(rel))

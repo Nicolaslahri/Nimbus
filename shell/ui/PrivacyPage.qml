@@ -13,7 +13,7 @@ Item {
     id: root
 
     // ---- in ----
-    property string askBefore: "extreme"         // extreme | more
+    property string askBefore: "deletes"         // deletes | more
     property string historyPrivacy: "full"      // full | requests | off
     property int retention: 90                  // days, 0 = keep until cleared
     property bool timelineOptIn: false
@@ -107,14 +107,14 @@ Item {
                     divider: false
                     title: qsTr("Ask before")
                     description: askChips.current === "more"
-                        ? qsTr("Also sending messages, deleting anything, installing apps and writing outside the folders you allowed.")
-                        : qsTr("Payments, permanent deletes, messages to people you did not name, and public posts.")
+                        ? qsTr("Also sending messages, installing apps, writing outside the folders you allowed and other risky steps.")
+                        : qsTr("Only before deleting things: files, the trash, disks, mail, accounts, repos, apps and databases.")
                     ChipGroup {
                         id: askChips
                         objectName: "askBefore"
                         Layout.preferredWidth: 280
                         label: qsTr("Ask before")
-                        options: [ { id: "extreme", label: qsTr("Extreme only") }, { id: "more", label: qsTr("More") } ]
+                        options: [ { id: "deletes", label: qsTr("Deletes only") }, { id: "more", label: qsTr("More") } ]
                         Binding on current { value: root.askBefore }
                         onChanged: root.privacy({ askBefore: current })
                     }

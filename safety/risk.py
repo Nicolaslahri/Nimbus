@@ -1,14 +1,15 @@
-"""The single decision point for "do I ask the user first?".
+"""The single decision point for "do I ask the user first?" for classified actions.
 
-Every feature builds an `Action` and calls `classify()` (through `Task.risk_gate` in nimbusd.py). Only the extreme list
-returns level "ask"; everything the user plainly asked for, anything reversible and anything local is just done.
+Every feature builds an `Action` and calls `classify()` (through `Task.risk_gate` in nimbusd.py). In the default
+"deletes" mode only a delete returns level "ask" (see safety/ask.py and DELETE_RULES below); the extreme list that
+follows is what "More" mode still asks about.
 
 Levels
   do            run it, show the step on the bar, no card
   do_with_undo  run it, then offer Undo (messages the user dictated, moves, trash, installs)
   ask           exactly one yes/no card; `reason` is the card text
 
-The extreme list (the only `ask` results in the default "extreme" mode)
+The extreme list (what "More" mode asks; the default mode keeps only items 2 and 4, the deletes)
   1 pay, place an order, send money, transfer, subscribe
   2 permanent delete of user data (not trash)
   3 a message to someone the user did not name in this request, or a public post / force-push / merge
@@ -168,8 +169,10 @@ def command_risk(cmd: str, home: str = "") -> tuple[str, str] | None:
         hit = sorted(names & OS_CRITICAL)
         if hit:
             return f"Removes {hit[0]}, which the system needs to run", "uninstall-critical"
-    if re.search(r"\bgit\s+push\b[^;\n]*(?:--force\b|--force-with-lease\b|\s-f\b)", c) or re.search(r"\bgh\s+pr\s+merge\b", c):
-        return "Force-pushes or merges on a shared repo", "public"
+    if re.search(r"\bgit\s+push\b[^;\n]*(?:--force\b|--force-with-lease\b|\s-f\b)", c):
+        return "Force-pushes, which can drop commits on a shared repo", "force-push"
+    if re.search(r"\bgh\s+pr\s+merge\b", c):
+        return "Merges on a shared repo", "public"
     if re.search(r"\b(?:scp|rsync|rclone|sftp)\b[^;\n]*\S+:\S*", c) or re.search(r"\bcurl\b[^;\n]*(?:-T\b|--upload-file|-F\s+\S*=@|--data-binary\s+@)", c):
         return "Sends files off this computer", "share-private"
     for seg in _SPLIT.split(c):
@@ -194,8 +197,43 @@ def command_risk(cmd: str, home: str = "") -> tuple[str, str] | None:
 
 # ------------------------------------------------------------------ classification
 
+# The only rules that may still put up a card in the default "deletes" mode (see safety/ask.py).
+DELETE_RULES = {"permanent-delete", "system-destructive", "uninstall-critical", "force-push", "delete", "uninstall", "more-delete"}
+
+
 def classify(action: Action, user_text: str = "", cfg: dict | None = None) -> Verdict:
-    """The only place that decides between do / do_with_undo / ask. `cfg` is the user's config dict."""
+    """The only place that decides between do / do_with_undo / ask. `cfg` is the user's config dict.
+
+    Default ("deletes") mode: only a delete asks. Everything the old extreme list also asked about (payments, messages to
+    unnamed people, public posts, security changes, sharing, smart-home unlocks, untrusted installs) now just runs; the
+    short review pause before a send or post and the wallet's own final pay step remain. "More" mode keeps every old
+    rule."""
+    v = _classify_all(action, user_text, cfg)
+    if settings.get_mode(cfg) == settings.MORE:
+        return v
+    from . import ask
+    k = (action.kind or "").lower()
+    if k in ("run", "shell", "command"):
+        cmd = str(action.args.get("cmd") or action.target or "")
+        hit = command_risk(cmd, str((cfg or {}).get("home", "")) or "")
+        if hit and hit[1] in DELETE_RULES:
+            return Verdict(ASK, hit[0], "", hit[1])
+        if ask.is_delete_cmd(cmd, str((cfg or {}).get("home", "")) or ""):
+            return Verdict(ASK, f"Deletes: {cmd[:60]}", "", "delete")
+        return Verdict(DO, f"Runs {cmd[:60]}", "", "run-ok")
+    if v.level == ASK:
+        if v.rule in DELETE_RULES:
+            return v
+        return Verdict(DO, v.reason, "", v.rule + "-auto")
+    if k in DELETE_KINDS or k == "trash":
+        return Verdict(ASK, action.label or f"Deletes {action.target or 'files'}", "", "delete")
+    if k == "uninstall":
+        return Verdict(ASK, action.label or f"Uninstalls {action.target}", "", "uninstall")
+    return v
+
+
+def _classify_all(action: Action, user_text: str = "", cfg: dict | None = None) -> Verdict:
+    """The old, complete rule set (what "More" mode still uses, and the base of the default mode's filter)."""
     cfg = cfg or {}
     more = settings.get_mode(cfg) == settings.MORE
     k = (action.kind or "").lower()
@@ -233,6 +271,8 @@ def classify(action: Action, user_text: str = "", cfg: dict | None = None) -> Ve
             return ask(action.label or f"Moves {action.target or 'it'} to the trash", "more-delete")
         return Verdict(UNDO, what, f"undo {k}", "reversible")
     # 3 messages and public posts
+    if k == "git_push_force":
+        return ask(action.label or "Force-pushes, which can drop commits", "force-push")
     if k in PUBLIC_KINDS:
         return ask(action.label or f"Publishes publicly: {action.target or k}", "public")
     if k in MESSAGE_KINDS:
@@ -247,7 +287,8 @@ def classify(action: Action, user_text: str = "", cfg: dict | None = None) -> Ve
         return Verdict(UNDO, f"Sent to {recips[0]}", "undo send", "named-message")
     # 4 system
     if k in SYSTEM_KINDS:
-        return ask(action.label or f"System-wide change: {action.target or k}", "system-destructive")
+        rule = {"disable_security": "disable-security", "uninstall_critical": "uninstall-critical"}.get(k, "system-destructive")
+        return ask(action.label or f"System-wide change: {action.target or k}", rule)
     # 5 private data off the device
     if k in SHARE_KINDS or action.args.get("off_device") is True:
         return ask(action.label or f"Shares private data off this computer: {action.target or k}", "share-private")

@@ -145,7 +145,7 @@ Rectangle {
                 Layout.fillWidth: true; wrapMode: Text.Wrap
                 font.family: prompt.ui.sans; font.pixelSize: Math.round(13 * prompt.ui.fs); color: prompt.tint
                 text: prompt.review ? "Auto-deny in " + Math.ceil(prompt.seconds) + "s"
-                      : prompt.ui.askDeletes ? "Deletion confirmation is on" : "Deletion confirmation is off"
+                      : prompt.ui.askDeletes ? "Asking before deletes and more" : "Asking before deletes only"
             }
             NimbusButton {
                 visible: prompt.canTakeOver

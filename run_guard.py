@@ -508,6 +508,16 @@ def _permanent(path: str) -> None:
         os.remove(path)
 
 
+def _scratch(targets: list[str], home: str) -> bool:
+    """True when every target is inside a temp or cache folder: scratch files are removed without a question."""
+    try:
+        from safety import risk
+        tmp = os.environ.get("TMPDIR", "")
+        return all(risk._safe_target(t.replace("\\", "/"), home, tmp) for t in targets)
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def gate(cmd: str, win: bool, home: str, confirm, asked: bool = False, trash=None) -> str | None:
     """Run the safety gate for one shell command.
 
@@ -530,6 +540,11 @@ def gate(cmd: str, win: bool, home: str, confirm, asked: bool = False, trash=Non
     targets: list[str] = []
     for p in v.paths:
         targets += _expand(p, home, win)
+    if not asked and targets and not _scratch(targets, home):
+        # The owner's policy: a delete is the one thing Nimbus asks about, even when it goes to the bin (asked once per task).
+        names = ", ".join(os.path.basename(t.rstrip("/\\")) or t for t in targets[:4]) + (f" and {len(targets) - 4} more" if len(targets) > 4 else "")
+        if not confirm(f"Delete {names}? It goes to {bin_name}, so you can restore it."):
+            raise PermissionError("you said no")
     moved, failed, missing = [], [], []
     for t in targets:
         if not os.path.lexists(t):

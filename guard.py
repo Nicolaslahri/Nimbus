@@ -232,7 +232,9 @@ def check_run(cmd: str, tainted: bool = False, mode: str = "risky") -> Verdict:
     if mode == "always" and not read_only:
         return Verdict("confirm", "you asked to be asked before every command")
     if tainted and not read_only:
-        return Verdict("confirm", "Nimbus was just reading a page or message, and text there can try to steer it")
+        from safety import ask as _ask  # the page-text check may only escalate a delete (see safety/ask.py)
+        if _ask.is_delete_cmd(flat):
+            return Verdict("confirm", "Nimbus was just reading a page or message, and text there can try to steer this delete")
     return OK
 
 

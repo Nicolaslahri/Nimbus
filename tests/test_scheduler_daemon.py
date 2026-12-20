@@ -194,9 +194,15 @@ class TaskSafety(unittest.TestCase):
 
     def test_gate_classifies_actions(self):
         t = self.mk()
+        # deletes-only policy: an unconfirmed job is held only for a delete; sends and shutdowns hold only in "More"
+        self.assertFalse(t.sched_gate({"do": "whatsapp", "to": "mom", "text": "hi"}, ""))
+        self.assertFalse(t.sched_gate({"do": "quick", "args": {"do": "power", "action": "shutdown"}}, ""))
+        self.assertTrue(t.sched_gate({"do": "click", "destructive": True}, "Delete"))
+        self.assertTrue(t.sched_gate({"do": "run", "cmd": "rm -rf ~/Documents"}, ""))
+        self.assertFalse(t.sched_gate({"do": "run", "cmd": "ls ~"}, ""))
+        t = self.mk(ask_before="more")
         self.assertTrue(t.sched_gate({"do": "whatsapp", "to": "mom", "text": "hi"}, ""))
         self.assertTrue(t.sched_gate({"do": "quick", "args": {"do": "power", "action": "shutdown"}}, ""))
-        self.assertTrue(t.sched_gate({"do": "click", "destructive": True}, "Delete"))
         self.assertFalse(t.sched_gate({"do": "media", "action": "pause"}, ""))
         self.assertFalse(t.sched_gate({"do": "quick", "args": {"do": "lock"}}, ""))
         self.assertFalse(t.sched_gate({"do": "spotify", "query": "lofi"}, ""))

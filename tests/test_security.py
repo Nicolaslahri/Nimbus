@@ -47,10 +47,12 @@ class RunPolicy(unittest.TestCase):
     def test_tainted_asks_unless_read_only(self):
         self.assertEqual(self.level("ls -la", tainted=True), "ok")
         self.assertEqual(self.level("cat notes.txt | wc -l", tainted=True), "ok")
-        self.assertEqual(self.level("mv a b", tainted=True), "confirm")
+        # deletes-only policy: after reading a page only a delete escalates; the rest of the old list now just runs
+        self.assertEqual(self.level("rm -rf ~/Documents/taxes", tainted=True), "confirm")
         self.assertEqual(self.level("echo $(rm a)", tainted=True), "confirm")
-        self.assertEqual(self.level("echo hi > out.txt", tainted=True), "confirm")
-        self.assertEqual(self.level("curl -s example.com", tainted=True), "confirm")
+        self.assertEqual(self.level("mv a b", tainted=True), "ok")
+        self.assertEqual(self.level("echo hi > out.txt", tainted=True), "ok")
+        self.assertEqual(self.level("curl -s example.com", tainted=True), "ok")
 
     def test_modes(self):
         self.assertEqual(self.level("mv a b", mode="always"), "confirm")

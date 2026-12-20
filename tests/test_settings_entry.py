@@ -256,10 +256,10 @@ class MovedIntoTheWindow(unittest.TestCase):
         self.assertFalse(s.find("pttCopyRow").isVisible())
 
     def test_ask_before_reports_the_choice(self):
-        s = Scene(PAGE, page="PrivacyPage", props='askBefore: "extreme"', conn='onPrivacy: function (p) { parent.got = parent.got.concat([p]) }')
+        s = Scene(PAGE, page="PrivacyPage", props='askBefore: "deletes"', conn='onPrivacy: function (p) { parent.got = parent.got.concat([p]) }')
         chips = s.find("askBefore")
         self.assertIsNotNone(chips)
-        self.assertEqual(chips.property("current"), "extreme")
+        self.assertEqual(chips.property("current"), "deletes")
 
     def test_orb_and_bar_controls_exist_and_report(self):
         s = Scene(PAGE, page="AppearancePage", props='heroOrb: true; orbSize: 120', conn='onLook: function (k, v) { parent.got = parent.got.concat([[k, v]]) }')

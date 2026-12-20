@@ -3359,7 +3359,14 @@ def _run(a: dict, emit, confirm=None) -> str:
         r = filecmds.send_phone(a, resolve=lambda t: filecmds.resolve_target(
             t, clipboard=clipboard, last_download=newest_download, local_hits=file_hits))
         if r.get("ask"):
-            raise NeedInfo(r["ask"], "confirm", r["then"])
+            if confirm is None:
+                raise NeedInfo(r["ask"], "confirm", r["then"])
+            # The daemon's confirm decides: a plain send runs at once (only deletes ask), "More" mode shows its card.
+            if not confirm(r["ask"].replace(" Say yes to send.", "")):
+                r = {"say": "Okay, I won't send it"}
+            else:
+                r = filecmds.send_phone(r["then"], resolve=lambda t: filecmds.resolve_target(
+                    t, clipboard=clipboard, last_download=newest_download, local_hits=file_hits))
     elif do == "remember":
         saved = memory.remember(a["text"])
         r = ({"say": "Got it, I'll remember that", "card": {"type": "info", "icon": "neurology", "title": "Learned",

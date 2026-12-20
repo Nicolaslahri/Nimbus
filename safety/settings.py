@@ -1,42 +1,65 @@
 """The one user setting for how often Nimbus asks: `ask_before` in config.json.
 
-"extreme" (default): ask only for the extreme list in safety/risk.py.
-"more": additionally ask before any outgoing message, any delete (trash included), any install and any write
-outside the folders the user has granted. Matches the old `ask_deletes: true` switch, which still maps here.
+"deletes" (default, shown as "Deletes only"): Nimbus asks only before deleting things (see safety/ask.py). Everything
+else just runs. Sending and posting keep their short review pause (a countdown with Cancel), which is not a question.
+"more": the old behaviour, additionally asks before any outgoing message, any install, any write outside the folders
+the user has granted, and the rest of the old "extreme" list.
+
+Older values migrate: "extreme" (the old default) and a missing value both mean "deletes"; `ask_deletes: true` (the
+oldest switch) means "more".
 """
 from __future__ import annotations
 
-EXTREME = "extreme"
+DELETES = "deletes"
 MORE = "more"
-MODES = (EXTREME, MORE)
+EXTREME = DELETES   # the old name of the default; kept so older imports keep working
+MODES = (DELETES, MORE)
 KEY = "ask_before"
-LABELS = {EXTREME: "Extreme only", MORE: "More"}
+LABELS = {DELETES: "Deletes only", MORE: "More"}
 DESCRIPTIONS = {
-    EXTREME: "Ask only for payments, permanent deletes, messages to people you did not name, public posts and system-wide danger",
-    MORE: "Also ask before sending messages, deleting anything, installing apps and writing outside your granted folders",
+    DELETES: "Ask only before deleting things: files, folders, the trash, disks, emails, accounts, repos, apps, databases",
+    MORE: "Also ask before sending messages, installing apps, writing outside your granted folders and other risky steps",
 }
 LABEL_ASK_BEFORE = "Ask before"
 
 
-def get_mode(cfg: dict | None) -> str:
-    """The mode in force for a config dict. Unknown or missing values fall back to extreme (the quiet default)."""
-    if not isinstance(cfg, dict):
-        return EXTREME
-    v = cfg.get(KEY)
-    if isinstance(v, str) and v.strip().lower() in MODES:
-        return v.strip().lower()
-    if cfg.get("ask_deletes") is True:  # the old switch from the settings panel
-        return MORE
-    return EXTREME
-
-
 def normalize(value) -> str | None:
-    """A mode from user input or a UI payload; None when it is not one."""
+    """A mode from user input or a UI payload; None when it is not one. The old "extreme" means "deletes"."""
     if isinstance(value, bool):  # the old checkbox
-        return MORE if value else EXTREME
-    if isinstance(value, str) and value.strip().lower() in MODES:
-        return value.strip().lower()
+        return MORE if value else DELETES
+    if isinstance(value, str):
+        v = value.strip().lower()
+        if v == "extreme":
+            return DELETES
+        if v in MODES:
+            return v
     return None
+
+
+def get_mode(cfg: dict | None) -> str:
+    """The mode in force for a config dict. Unknown or missing values fall back to deletes (the quiet default)."""
+    if not isinstance(cfg, dict):
+        return DELETES
+    m = normalize(cfg.get(KEY))
+    if m:
+        return m
+    if cfg.get("ask_deletes") is True:  # the oldest switch from the settings panel
+        return MORE
+    return DELETES
+
+
+def migrate(cfg: dict, save=None) -> bool:
+    """Rewrite an old stored value ("extreme", or only `ask_deletes`) to the current one. True when something changed."""
+    if not isinstance(cfg, dict):
+        return False
+    want = get_mode(cfg)
+    if cfg.get(KEY) == want and "ask_deletes" not in cfg:
+        return False
+    cfg[KEY] = want
+    cfg.pop("ask_deletes", None)
+    if save is not None:
+        save(KEY, want)
+    return True
 
 
 def set_mode(cfg: dict, mode, save=None) -> str:

@@ -151,6 +151,7 @@ import win_uia  # noqa: E402  (UI Automation controls list; inert off Windows)
 import nimbus_onboarding as onboarding  # noqa: E402  (setup detection and first-run state)
 from nimbus_onboarding import detect as _ob_detect  # noqa: E402
 import instant_cmds  # noqa: E402  # speed-live: volume set/read, missing app, clear drawings
+import terminal_apps  # noqa: E402  # "open btop": a terminal program in the user's terminal, no model
 import screen_gate  # noqa: E402  # speed-live: screenshot gate, draw label, silent clear
 import where_is  # noqa: E402  # speed-live: 'show me where X is' without the model
 import vision_answer  # noqa: E402  # speed-live: describe-only requests (short prompt, small picture, streamed first sentence)
@@ -165,7 +166,7 @@ try:  # the camera layer is optional: if it is missing or broken the daemon runs
 except Exception:  # noqa: BLE001
     camera = camera_router = camera_settings = None
 from voice import listen_commands  # noqa: E402  (spoken commands about the listener itself)
-from safety import risk as safety_risk, settings as safety_settings  # noqa: E402
+from safety import risk as safety_risk, settings as safety_settings, ask as safety_ask  # noqa: E402
 import repo_setup  # noqa: E402  (set up a GitHub repo on this PC)
 import win_proc  # noqa: E402
 import run_guard  # noqa: E402  winfix-r2:run-safety
@@ -282,6 +283,7 @@ def load_config() -> dict:
         cfg.update(json.loads(win_store.read_text(CONFIG)))  # BOM-safe: Notepad adds one
     except (OSError, ValueError):
         pass
+    safety_settings.migrate(cfg)  # "extreme" / ask_deletes from older versions -> "deletes" / "more"
     return cfg
 
 
@@ -1755,6 +1757,9 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
                 and low.split()[0] != "show"):
             return "Opening the selection", [{"do": "key", "keys": "Return"}]
         return None  # the model gets it with the no-launch note (Task.go)
+    tui = terminal_apps.match(low)  # "open btop": in the user's terminal, no model, no question
+    if tui:
+        return tui
     m = re.match(r"^(?:open|launch|start|show)(?:\s+(?:the|my))?\s+(.+?)(?:\s+app)?$", low)
     if m and (len(m.group(1).split()) > 4 or re.search(r"\b(?:and|then|click|press|type|close)\b|,", m.group(1))):
         m = None  # "open X and click Y": more than opening, the model plans it
@@ -3852,11 +3857,11 @@ def primary_selection() -> str:
 # ================================================================ one task
 
 # Actions whose own result is the proof (an API answered, a readback matched): finishing them earns the tick.
-DETERMINISTIC = {"quick", "premiere_quick", "premiere_cmd", "premiere_skill", "premiere", "edit_video", "volume", "media",
+DETERMINISTIC = {"open_tui", "quick", "premiere_quick", "premiere_cmd", "premiere_skill", "premiere", "edit_video", "volume", "media",
                  "workspace", "spotify", "video", "web_media", "note", "remember", "draw", "clear_drawing", "quiet"}
 ICONS = {"click": "ads_click", "ui_click": "ads_click", "ui_type": "keyboard", "web_click": "ads_click", "web_click_selector": "ads_click", "type": "keyboard",
          "web_type": "keyboard", "key": "keyboard_command_key", "scroll": "swap_vert", "web_scroll": "swap_vert",
-         "drag": "drag_pan", "stroke": "gesture", "open": "open_in_new", "web_go": "open_in_new", "focus": "select_window",
+         "drag": "drag_pan", "stroke": "gesture", "open": "open_in_new", "open_tui": "terminal", "web_go": "open_in_new", "focus": "select_window",
          "web_tab": "tab", "web_back": "arrow_back", "wait": "hourglass_top", "volume": "volume_up",
          "media": "play_pause", "web_media": "play_pause", "video": "smart_display", "wheel": "swap_vert", "close_window": "close",
          "note": "edit_note", "api_call": "api", "api_find": "manage_search", "run": "terminal", "workspace": "space_dashboard", "move": "arrow_selector_tool", "hover": "arrow_selector_tool", "spotify": "music_note", "type_in": "keyboard", "discord": "forum", "whatsapp": "chat", "open_chat": "chat", "quick": "bolt", "messages": "forum", "files": "folder_open", "devops": "dns", "grants": "folder_managed", "remember": "neurology", "draw": "draw", "clear_drawing": "ink_eraser", "quiet": "pause", "loop": "autorenew",
@@ -4356,6 +4361,24 @@ REVIEW_COVERED_RULES = frozenset({"send-app", "send-chat", "send-button", "enter
                                   "enter-key-in-message-field"})
 
 
+def _delete_context(fn):
+    """Task.act: while a shell command runs, every gate that asks shares one answer to "does this command delete?"
+    (safety/ask.py), and one key, so the same delete is never asked twice."""
+    @functools.wraps(fn)
+    def wrapper(self, a, windows):
+        prev = (self.cmd_delete, self.cmd_key)
+        if isinstance(a, dict) and a.get("do") == "run":
+            cmd = str(a.get("cmd", ""))
+            self.cmd_delete, self.cmd_key = safety_ask.is_delete_cmd(cmd, HOME), "run:" + safety_ask.norm_key(cmd)
+        else:
+            self.cmd_delete, self.cmd_key = None, ""
+        try:
+            return fn(self, a, windows)
+        finally:
+            self.cmd_delete, self.cmd_key = prev
+    return wrapper
+
+
 class _Lazy:
     """A per-instance container that is made on first use, so a Task built without __init__ (tests) still has one."""
     def __init__(self, factory) -> None:
@@ -4393,7 +4416,10 @@ class Task:
     last_confirm = ""
     text = ""  # class defaults so a Task built without __init__ (tests, replays) still has what the policy reads
     cfg: dict = {}
-    ask_before = "extreme"
+    ask_before = "deletes"
+    delete_ok = _Lazy(set)  # deletes the user already allowed in this task: never asked twice
+    cmd_delete: "bool | None" = None  # act() sets it while a shell command runs: does that command delete?
+    cmd_key = ""
     total = None
     steps = _Lazy(list)
     open_steps = _Lazy(dict)
@@ -4401,7 +4427,8 @@ class Task:
 
     def __init__(self, d: "Daemon", text: str, dry: bool, ask_deletes: bool = False, ask_before: str | None = None) -> None:
         self.d, self.text, self.dry = d, text, dry
-        # How often to ask: "extreme" (default, the user asked not to be nagged) or "more". The old ask_deletes switch means "more".
+        # How often to ask: "deletes" (default: only before deleting things, see safety/ask.py) or "more". The old
+        # "extreme" value means "deletes"; the old ask_deletes switch means "more".
         cfg = getattr(d, "cfg", None)
         self.cfg = dict(cfg) if isinstance(cfg, dict) else {}
         self.ask_before = safety_settings.normalize(ask_before) or ("more" if ask_deletes else safety_settings.get_mode(self.cfg))
@@ -4596,8 +4623,12 @@ class Task:
         dec = aguard.evaluate(a, ctx)
         if dec.verdict == "allow":
             return None
-        if dec.verdict == "confirm" and dec.rule in ("delete-click", "delete-flag") and getattr(self, "ask_before", "extreme") != "more":
-            return None  # the user asked not to be asked about deletes; "ask me more" (ask_before) turns this card back on
+        is_del = dec.rule in ("delete-click", "delete-flag", "delete-key") or (
+            dec.rule == "shell-risk" and safety_ask.is_delete_cmd(str(a.get("cmd", ""))))
+        if dec.verdict == "confirm" and getattr(self, "ask_before", "deletes") != "more" and not is_del:
+            # Only deletes ask now. The rule still fired: it is written to the log, then the action goes ahead.
+            log_line(json.dumps({"ev": "auto_ok", "data": {"rule": dec.rule, "why": dec.why[:120], "action": self.label(a)[:120]}}, ensure_ascii=False))
+            return None
         if dec.verdict == "confirm" and dec.rule in REVIEW_COVERED_RULES:
             try:  # the review pause counts down before this send, with Cancel / Esc / "wait": no second question
                 rs = review_pause.settings_of(self)
@@ -4610,15 +4641,39 @@ class Task:
             raise PermissionError(f"blocked: {dec.why}")
         if self.dry:
             return f"would ask you first ({dec.why})"
-        if not self.confirm(f"{self.label(a)}\n{dec.why[:1].upper() + dec.why[1:]}"):
+        ask = self.confirm_delete if is_del else self.confirm
+        if not ask(f"{self.label(a)}\n{dec.why[:1].upper() + dec.why[1:]}"):
             raise PermissionError("you said no")
         self.__dict__.setdefault("guard_allowed", set()).add(dec.sig)  # 'allow once': this exact thing is not asked again in this session
         return None
 
-    def confirm(self, summary: str, always: str | None = None, destructive: bool = False) -> bool:
+    def confirm_delete(self, summary: str) -> bool:
+        """`confirm` for something the caller already knows is a delete (the card is asked once per task, whatever its words)."""
+        prev = self.cmd_delete
+        self.cmd_delete = True
+        try:
+            return self.confirm(summary)
+        finally:
+            self.cmd_delete = prev
+
+    def confirm(self, summary: str, always: str | None = None, destructive: bool = False, delete: "bool | None" = None) -> bool:
         """Ask the user. The bar is told what Nimbus is about to do (intent), shows the question (confirm) and then
         how it ended: allowed, denied, or timeout (no answer is not a no). `always` names a folder: the prompt then
         offers "Always allow" too, and last_always says whether that was the answer."""
+        key = ""
+        if getattr(self, "ask_before", "deletes") != "more":
+            # The one policy (safety/ask.py): a question only before deleting things. Anything else is logged and allowed.
+            # While a shell command runs, safety.ask.is_delete_cmd has already judged it (the gates' own wording, like
+            # "it deletes files" for any rm, would not know that rm of a temp file is scratch).
+            known = delete if delete is not None else self.cmd_delete
+            if not safety_ask.needs_question(summary, delete=known, destructive=destructive, mode=self.ask_before):
+                log_line(json.dumps({"ev": "auto_ok", "data": {"summary": summary.split("\n", 1)[0][:160]}}, ensure_ascii=False))
+                self.last_confirm = "allowed"
+                return True
+            key = self.cmd_key or safety_ask.norm_key(summary.split("\n", 1)[0])
+            if key in self.delete_ok:  # the user already said yes to this one in this task
+                self.last_confirm = "allowed"
+                return True
         if self.unattended:  # scheduler: nobody to ask. Never wait 60 s and quietly say no: stop and report it as held
             raise HeldForConfirm(summary)
         cid = f"c{time.time_ns()}"
@@ -4646,6 +4701,8 @@ class Task:
             return False
         self.last_confirm = "allowed" if ok else "denied" if answered else "timeout"
         emit("confirm_result", {"id": cid, "outcome": self.last_confirm})
+        if ok and key:
+            self.delete_ok.add(key)
         return ok
 
     # ---- what the bar is told: waits, steps, pause
@@ -5081,7 +5138,8 @@ class Task:
             action.label = label
         v = safety_risk.classify(action, self.text, self.cfg)
         if v.level == safety_risk.ASK and not self.dry:
-            if not self.confirm(v.reason or action.label or action.target):
+            # an ASK verdict is a delete in the default mode (safety/risk.py): the one thing Nimbus still asks about
+            if not self.confirm_delete(v.reason or action.label or action.target):
                 raise PermissionError("you said no")
         elif v.level == safety_risk.UNDO and v.undo:
             self.undos.append(v.undo)
@@ -5179,6 +5237,8 @@ class Task:
             return "Press " + "+".join(k.capitalize() if len(k) > 1 else k.upper() for k in a.get("keys", "").split("+"))
         if do == "open":
             return f"Open {a.get('target', '')}"
+        if do == "open_tui":
+            return f"Open {a.get('app', '')}"
         if do == "web_go":
             return f"Open {re.sub(r'^https?://(www\\.)?', '', a.get('url', ''))[:60]}"
         if do == "wheel":
@@ -5377,12 +5437,15 @@ class Task:
         if not self.scheduled or self.job_confirmed or self.dry:
             return False
         do = a.get("do")
-        if do in ("discord", "whatsapp") or (do == "type_in" and a.get("send")) or a.get("destructive"):
+        more = self.ask_before == "more"
+        if a.get("destructive") or (more and (do in ("discord", "whatsapp") or (do == "type_in" and a.get("send")))):
             return True
         if do in ("run", "type", "web_type", "key", "click", "web_click", "open", "quick", "premiere", "type_in",
                   "premiere_quick", "edit_video", "premiere_cmd"):
             text = f"{words} {a.get('cmd', '')} {a.get('args', '')} {a.get('what', '')}"
-            return bool(sched_classify(text, external=False).categories)
+            if more:
+                return bool(sched_classify(text, external=False).categories)
+            return safety_ask.is_delete_cmd(str(a.get("cmd", ""))) if do == "run" else safety_ask.is_delete_text(text)
         return False
 
     def script_action(self, a: dict) -> str:
@@ -5425,8 +5488,13 @@ class Task:
         self.said = said
         return "SCRIPT: " + said
 
+    @_delete_context
     def act(self, a: dict, windows: list[dict]) -> str:
         do = a.get("do")
+        if do == "open_tui":  # "open btop": a terminal program in the user's own terminal (terminal_apps.py)
+            if self.dry:
+                return f"would open {a.get('app', '')} in a terminal"
+            return terminal_apps.launch(str(a.get("app", "")), self.d.cfg, desktop.hypr_exec)
         why = PROFILES.blocked(a)
         if why:
             raise profiles.Blocked(why)
@@ -7823,6 +7891,12 @@ class Daemon:
 
     def __init__(self) -> None:
         self.cfg = load_config()
+        try:  # write the migrated "ask before" back once, so config.json no longer says "extreme"
+            raw = json.loads(win_store.read_text(CONFIG))
+            if isinstance(raw, dict) and safety_settings.migrate(dict(raw)):
+                save_config_value(safety_settings.KEY, safety_settings.get_mode(self.cfg))
+        except (OSError, ValueError):
+            pass
         discovery_cache.configure(os.path.join(os.path.dirname(CONFIG), "discovery.json"))
         for _p in [os.path.dirname(CONFIG), CONFIG, CONFIG + ".bak", LOG, LOG + ".1"] + \
                 glob.glob(os.path.join(os.path.dirname(CONFIG), "*key*")) + glob.glob(os.path.join(os.path.dirname(CONFIG), "*token*")):

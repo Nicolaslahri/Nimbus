@@ -32,7 +32,7 @@ ShellRoot {
     // ---- settings (persisted)
     property string model: "claude-sonnet-5-5"
     property bool alwaysOn: false
-    property string askBefore: "extreme"     // "extreme" (default, only extreme things ask) | "more"
+    property string askBefore: "deletes"     // "deletes" (default, asks only before deleting things) | "more"
     readonly property bool askDeletes: askBefore === "more"   // older name, kept for cards that still read it
     readonly property bool wizardLive: wizard.visible              // the first-run wizard owns the setup nudge, so SetupCard stays hidden
     property var grants: null          // folder access state from nimbusd ("grants" event)
@@ -289,7 +289,7 @@ ShellRoot {
                 const s = JSON.parse(text())
                 if (s.model) root.model = s.model
                 root.alwaysOn = s.alwaysOn === true
-                root.askBefore = (s.askBefore === "more" || (s.askBefore === undefined && s.askDeletes === true)) ? "more" : "extreme"
+                root.askBefore = (s.askBefore === "more" || (s.askBefore === undefined && s.askDeletes === true)) ? "more" : "deletes"
                 root.quiet = s.quiet === true
                 root.reducedMotionSetting = s.reducedMotion === true
                 root.setupHidden = s.setupHidden === true

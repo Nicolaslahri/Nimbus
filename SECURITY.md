@@ -26,20 +26,24 @@ Every command goes through `guard.check_run` before it executes. Three outcomes:
   hidden code (`base64 -d | sh`), reverse shells, adding `authorized_keys`, sending a secret file over the network
   (`cat ~/.ssh/id_rsa | curl ...`), and the Windows equivalents (`Remove-Item -Recurse C:\`, `Format-Volume`, `bcdedit`...).
   The model is told the command was refused and not to try variants.
-* **Asks you first** (a confirm card, 60 seconds, "no" if you do not answer): `sudo`/`su`, `rm`, `kill`, power commands,
-  package installs and removals, `git push` / `reset --hard` / `clean`, `ssh`/`scp`/`rsync`, `systemctl stop|disable`,
-  `find -delete`, uploads (`curl -d`), edits to dotfiles and system files, reading key/credential files, inline
-  interpreter code (`python -c`), scheduling jobs, and similar.
-* **Runs**: everything else, for example `pactl set-sink-volume`, `playerctl`, `ls`, `mkdir`, `cp`, `curl -s` of a page.
+* **Asks you first** (a confirm card, 60 seconds, "no" if you do not answer), and only for deletes (policy in
+  `safety/ask.py`, one decision point behind `Task.confirm`): `rm`/`rmdir`/`del`/`Remove-Item` of your files and folders
+  (even when they would go to the trash), emptying the trash, `find -delete`, `dd` to a device, `mkfs`, `diskpart`,
+  `git push --force`, `git branch -D`, `gh repo delete`, package removals and uninstalls, `DROP DATABASE`. Asked once per
+  task; an allow is remembered for that task. Scratch files under temp and cache folders are not asked about.
+* **Runs**: everything else, for example `pactl set-sink-volume`, `playerctl`, `hyprctl`, `mkdir`, `cp`, `curl -s` of a
+  page, installs, `sudo` (the system asks for the password itself), `pkill`. Each one that used to ask is logged as
+  `auto_ok` in the activity log.
 
 Extra rule: if the model has just read a web page (browser extension state) or the window in front is a browser, mail
-or chat app, any command that is not read-only (`ls`, `cat`, `grep`, `df`, `pactl get`...) also asks. Instructions
-hidden in a page therefore cannot run commands behind your back.
+or chat app, a command that deletes (see above) asks even where a plain one would be allowed. This check only escalates
+deletes: it adds no question to anything else. The refuse list still applies. Instructions hidden in a page therefore
+cannot delete things behind your back.
 
 Config key `run_confirm` in `config.json`:
 
 * `"risky"` (default): the policy above.
-* `"always"`: ask before every command that is not read-only.
+* `"always"`: ask before every command that is not read-only (only honoured when settings "Ask before" is "More").
 * `"off"`: only the deny list applies. Not recommended.
 
 
@@ -53,7 +57,10 @@ tainted-content rule). The confirm card shows the full command, read it before s
 * Browser page text and the window in front mark the task as "tainted" (see above).
 * `web_go` and `open` refuse `javascript:`, `data:` and similar links and ask before `file:` or unknown schemes.
 * `open_command` quotes targets for the shell: a link or path containing `'` can no longer inject commands.
-* Messages (Discord, WhatsApp, mail) and deletions keep their existing confirm flows.
+* Messages (Discord, WhatsApp, mail) keep their short review pause (a countdown with Cancel, not a question); deletions
+  ask once per task. The setting "Ask before" (`ask_before` in `config.json`) is "deletes" by default and "more" brings
+  back every older card (payments Nimbus makes, unnamed recipients, public posts, force-pushes, installs, writes outside
+  your folders).
 * `edit_video` will not take a file path that points at keys, `.ssh`, browser stores or `~/.config/nimbus`.
 
 ## Secrets, logs, config

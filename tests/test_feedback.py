@@ -377,7 +377,8 @@ class Events(Harness):
         t = nimbusd.Task(fake_daemon(FakeBrain()), "x", True)
         for ok, outcome in ((True, "allowed"), (False, "denied")):
             threading.Timer(0.1, lambda ok=ok: t.reply_confirm(t_id(self), ok)).start()
-            self.assertEqual(t.confirm("Open the door"), ok)
+            # (a delete: the only thing that asks now; a different file each time, since an allowed delete is remembered)
+            self.assertEqual(t.confirm(f"Delete the file door-{outcome}.txt"), ok)
             self.assertEqual(self.of("confirm_result")[-1]["data"]["outcome"], outcome)
 
     def test_denied_step_is_skipped_not_failed(self):

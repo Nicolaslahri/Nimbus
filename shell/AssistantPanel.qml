@@ -281,9 +281,8 @@ Rectangle {
                 spacing: 10
                 Caption { text: "Ask before"; Layout.fillWidth: true }
                 Repeater {
-                    // Extreme only (default): payments, permanent deletes, messages to people you did not name, public posts.
-                    // More: also sending messages, deleting anything, installing apps and writing outside granted folders.
-                    model: [["extreme", "Extreme only"], ["more", "More"]]
+                    // Deletes only (default): Nimbus asks only before deleting things. More: also messages, installs, writes outside your folders.
+                    model: [["deletes", "Deletes only"], ["more", "More"]]
                     Action {
                         required property var modelData
                         text: modelData[1]; selected: panel.ui.askBefore === modelData[0]
