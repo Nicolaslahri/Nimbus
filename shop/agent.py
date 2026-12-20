@@ -84,6 +84,21 @@ class _Cand:
     image: str = ""
 
 
+# Any shop: a short line on the page that says the order cannot go ahead right now. Said to the user in the shop's own
+# words instead of "I could not find the pay button".
+_BLOCKING_RE = re.compile(r"\b(currently unavailable|not available|unavailable|no delivery|not delivering|not deliver|store (is )?closed|"
+                          r"(we are|we're|shop is|store is) closed|closed (now|for)|out of stock|sold out|not serviceable|"
+                          r"cannot (be )?deliver|can't deliver|no slots?( available)?|try again later|minimum order)\b", re.I)
+
+
+def _blocking_line(lines) -> str:
+    for ln in lines or []:
+        t = re.sub(r"\s+", " ", str(ln or "")).strip()
+        if 6 <= len(t) <= 70 and _BLOCKING_RE.search(t) and not looks_like_injection(t):
+            return t
+    return ""
+
+
 def _fail(reason: str):
     from .flow import DriverError  # late import: the adapters work without shop-core
     return DriverError(reason)
@@ -597,4 +612,7 @@ class ModelDriver(AdapterDriver):
             before = self._sig(views)
             self._click(views, refs, adv)          # "Proceed"/"Continue": a plain step, never anything that looks like paying
             self._wait_view(require_change_from=before)
+        said = _blocking_line(lines) if parsed is not None else ""
+        if said:   # the shop itself says why it cannot take the order (live: Blinkit "No delivery partners available" at 2:41 am)
+            raise _fail("site_says:" + said[:48])
         raise _fail("cart_unreadable" if parsed is None else "no_pay_control")

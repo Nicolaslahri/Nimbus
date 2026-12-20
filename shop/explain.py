@@ -80,6 +80,9 @@ _WHAT = {
 
 def plain_reason(reason: str, state: str = "") -> tuple[str, str]:
     r = re.sub(r"^driver:", "", str(reason or ""))
+    if r.startswith("site_says:"):
+        said = r.split(":", 1)[1].strip().rstrip(".")
+        return f"the shop says \u201c{said}\u201d", "it is in your cart; try again later or finish it in your browser"
     if r.startswith("not_found"):
         return "I could not find that on the shop's page", "check the spelling, or name the brand and size"
     if r.startswith("approval_refused"):
