@@ -110,13 +110,14 @@ function listRows(items, max) {
 // ---- cards (ui.card = the daemon's `card` event, d.type is the kind)
 // Only the selected result may replace the globe. A pending card behind
 // a permission, focus session or setup step must never swallow its controls.
+// now-playing is not here: the player owns the orb (the cover turns inside the sound ring, BloomStage cover).
 function glance(d, b) {
     if (!d || b.needsAnswer || b.exclusive || d.countdown || d.alert || d.error ||
         d.urgency === "high" || d.actions?.length || d.annotate) return null
     switch (b.id) {
     case "timer": case "reminder":
         return d.type === b.id && (d.ends || d.at) ? d : null
-    case "now-playing": case "rain": case "weather": case "a-sum": case "converting":
+    case "rain": case "weather": case "a-sum": case "converting":
         return d
     case "the-time": return Object.assign({}, d, { icon: "schedule" })
     case "this-computer": return d.rows?.[0]?.pct !== undefined ? d : null

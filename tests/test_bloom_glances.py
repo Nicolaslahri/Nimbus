@@ -26,17 +26,21 @@ class Glances(W.Host):
         self.assertTrue(stage.property("compact"))
         self.assertEqual(len(json.loads(stage.property("hitRects"))), 1)
 
-    def test_media_transport_and_updates(self):
-        song = dict(type="media", title="Example", playing=True, len=245, pos=20)
+    def test_media_is_the_player_not_the_dial(self):
+        song = dict(type="media", title="Example", playing=True, len=245, pos=20, art="file:///x.png")
         self.bridge.feed("card", song)
         W.spin(450)
-        self.click(round(self.stage().property("orbD") * .184))
-        self.assertIn(dict(cmd="card", what="media", arg="toggle"), self.bridge.sent)
-        self.assertTrue(self.stage().property("compact"))
-        self.click()
+        stage = self.stage()
+        self.assertEqual(stage.property("beatId"), "now-playing")
+        self.assertFalse(stage.property("compact"))          # no glance dial over the orb
+        self.assertFalse(stage.property("showDial"))
+        self.assertEqual(self.js('root.bloomStageForTests().beat.cover')[0], "file:///x.png")
+        names = self.js('root.bloomStageForTests().beat.transport.map(t => t.n).join()')[0]
+        self.assertEqual(names, "previous,pause,next")
         self.bridge.feed("card", dict(song, playing=False, quiet=True))
         W.spin(80)
-        self.assertTrue(self.stage().property("details"))
+        self.assertEqual(self.js('root.bloomStageForTests().beat.transport[1].n')[0], "play")
+        self.assertIn("Paused", self.js('root.bloomStageForTests().beat.label')[0])
         self.bridge.feed("card", dict(type="calc", expr="2 + 2", result="4"))
         W.spin(80)
         self.assertTrue(self.stage().property("compact"))
