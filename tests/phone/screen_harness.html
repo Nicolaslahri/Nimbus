@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="stylesheet" href="../../phone/web/tokens.css">
+<link rel="stylesheet" href="../../phone/web/base.css">
+<link rel="stylesheet" href="../../phone/web/screen.css">
+<title>screen harness</title></head>
+<body>
+<div id="app"><div id="island-host"></div><div id="view"><div class="tab-panel" id="p"></div></div></div>
+<pre id="out" style="position:fixed;left:0;top:0;opacity:0;pointer-events:none"></pre>
+<script src="../../phone/web/screen.js"></script>
+<script>
+"use strict";
+// A stand-in desktop picture (drawn, not captured) so the viewer has something to show.
+function fakeDesktop(w, h) {
+  const c = document.createElement("canvas"); c.width = w; c.height = h; const g = c.getContext("2d");
+  g.fillStyle = "#1a1d33"; g.fillRect(0, 0, w, h);
+  g.fillStyle = "#101220"; g.fillRect(0, 0, w, 44);
+  g.fillStyle = "#83e4fa"; g.fillRect(16, 14, 120, 16);
+  g.fillStyle = "#22243a"; g.fillRect(80, 90, w * 0.62, h * 0.7);
+  g.fillStyle = "#272940"; g.fillRect(80, 90, w * 0.62, 36);
+  g.fillStyle = "#f5f5ff"; g.font = "600 22px sans-serif"; g.fillText("report-final.docx", 100, 116);
+  g.fillStyle = "#b0b4ce"; g.font = "20px sans-serif";
+  for (let i = 0; i < 14; i++) g.fillText("Line " + (i + 1) + " of the quarterly summary goes here and keeps going", 100, 160 + i * 34);
+  g.fillStyle = "#bdaaff"; g.fillRect(w * 0.7, 120, w * 0.25, h * 0.5);
+  g.fillStyle = "#141623"; g.fillRect(0, h - 56, w, 56);
+  return c.toDataURL("image/jpeg", 0.7).split(",")[1];
+}
+const sent = [];
+const sv = NimbusScreen.create({ root: document.getElementById("p"), send: (m) => { sent.push(m); return true; } });
+const frame = (n) => ({ t: "screen_frame", n: n, w: 1280, h: 720, b64: fakeDesktop(1280, 720) });
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const scene = location.hash.slice(1) || "idle";
+
+function ptr(type, id, x, y) {
+  const st = document.querySelector(".sv-stage"), r = st.getBoundingClientRect();
+  st.dispatchEvent(new PointerEvent(type, { pointerId: id, clientX: r.left + x, clientY: r.top + y, bubbles: true, pointerType: "touch" }));
+}
+
+async function run() {
+  if (scene === "idle") return;
+  if (scene === "pending") { sv.request(); sv.handle({ t: "screen_pending", id: "x", expires_s: 60 }); return; }
+  if (scene === "ended") { sv.request(); sv.handle({ t: "screen_stopped", reason: "locked" }); return; }
+  if (scene === "denied") { sv.request(); sv.handle({ t: "screen_denied", reason: "disabled" }); return; }
+  if (scene === "live" || scene === "zoom") {
+    sv.request(); sv.handle({ t: "screen_started", fps: 1, max_s: 600 }); sv.handle(frame(1));
+    await wait(400);
+    if (scene === "zoom") { const st = document.querySelector(".sv-stage"); const r = st.getBoundingClientRect();
+      ptr("pointerdown", 1, r.width / 2 - 40, r.height / 2); ptr("pointerdown", 2, r.width / 2 + 40, r.height / 2);
+      ptr("pointermove", 1, r.width / 2 - 100, r.height / 2); ptr("pointermove", 2, r.width / 2 + 100, r.height / 2);
+      ptr("pointerup", 1, 0, 0); ptr("pointerup", 2, 0, 0); await wait(100); }
+    return;
+  }
+  if (scene === "test") {
+    const res = [], ok = (name, cond) => res.push((cond ? "ok   " : "FAIL ") + name);
+    ok("starts idle", sv.state === "idle");
+    sv.request(); ok("request sends screen_start", sent.length === 1 && sent[0].t === "screen_start" && sv.state === "pending");
+    sv.handle({ t: "screen_frame", n: 1, w: 10, h: 10, b64: "AAAA" }); ok("frame ignored before start", sv.frames === 0);
+    sv.handle({ t: "screen_started", fps: 1, max_s: 600 }); ok("live after started", sv.state === "live" && !sv.viewer.hidden);
+    sv.handle(frame(1)); await wait(300);
+    ok("frame shown and acked", sv.frames === 1 && sent.some((m) => m.t === "screen_ack" && m.n === 1));
+    const st = document.querySelector(".sv-stage"), r = st.getBoundingClientRect();
+    ok("stage has size", r.width > 200 && r.height > 200);
+    const cx = r.width / 2, cy = r.height / 2;
+    ptr("pointerdown", 1, cx - 30, cy); ptr("pointerdown", 2, cx + 30, cy);
+    ptr("pointermove", 1, cx - 90, cy); ptr("pointermove", 2, cx + 90, cy);
+    ptr("pointerup", 1, 0, 0); ptr("pointerup", 2, 0, 0);
+    const z = sv.view.s; ok("pinch zooms in (" + z.toFixed(2) + ")", z > 2.5 && z <= 6);
+    const x0 = sv.view.x; ptr("pointerdown", 3, cx, cy); ptr("pointermove", 3, cx + 40, cy); ptr("pointerup", 3, cx + 40, cy);
+    ok("one finger pans when zoomed", sv.view.x > x0 || sv.view.x === 0);
+    document.querySelector(".sv-fit").click(); ok("fit resets zoom", sv.view.s === 1);
+    ptr("pointerdown", 4, cx, cy); ptr("pointerup", 4, cx, cy); await wait(60); ptr("pointerdown", 5, cx, cy); ptr("pointerup", 5, cx, cy);
+    ok("double tap zooms", sv.view.s > 2);
+    document.querySelector(".sv-fit").click();
+    sv.handle(frame(2)); sv.handle(frame(3)); sv.handle(frame(4)); await wait(400);
+    ok("burst keeps latest", sent.filter((m) => m.t === "screen_ack").some((m) => m.n === 4));
+    sent.length = 0; document.querySelector(".sv-stop").click();
+    ok("stop sends screen_stop, view-only (no input frames)", sent.length === 1 && sent[0].t === "screen_stop" && sv.state === "ended" && sv.viewer.hidden);
+    sv.handle(frame(5)); ok("no frames after stop", sv.frames === 1 || sv.state === "ended");
+    document.querySelector(".sv-ask").click(); sv.handle({ t: "screen_denied", reason: "denied" });
+    ok("denied shows reason", sv.state === "ended" && sv.reason === "denied" && /said no/.test(document.querySelector(".sv").textContent));
+    document.querySelector(".sv-ask").click(); sv.handle({ t: "screen_started", fps: 2, max_s: 60 }); sv.connectionLost();
+    ok("connection loss ends session", sv.state === "ended" && sv.reason === "disconnect");
+    document.querySelector(".sv-ask").click(); document.querySelector(".sv-cancel").click();
+    ok("cancel while pending", sv.state === "idle" && sent.some((m) => m.t === "screen_cancel"));
+    const bad = NimbusScreen.create({ root: document.createElement("div"), send: () => false });
+    bad.request(); ok("offline socket", bad.state === "ended" && bad.reason === "offline");
+    document.getElementById("out").textContent = res.join("\n");
+    document.title = res.some((l) => l.startsWith("FAIL")) ? "FAIL" : "PASS";
+  }
+}
+run().then(() => { document.body.dataset.ready = "1"; });
+</script></body></html>

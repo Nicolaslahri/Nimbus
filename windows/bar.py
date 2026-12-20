@@ -51,6 +51,7 @@ sys.path.insert(0, str(ROOT))
 import profiles  # noqa: E402
 import win_dpi  # noqa: E402  (pure DPI/monitor arithmetic shared with desktop.py)
 import win_proc  # noqa: E402  (kill_tree: end a child and everything it started)
+import phone_ui  # noqa: E402  (phone access: pairing card, Phone access card, screen-view banner)
 
 if WIN:
     # Per-monitor v2 is Qt 6's default; stating it keeps the overlay maths right even if that default moves.
@@ -629,6 +630,7 @@ class Bridge(QObject):
     promptHotkey = Signal(str)  # a saved prompt's own hotkey ("prompt_hotkeys" in config.json)
     shown = Signal()           # the window was just shown
     relaunch = Signal()        # an update landed: start a fresh bar and quit this one
+    died = Signal()            # nimbusd exited (the phone banner and cards must not outlive it)
     openWizard = Signal(str)   # the tray item "Set up Nimbus": show the setup wizard (at this step id, "" = where it was)
     openSettings = Signal(str) # show the Settings window at this section id
     hotkeyAction = Signal(str)  # a hotkey other than open / talk fired: stop, repeat, askscreen, note
@@ -732,6 +734,7 @@ class Bridge(QObject):
         self.voice.emit(json.dumps({"ready": False, "listening": False, "speaking": False}))
 
     def _client_died(self) -> None:
+        self.died.emit()
         if getattr(self, "updated", False):  # the daemon exited to load an update: the bar's own files changed too
             self.relaunch.emit()
             return
@@ -1777,6 +1780,11 @@ def main() -> int:
     bridge.client.connect(widget_windows.on_line)
     QTimer.singleShot(3000, widget_windows.request_list)
     app.aboutToQuit.connect(widget_windows.close)
+    phone = phone_ui.PhoneUI()  # pairing card, Phone access card and the screen-view banner (windows/phone_ui.py)
+    phone.command.connect(bridge.send)
+    bridge.client.connect(phone.on_line)
+    bridge.died.connect(phone.reset)
+    app.aboutToQuit.connect(phone.shutdown)
     keep: dict = {}  # holds the overlay for the app's lifetime
 
     def make_overlay() -> None:
@@ -2039,6 +2047,8 @@ def main() -> int:
             act_auto.setChecked(autostart_cache["on"])   # last known answer at once; the real one follows
             in_background(hop, autostart_enabled, lambda v: (autostart_cache.__setitem__("on", bool(v)), act_auto.setChecked(bool(v)))
                           if v is not None and act_auto.isEnabled() else None)
+        act_phone = QAction("Phone access...", menu)
+        act_phone.triggered.connect(phone.open)
         act_quit = QAction("Quit Nimbus", menu)
         act_quit.triggered.connect(app.quit)
         for a_ in (act_show, act_actions, act_talk, act_setup, act_settings, act_debug):
@@ -2057,6 +2067,7 @@ def main() -> int:
             act.triggered.connect(lambda _=False, m=msg: bridge.send(json.dumps({"cmd": "a11y", **m})))
             menu.addAction(act)
         menu.addSeparator()
+        menu.addAction(act_phone)
         menu.addAction(act_quit)
         tray.setContextMenu(menu)
         tray.activated.connect(lambda r: hotkey_toggle() if r == QSystemTrayIcon.Trigger else None)

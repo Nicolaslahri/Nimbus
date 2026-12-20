@@ -1,0 +1,154 @@
+/* Hold-to-talk. Colours come from the app's tokens (nimbus-design-language), with the same values as fallbacks. */
+.ptt {
+  --p-cyan: var(--cyan, #83e4fa);
+  --p-violet: var(--violet, #bdaaff);
+  --p-ink: var(--ink, #f5f5ff);
+  --p-dim: var(--dim, #b0b4ce);
+  --p-danger: var(--danger, #ff899c);
+  --p-hair: var(--hairline, #ffffff24);
+  --p-tone: var(--p-violet);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 16px calc(8px + env(safe-area-inset-bottom, 0px));
+  color: var(--p-ink);
+  font-family: var(--sans, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif);
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.ptt[data-state="recording"] { --p-tone: var(--p-cyan); }
+.ptt[data-state="cancel"],
+.ptt[data-state="error"] { --p-tone: var(--p-danger); }
+
+.ptt-heard {
+  min-height: 22px;
+  max-width: 320px;
+  text-align: center;
+  font-size: 15px;
+  line-height: 22px;
+  color: var(--p-dim);
+  overflow-wrap: anywhere;
+}
+.ptt-status {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--p-tone);
+  text-align: center;
+  max-width: 300px;
+  min-height: 20px;
+  transition: color 150ms ease;
+}
+.ptt[data-state="idle"] .ptt-status { color: var(--p-dim); }
+
+/* the button: 88 px disc (well over the 44 px touch minimum) with a ring that swells with the voice */
+.ptt-btn {
+  --lvl: 0;
+  position: relative;
+  width: 88px;
+  height: 88px;
+  border: 1px solid var(--p-hair);
+  border-radius: 50%;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  color: var(--p-tone);
+  background: linear-gradient(#272940, #161725);
+  cursor: pointer;
+  touch-action: none;                 /* no scroll or zoom while the finger is down */
+  -webkit-tap-highlight-color: transparent;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.3);
+  transition: transform 90ms ease, border-color 150ms ease, color 150ms ease;
+}
+.ptt-btn:focus-visible { outline: 2px solid var(--p-cyan); outline-offset: 4px; }
+.ptt-btn:disabled { cursor: default; }
+.ptt[data-state="recording"] .ptt-btn,
+.ptt[data-state="cancel"] .ptt-btn { transform: scale(0.96); border-color: var(--p-tone); }
+.ptt[data-state="cancel"] .ptt-btn { transform: scale(0.9); }
+.ptt-icon { display: grid; place-items: center; transition: transform 210ms cubic-bezier(0.34, 1.56, 0.64, 1); }
+.ptt[data-state="recording"] .ptt-icon { transform: scale(1.08); }
+
+.ptt-ring {
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  pointer-events: none;
+}
+.ptt[data-state="recording"] .ptt-ring {
+  border-color: var(--p-cyan);
+  transform: scale(calc(1 + var(--lvl) * 0.22));
+  opacity: calc(0.45 + var(--lvl) * 0.55);
+  transition: transform 80ms linear, opacity 80ms linear;
+}
+/* thinking: a 2.5 px violet arc turns, as on the desktop orb */
+.ptt[data-state="transcribing"] .ptt-ring {
+  border-width: 2.5px;
+  border-top-color: var(--p-violet);
+  animation: ptt-spin 1100ms linear infinite;
+}
+.ptt[data-state="transcribing"] .ptt-btn { color: var(--p-violet); border-color: #43455d; }
+
+.ptt-hint {
+  font-size: 13px;
+  color: var(--p-dim);
+  animation: ptt-arrive 160ms ease both;
+}
+.ptt-hint[hidden] { display: none; }
+
+/* opt-in cloud speech: a calm labelled card, never on by default */
+.ptt-cloud {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  width: 100%;
+  max-width: 340px;
+  min-height: 44px;
+  box-sizing: border-box;
+  margin-top: 6px;
+  padding: 12px 14px;
+  border: 1px solid var(--p-hair);
+  border-radius: 14px;
+  background: var(--glass-hi, #1b1d30);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.ptt-cloud-box { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.ptt-switch {
+  flex: none;
+  width: 40px;
+  height: 24px;
+  margin-top: 1px;
+  border-radius: 12px;
+  background: var(--toggle-off, #46495d);
+  position: relative;
+  transition: background 150ms ease;
+}
+.ptt-switch::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--p-ink);
+  transition: transform 150ms ease;
+}
+.ptt-cloud-box:checked + .ptt-switch { background: var(--p-cyan); }
+.ptt-cloud-box:checked + .ptt-switch::after { transform: translateX(16px); background: var(--toggle-thumb-on, #161a2c); }
+.ptt-cloud-box:focus-visible + .ptt-switch { outline: 2px solid var(--p-cyan); outline-offset: 2px; }
+.ptt-cloud-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.ptt-cloud-text b { font-size: 14px; font-weight: 500; }
+.ptt-cloud-text small { font-size: 12px; line-height: 17px; color: var(--p-dim); }
+.ptt-cloud-box:checked ~ .ptt-cloud-text small { color: var(--amber, #ffca89); }   /* amber: caution */
+
+@keyframes ptt-spin { to { transform: rotate(360deg); } }
+@keyframes ptt-arrive { from { opacity: 0; } to { opacity: 1; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .ptt *, .ptt *::before, .ptt *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }
+  .ptt[data-state="transcribing"] .ptt-ring { animation: none; border-color: var(--p-violet); }
+  .ptt[data-state="recording"] .ptt-ring { transform: none; opacity: 1; }
+}

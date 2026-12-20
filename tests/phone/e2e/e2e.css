@@ -1,0 +1,9 @@
+/* Test page layout only: the real components bring their own styles. */
+html, body { margin: 0; height: 100%; }
+body { display: flex; flex-direction: column; background: linear-gradient(var(--bg-top, #0b1020), var(--bg-bottom, #121830)); color: var(--ink, #eef0fa); }
+#chat { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+#extras { flex: 0 0 auto; }
+body[data-view="talk"] #chat, body[data-view="screen"] #chat { display: none; }
+body:not([data-view="talk"]) #talk { display: none; }
+body:not([data-view="screen"]) #screen { display: none; }
+body[data-view="talk"] #extras, body[data-view="screen"] #extras { flex: 1 1 auto; }

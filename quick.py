@@ -43,7 +43,7 @@ import tasks_notes
 import journal
 import memory
 import notes
-import phone
+import phone_link as phone  # the KDE Connect module (the phone/ package is the remote-access gateway)
 import stickies
 import reminders
 import screenshots
@@ -2762,7 +2762,7 @@ def _profile_auto(m):
 
 
 @rule(r"^(.+)$")
-def _phone(m):  # last: phone commands (find my phone, battery, texts...), see phone.py
+def _phone(m):  # last: phone commands (find my phone, battery, texts...), see phone_link.py
     return phone.parse(m.group(1))
 
 

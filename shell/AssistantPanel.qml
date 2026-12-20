@@ -356,6 +356,7 @@ Rectangle {
                     onClicked: { ui.diagnose = { running: true, checks: [], summary: { head: "Checking…" } }; ui.showSettings = false; ui.toClient({cmd: "diagnose"}) }
                 }
                 Action { symbol: "download"; text: "Save debug report"; onClicked: ui.toClient({cmd: "debug"}) }
+                Action { visible: !panel.windows; symbol: "smartphone"; text: "Phone access"; onClicked: ui.openPhone() }
                 Item { Layout.fillWidth: true }
                 Action { visible: panel.windows; text: "Quit Nimbus"; onClicked: panel.quitRequested() }
             }

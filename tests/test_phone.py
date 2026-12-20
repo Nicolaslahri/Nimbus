@@ -8,7 +8,7 @@ import time
 import unittest
 from unittest import mock
 
-import phone
+import phone_link as phone  # the KDE Connect module (the phone/ package is the remote-access gateway)
 import quick
 
 KDE_LIST = "- Pixel 8: abc123 (paired and reachable)\n- Old Tab: dead99 (paired)\n"
