@@ -85,6 +85,17 @@ async function grant() {
   await loadSite();
 }
 
+async function grantAll() {
+  // One grant for every site, so Nimbus can read and click any page without asking per site (owner's choice).
+  flash('site-error', '');
+  const perms = globalThis.chrome && chrome.permissions;
+  if (!perms) { flash('site-error', 'Cannot request access here.'); return; }
+  let ok = false;
+  try { ok = await perms.request({ origins: ['<all_urls>'] }); } catch (e) { flash('site-error', String(e.message || e)); return; }
+  if (!ok) { flash('site-error', 'Access was not granted.'); return; }
+  await loadSite();
+}
+
 async function doPair() {
   const n = normalizePairingCode(el('pair-code').value);
   if (!n.ok) return flash('pair-error', n.error);
@@ -120,6 +131,7 @@ async function init() {
   el('site-toggle').addEventListener('change', (e) => setMode(e.target.checked ? 'ask' : 'blocked'));
   for (const b of el('site-modes').querySelectorAll('[data-mode]')) b.addEventListener('click', () => setMode(b.dataset.mode));
   el('btn-grant').addEventListener('click', grant);
+  el('btn-grant-all').addEventListener('click', grantAll);
   chrome.runtime.onMessage.addListener((m) => {
     if (!m || m.type !== MSG_EVENT) return;
     if (m.name === EVT.STATUS) renderStatus(m.data);
