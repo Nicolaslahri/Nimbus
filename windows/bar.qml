@@ -7,6 +7,7 @@
 // two hosts show the same thing for the same daemon events. No Windows-only colours or layouts.
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Window
 import "../shell/arc"
 import "ui" as UI
 import "ui/OnboardingWizard" as OB
@@ -42,10 +43,25 @@ Item {
     readonly property bool wizardOpen: wizardHost.item ? wizardHost.item.open : false
     property bool startHandled: false        // the automatic first-run open was decided
     property bool settingsOpen: false
-    // The command bar's sliders button opens the full settings window where there is one (shell/shell.qml). This host's
-    // Settings window only hosts the Setup and Discover pages, so it keeps the quick-settings popup.
-    readonly property bool hasSettingsApp: false
+    // The command bar's sliders button and "open settings" open the full settings window (the same SettingsAppBody.qml
+    // pages as shell/SettingsApp.qml), here in a second OS window (settingsWin below). The older Settings card that only
+    // hosts the Setup and Discover pages (settingsHost) is kept for those two ids.
+    readonly property bool hasSettingsApp: true
+    property bool fullSettingsOpen: false
     property string settingsSection: ""
+    property string dockPos: "top"           // where running things sit (settings > General); the Windows column ignores it
+    // Clipboard for the settings pages' "Copy" buttons (QML has no clipboard call of its own)
+    function copyText(text) { clipHelper.text = String(text); clipHelper.selectAll(); clipHelper.copy(); clipHelper.text = "" }
+    TextEdit { id: clipHelper; visible: false; width: 0; height: 0 }
+    function openFullSettings(section, key) {
+        if (wizardHost.item && wizardHost.item.open) wizardHost.item.closeWizard("later")
+        root.showSettings = false
+        root.settingsStart = section || ""
+        root.fullSettingsOpen = true
+        if (settingsLoader.item) { settingsLoader.item.openSection(section || settingsLoader.item.section, key || ""); settingsWin.raise() }
+    }
+    property string settingsStart: ""
+    function closeFullSettings() { root.fullSettingsOpen = false }
     property var hotkeyFailures: []          // [{combo, ok:false, conflict_with, alternative, action}]: shown until fixed
     // The microphone stays closed until the user has said yes in the mic step (or already used Nimbus before).
     property bool micConsent: false
@@ -350,7 +366,7 @@ Item {
         function onHotkeyAction(a) { root.hotkeyAction(a) }
         function onDictatePressed() { root.toClient({ cmd: "dictation", action: "toggle" }) }
         function onPromptHotkey(name) { root.expanded = true; root.send("/" + name) }
-        function onShown() { if (root.expanded && !root.busy) composer.focusInput() }
+        function onShown() { if (root.expanded && !root.busy) input.forceActiveFocus() }
         function onOpenWizard(step) { root.openWizard(step) }
         function onOpenSettings(section) { root.openSettings(section) }
     }
@@ -377,6 +393,7 @@ Item {
             root.alwaysShowBar = s.alwaysShowBar === true
             root.orbSize = HL.snapOrbSize(s.orbSize)
             root.orbAdaptiveShade = s.orbAdaptiveShade !== false
+            if (["top", "top-right", "bottom-right"].indexOf(s.dockPos) >= 0) root.dockPos = s.dockPos
             if (["quiet", "normal", "detailed"].indexOf(s.feedback) >= 0) root.feedbackLevel = s.feedback
             // An explicit answer wins. A settings file from before onboarding, with the mic on and no installer
             // hand-off file next to it, is someone who already uses Nimbus: they keep what they had.
@@ -393,7 +410,7 @@ Item {
                                             reducedMotion: root.reducedMotion, setupHidden: root.setupHidden, micConsent: root.micConsent,
                                             feedback: root.feedbackLevel,
                                             heroOrb: root.heroOrb, alwaysShowBar: root.alwaysShowBar, orbSize: root.orbSize,
-                                            orbAdaptiveShade: root.orbAdaptiveShade }))
+                                            orbAdaptiveShade: root.orbAdaptiveShade, dockPos: root.dockPos }))
     }
 
     function toClient(o) {
@@ -401,6 +418,22 @@ Item {
         bridge.send(JSON.stringify(o))
     }
     function toVoice(s) { bridge.voiceSend(s) }
+
+    // @mentions: the daemon completes what is being typed (@tab, @tabs, @clipboard, @selection, @file:path), as on Linux
+    property var mentionItems: []
+    function mentionQuery(t) {
+        if (/(^|\s)@[^\s@]*$/.test(t || "")) toClient({ cmd: "mention", text: t })
+        else if (mentionItems.length) mentionItems = []
+    }
+    function applyMention(ins) {
+        const t = input.text.replace(/@[^\s@]*$/, ins)
+        const open = /[:\/]$/.test(ins)
+        input.text = open ? t : t + " "
+        input.cursorPosition = input.text.length
+        mentionItems = []
+        input.forceActiveFocus()
+        if (open) mentionQuery(input.text)
+    }
 
 
     // ---- hotkeys page (hotkeys.py): the state the daemon sends, and what each action does
@@ -479,6 +512,8 @@ Item {
         for (const f of root.hotkeyFailures) root.routeLive("hotkey_result", f)
     }
     function openSettings(section) {
+        // Setup and Discover are the two onboarding pages the older card hosts; everything else is the full window
+        if (section !== "setup" && section !== "discover") { root.openFullSettings(section === "" ? "" : section); root.expanded = true; return }
         if (wizardHost.item && wizardHost.item.open) wizardHost.item.closeWizard("later")
         root.settingsSection = section || ""
         root.settingsOpen = true
@@ -539,6 +574,7 @@ Item {
         root.busy = true
         feedback.startRun(t)      // "Thinking…" is on screen at once; the daemon's ack confirms
         input.text = ""
+        mentionItems = []
         toClient({ cmd: "run", text: t, model: root.model, ask_before: root.askBefore })
     }
 
@@ -612,6 +648,8 @@ Item {
         root.routeLive(o.ev, d)
         if (o.ev === undefined && o.error) {      // a message from bar.py itself (the agent or voice process would not start)
             root.errorText = o.error
+        } else if (o.ev === "mentions") {
+            root.mentionItems = (d && d.items && /(^|\s)@[^\s@]*$/.test(input.text) && input.text.endsWith(d.token)) ? d.items : []
         } else if (o.ev === "onboarding") {
             root.setOb(d)
         } else if (o.ev === "hotkey_result") {
@@ -1102,7 +1140,33 @@ Item {
     Timer { interval: 4000; repeat: true; running: root.heroActive && root.orbAdaptiveShade && !bridge.moving; triggeredOnStart: true; onTriggered: root.sampleLuma() }
     onSayTextChanged: if (sayText !== "") { trayShown = true; if (!busy) fadeTray() }
     onErrorTextChanged: if (errorText !== "") { trayShown = true; fadeTray() }
-    onExpandedChanged: { wake(); flyMask.n = 0; flyMask.restart(); if (!expanded) { showSettings = false; showJobs = false } else if (!busy) foldTimer.restart() }
+    onExpandedChanged: {
+        wake(); flyMask.n = 0; flyMask.restart()
+        if (!expanded) { showSettings = false; showJobs = false } else if (!busy) foldTimer.restart()
+        if (heroActive) heroMorph(expanded)
+    }
+    // ---- the orb-only look's state machine, the same as shell/shell.qml (HeroLogic.js has the rules). Expand: the orb flies
+    // into the bar's avatar slot while the bar grows in 60 ms later. Collapse: the bar fades and shrinks (220 ms), the orb
+    // flies home 80 ms after it started. The mask keeps the bar's shape while it folds, so there is no dead click zone.
+    property bool barClosing: false           // the bar is still on screen while it folds
+    property bool flyExpanded: false          // what HeroOrb is told: lags the collapse by 80 ms
+    readonly property bool barShown: expanded || barClosing
+    function heroMorph(open) {
+        if (open) {
+            flyTimer.stop(); closeDone.stop()
+            const reopen = root.barClosing
+            root.barClosing = false
+            root.flyExpanded = true
+            if (reopen) composer.reopen()
+        } else {
+            root.barClosing = true
+            composer.fold()
+            flyTimer.restart(); closeDone.restart()
+        }
+    }
+    Timer { id: flyTimer; interval: 80; onTriggered: root.flyExpanded = false }
+    Timer { id: closeDone; interval: 380; onTriggered: { root.barClosing = false; root.maskSoon() } }
+    onHeroActiveChanged: { root.flyExpanded = root.expanded && root.heroActive; if (!root.heroActive) root.barClosing = false }
     // The big orb flies between its home and the bar's avatar slot (about 340 ms): follow it with the click mask.
     Timer { id: flyMask; interval: 40; repeat: true; property int n: 0; onTriggered: { root.maskSoon(); if (++n > 14) { stop(); n = 0 } } }
 
@@ -1538,39 +1602,17 @@ Item {
             Orb { id: lone }
         }
 
-        UI.BarShell {
+        CommandBar {
             id: composer
             objectName: "composer"
-            visible: root.expanded
+            ui: root
+            feedback: fbView
+            visible: root.heroActive ? root.barShown : root.expanded
             Layout.row: 100
             Layout.fillWidth: true
-            status: root.barStatus
-            level: root.level
-            heard: root.listening || root.transcribing ? root.partial : ""
-            reply: root.sayText
-            request: root.busy ? root.partial : ""
-            dock: "bottom"
-            panelOpen: stack.settings.enabled || paletteModel.open
-            paletteOpen: paletteModel.open
-            paletteHasItems: paletteModel.hasItems
-            onTogglePalette: paletteModel.toggle()
-            onClosePanel: root.pressEsc()
-            onEdited: t => { if (paletteModel.open) paletteModel.search(t); else if (root.showSettings) root.showSettings = false }
-            onPaletteMove: d => paletteModel.move(d)
-            onPaletteRun: paletteModel.runSelected()
-            onRun: text => root.send(text)
-            onStop: root.pressEsc()
-            onToggleListen: root.talkDown()
-            onOpenSettings: root.showSettings = true
-            onFolded: f => { if (f) root.expanded = false }
             HoverHandler { id: barHover }
-            // where the big orb lands when the bar opens: over this bar's own orb button, which it covers while it is there
-            Item { id: avatarSlot; width: 36; height: 36; x: UI.Theme.sp.sm + 4; y: composer.height - UI.Theme.barH / 2 - 18 }
-            Rectangle {
-                visible: root.heroActive
-                x: avatarSlot.x - 6; y: avatarSlot.y - 6; width: avatarSlot.width + 12; height: avatarSlot.height + 12
-                radius: width / 2; color: UI.Theme.surfaceBase
-            }
+            // old look only: the face orb in its bordered disc, in the bar's left inset (the hero orb itself lands there otherwise)
+            Orb { visible: !root.heroActive; x: 11; y: 6; size: 44 }
         }
     }
 
@@ -1601,6 +1643,36 @@ Item {
         }
     }
 
+    // ---- the full settings window: the same SettingsAppBody.qml (sidebar, 14 pages, daemon wiring) as shell/SettingsApp.qml,
+    // in its own OS window. Only the Quickshell host (FloatingWindow, the zenity picker) is replaced by this Window and
+    // bridge.chooseAvatar(), which opens the native file dialog and returns a path ("" when cancelled).
+    Window {
+        id: settingsWin
+        objectName: "settingsWin"
+        visible: root.fullSettingsOpen
+        title: "Nimbus settings"
+        width: 960; height: 700
+        minimumWidth: 640; minimumHeight: 480
+        color: UI.Theme.bg
+        onVisibleChanged: if (!visible) root.fullSettingsOpen = false
+        Loader {
+            id: settingsLoader
+            objectName: "settingsLoader"
+            anchors.fill: parent
+            active: settingsWin.visible
+            sourceComponent: SettingsAppBody {
+                ui: root
+                onCloseRequested: root.fullSettingsOpen = false
+                onChooseAvatarRequested: {
+                    if (typeof bridge.chooseAvatar !== "function") return
+                    const f = String(bridge.chooseAvatar() || "").trim()
+                    if (f !== "") root.toClient({ cmd: "appearance", op: "avatar", path: f })
+                }
+            }
+            onLoaded: { if (root.settingsStart !== "") item.openSection(root.settingsStart, ""); else item.section = "general" }
+        }
+    }
+
     // One confirmation surface for the daemon's `confirm` and for the Drive consent. It covers the window, so the
     // mask below opens the whole window while it shows.
     UI.ConfirmSheet {
@@ -1627,8 +1699,8 @@ Item {
         visible: root.heroActive
         ui: root; arc: arc
         orbSize: root.orbSize
-        expanded: root.expanded
-        avatarSlot: avatarSlot
+        expanded: root.flyExpanded
+        avatarSlot: composer.avatarSlot
         cardsDown: false
         shade: root.orbShade
         x: Math.round((root.width - width) / 2)

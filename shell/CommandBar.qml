@@ -116,7 +116,7 @@ Rectangle {
             onTextEdited: {
                 if (bar.ui.palette.open) bar.ui.palette.search(text)
                 else if (bar.ui.showSettings) bar.ui.showSettings = false
-                bar.ui.mentionQuery(text)
+                if (bar.ui.mentionQuery) bar.ui.mentionQuery(text)
             }
             Keys.onEscapePressed: bar.ui.pressEsc()
             Keys.onPressed: (e) => {
@@ -208,9 +208,9 @@ Rectangle {
             Layout.fillWidth: true; implicitHeight: 32; clip: true
             Row {
                 anchors.verticalCenter: parent.verticalCenter; spacing: 4
-                visible: !bar.working && bar.ui.mentionItems.length > 0
+                visible: !bar.working && (bar.ui.mentionItems || []).length > 0
                 Repeater {
-                    model: bar.ui.mentionItems.slice(0, 4)
+                    model: (bar.ui.mentionItems || []).slice(0, 4)
                     NimbusButton {
                         required property var modelData
                         ui: bar.ui
@@ -218,7 +218,7 @@ Rectangle {
                         hint: modelData.label + (modelData.hint ? "  ·  " + modelData.hint : "")
                         selected: true
                         accent: bar.ui.violet
-                        onClicked: bar.ui.applyMention(modelData.insert)
+                        onClicked: if (bar.ui.applyMention) bar.ui.applyMention(modelData.insert)
                     }
                 }
             }
