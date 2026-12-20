@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { page } from "./_dom.mjs";
+import { page } from "./dom_helper.mjs";
 
 const rejects = async (p, code) => {
   try { await p; } catch (e) { assert.equal(e.code, code, e.message); return e; }
