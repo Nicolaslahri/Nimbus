@@ -262,6 +262,28 @@ class MovedIntoTheWindow(unittest.TestCase):
         self.assertIsNotNone(chips)
         self.assertEqual(chips.property("current"), "deletes")
 
+    def test_camera_page_lists_features_and_reports(self):
+        s = Scene(PAGE, page="CameraPage",
+                  props='st: ({killed: false, error: "", cloud_target: null, ledger: {persist: false}, '
+                        'features: [{id: "air-draw", title: "Air draw", description: "Draw in the air", enabled: false}]})',
+                  conn='onCamera: function (m) { parent.got = parent.got.concat([m]) }')
+        pump(0.05)
+        self.assertEqual(self.got(s)[0], {"op": "state"})     # asks the daemon for the live state when it opens
+        sw = s.find("camSwitch_air-draw")
+        self.assertIsNotNone(sw)
+        QMetaObject.invokeMethod(sw, "toggle")
+        QMetaObject.invokeMethod(sw, "toggled")
+        pump(0.05)
+        self.assertIn({"op": "grant", "feature": "air-draw"}, self.got(s))
+        QMetaObject.invokeMethod(s.find("cameraOff"), "click")
+        pump(0.05)
+        self.assertIn({"op": "kill"}, self.got(s))
+
+    def test_settings_window_has_a_camera_section(self):
+        body = (ROOT / "shell" / "SettingsAppBody.qml").read_text(encoding="utf-8")
+        self.assertIn('source: "CameraPage.qml"', body)
+        self.assertIn('if (id === "camera")', body)
+
     def test_orb_and_bar_controls_exist_and_report(self):
         s = Scene(PAGE, page="AppearancePage", props='heroOrb: true; orbSize: 120', conn='onLook: function (k, v) { parent.got = parent.got.concat([[k, v]]) }')
         for name in ("lookHero", "lookBar", "lookShade", "orbSizeSlider", "orbSizeLabel", "barSize", "barCompact", "barPosition"):

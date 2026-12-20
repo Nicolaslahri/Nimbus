@@ -29,6 +29,7 @@ ModelsPage 1.0 ModelsPage.qml
 PointerOverlay 1.0 PointerOverlay.qml
 PremierePanel 1.0 PremierePanel.qml
 PrivacyPage 1.0 PrivacyPage.qml
+CameraPage 1.0 CameraPage.qml
 ProfilesPage 1.0 ProfilesPage.qml
 RepairCard 1.0 RepairCard.qml
 ReplyDraftCard 1.0 ReplyDraftCard.qml

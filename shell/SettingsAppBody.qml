@@ -45,7 +45,11 @@ Item {
 
     // Page wiring: called once per page right after it loads.
     function attach(id, p) {
-        if (id === "general") {
+        if (id === "camera") {   // the daemon answers every op with camera_settings, which the host keeps in ui.cameraSettings
+            p.st = Qt.binding(() => ui.cameraSettings || ({}))
+            p.camera.connect(function (m) { ui.toClient(Object.assign({ cmd: "camera" }, m)) })
+            ui.toClient({ cmd: "camera", op: "state" })
+        } else if (id === "general") {
             p.dock = Qt.binding(() => ui.dockPos)
             p.alwaysOn = Qt.binding(() => ui.alwaysOn)
             p.error = Qt.binding(() => ui.errorText)
@@ -147,6 +151,7 @@ Item {
         {id: "profiles", label: qsTr("Profiles"), icon: "person", source: "ProfilesPage.qml"},
         {id: "appearance", label: qsTr("Appearance"), icon: "palette", source: "AppearancePage.qml"},
         {id: "privacy", label: qsTr("Privacy"), icon: "shield", source: "PrivacyPage.qml"},
+        {id: "camera", label: qsTr("Camera"), icon: "videocam", source: "CameraPage.qml"},
         {id: "history", label: qsTr("History"), icon: "history", source: "HistoryPage.qml"},
         {id: "usage", label: qsTr("Usage"), icon: "monitoring", source: "UsagePage.qml"},
         {id: "system", label: qsTr("System"), icon: "memory", source: "SystemHealthPage.qml"}
