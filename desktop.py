@@ -50,6 +50,47 @@ def dispatch(lua: str) -> None:
 
 # ---------------------------------------------------------------- screen
 
+_MOD_NAMES = {"ctrl", "control", "shift", "alt", "super", "win", "meta", "cmd", "command", "lctrl", "rctrl",
+              "lshift", "rshift", "lalt", "ralt", "leftctrl", "leftshift", "leftalt", "lwin", "rwin"}
+
+
+_KEY_WORDS = {"page down": "pagedown", "page up": "pageup", "caps lock": "capslock", "num lock": "numlock",
+              "scroll lock": "scrolllock", "print screen": "printscreen", "pgdn": "pagedown", "pgup": "pageup",
+              "escape key": "esc", "enter key": "enter", "return key": "enter", "space bar": "space",
+              "back space": "backspace", "windows key": "super"}
+
+
+def _norm_key(k) -> str:
+    """'Page Down', 'left arrow', 'arrow-left', 'page_down' -> 'pagedown', 'left', 'left', 'pagedown'.  # winfix-r2:apps-keys"""
+    k = str(k).strip().lower()
+    if len(k) <= 1:
+        return k
+    n = re.sub(r"[\s_-]+", " ", k).strip()
+    n = re.sub(r"^(\w+) arrow$|^arrow (\w+)$", lambda m: m.group(1) or m.group(2), n)
+    n = _KEY_WORDS.get(n, n)
+    return n.replace(" ", "") if " " in n else n
+
+
+def split_combo(combo) -> list[str]:
+    """Key names from what the model wrote: 'ctrl+shift+t', 'shift down', 'down shift', 'ctrl, c', ['ctrl','c'].
+    Modifiers go first so 'down shift' presses like 'shift+down'. A lone '+' stays a key."""
+    if isinstance(combo, (list, tuple)):
+        parts = [str(k) for k in combo]
+    else:
+        combo = str(combo).strip()
+        if "+" in combo:
+            parts = re.split(r"\+(?!$)", combo)
+        else:
+            combo = re.sub(r"\b(\w+) arrow\b|\barrow (left|right|up|down)\b", lambda m: m.group(1) or m.group(2), combo, flags=re.I)
+            combo = re.sub(r"\bpage (up|down)\b", lambda m: "page" + m.group(1), combo, flags=re.I)  # winfix-r2:apps-keys
+            whole = re.sub(r"[\s_-]+", "", combo.lower())
+            parts = [whole] if whole in ("pagedown", "pageup", "capslock", "numlock", "scrolllock", "printscreen") \
+                else re.split(r"[\s,]+", combo)
+    names = [_norm_key(k) for k in parts if k.strip()]
+    mods = [k for k in names if k in _MOD_NAMES]
+    return mods + [k for k in names if k not in _MOD_NAMES] if len(names) > 1 else names
+
+
 class Screen:
     """The focused monitor in layout points, and the image Claude sees of it.
 
@@ -100,6 +141,10 @@ class Screen:
 
     def to_layout(self, x: float, y: float) -> tuple[int, int]:
         """Screenshot pixel -> absolute layout point."""
+        try:
+            x, y = float(x), float(y)
+        except (TypeError, ValueError):
+            raise ValueError(f"point {x!r},{y!r} is not a pair of numbers") from None
         if not (0 <= x < self.iw and 0 <= y < self.ih):
             raise ValueError(f"point {x},{y} is outside the {self.iw}x{self.ih} screenshot")
         dx = 0.0
@@ -315,7 +360,7 @@ class Hands:
             run("ydotool", "click", "0x40" if down else "0x80")
 
     def keys(self, combo: str) -> None:
-        names = [k.strip().lower() for k in re.split(r"\+(?!$)", combo) if k.strip()]
+        names = split_combo(combo)
         codes = []
         for k in names:
             if k not in KEYCODES:
@@ -828,7 +873,8 @@ def _win_dispatch(lua: str) -> None:
             target = winsys.top_window() or target
         except Exception:  # noqa: BLE001
             pass
-        W.u.PostMessageW(target, 0x0010, 0, 0)  # WM_CLOSE: the app may still ask to save
+        if W.u.PostMessageW(target, 0x0010, 0, 0) == 0:  # WM_CLOSE: the app may still ask to save  # winfix-r3:models
+            raise RuntimeError("couldn't close that window (Windows refused; it may be running as administrator)")
         return
     raise RuntimeError(f"hyprctl dispatch not available on Windows: {lua[:80]}")
 
@@ -872,7 +918,7 @@ def _win_vk(name: str) -> tuple[int, bool]:
 
 def _win_vk_mods(name: str) -> tuple[int, int]:
     """(virtual key, modifier bits the layout needs: 1 shift, 2 ctrl, 4 alt). AltGr layouts return ctrl+alt (6)."""
-    k = name.strip().lower().replace("_", "").replace("-", "") if len(name) > 1 else name.strip().lower()
+    k = _norm_key(name) if len(name.strip()) > 1 else name.strip().lower()
     if k in _WIN_VK:
         return _WIN_VK[k], 0
     if len(k) == 1:
@@ -966,7 +1012,7 @@ class _WinHands(Hands):
             self._btn(0, down)
 
     def keys(self, combo: str) -> None:
-        names = [k.strip() for k in re.split(r"\+(?!$)", combo) if k.strip()]
+        names = split_combo(combo)
         vks = []
         for k in names:
             vk, mods = _win_vk_mods(k)
@@ -1097,6 +1143,24 @@ def _win_folder(key: str) -> str:
 _WIN_PROGRAM_FILE = re.compile(r"\.(exe|lnk|bat|cmd|msc|msi|ps1)(/|$)", re.I)  # "notepad.exe" is a program, not a site
 
 
+def _win_app_path_exists(exe: str) -> bool:
+    """True when `start` could launch exe: on PATH, or registered under App Paths (HKCU/HKLM)."""
+    exe = exe if exe.lower().endswith(".exe") else exe + ".exe"
+    if shutil.which(exe):
+        return True
+    try:
+        import winreg
+    except ImportError:
+        return False
+    for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+        try:
+            with winreg.OpenKey(hive, rf"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{exe}"):
+                return True
+        except OSError:
+            continue
+    return False
+
+
 def _win_open_command(target: str) -> str:
     """A command string like the Linux one. URLs and folders keep the `xdg-open '<x>'` shape on purpose: nimbusd
     recognises it to route links through the browser extension, and _win_exec turns it into os.startfile."""
@@ -1111,6 +1175,11 @@ def _win_open_command(target: str) -> str:
         return f"xdg-open '{HOME}'"
     if key:
         return f"xdg-open '{_win_folder(key)}'"
+    m = re.match(r"^~[\\/]+(desktop|documents|downloads|pictures|videos|music)(?:[\\/]+(.*))?$", t, re.I)  # winfix-r2:onedrive
+    if m:
+        import known_folders
+        base = known_folders.get(m.group(1))
+        return f"xdg-open '{os.path.join(base, m.group(2)) if m.group(2) else base}'"
     if re.match(r"^[A-Za-z]:[\\/]", t) or t.startswith(("\\\\", "~")):
         return f"xdg-open '{os.path.expanduser(t)}'"
     want = _WIN_ALIASES.get(low, low)
@@ -1120,9 +1189,17 @@ def _win_open_command(target: str) -> str:
         return f'start "" "{_WIN_SCHEMES.get(want) or _WIN_SCHEMES[low]}"'
     if re.fullmatch(r"[a-z][a-z0-9+.-]*:", want) or shutil.which(want):
         return f'start "" "{want}"'
-    if want in ("chrome", "msedge", "firefox", "notepad", "calc", "mspaint", "explorer", "wt"):
-        return f'start "" "{want}"'  # registered under App Paths, which `start` knows even when PATH does not
     import win_apps  # Start Menu shortcuts and Store (UWP) apps, matched by name
+    if want in ("chrome", "msedge", "firefox", "notepad", "calc", "mspaint", "explorer", "wt"):
+        # winfix-r2:apps-keys  `start "" "mspaint"` on a PC without Paint says ok and pops a Windows error dialog:
+        # check App Paths (which `start` knows even when PATH does not), then the Start Menu, before emitting it.
+        if want == "explorer" or _win_app_path_exists(want):
+            return f'start "" "{want}"'
+        exact = win_apps.find(low)
+        if exact and win_apps.norm(exact.name) == win_apps.norm(low):
+            return win_apps.launch_command(exact)
+        label = {"mspaint": "Paint", "msedge": "Edge", "calc": "Calculator", "wt": "Windows Terminal"}.get(want, want.capitalize())
+        raise ValueError(f"{label} isn't installed. Say \"install {label.lower()}\" and I can get it for you")
     hit = win_apps.find(low)
     if hit:
         return win_apps.launch_command(hit)

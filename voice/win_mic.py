@@ -6,6 +6,7 @@ s16le bytes whatever the device does natively. It also lists the DLL folders tha
 import glob
 import os
 import queue
+import subprocess
 import sys
 
 RATE = 16000
@@ -207,3 +208,23 @@ class SDProc:
 
     def wait(self):
         pass
+
+
+def gpu_name(run=subprocess.run) -> str:
+    """Name of the first NVIDIA GPU (nvidia-smi), or "" when it cannot be read."""
+    try:
+        # winfix-r2:sys-com  no console window flash, and bytes decoded as UTF-8 (not the locale code page)
+        out = run(["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"], capture_output=True, timeout=5,
+                  creationflags=0x08000000 if sys.platform == "win32" else 0).stdout
+        if isinstance(out, bytes):
+            out = out.decode("utf-8", "replace")
+        return (out.strip().splitlines() or [""])[0].strip()
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def stt_banner(device: str, model: str, compute: str, gpu: str = "") -> str:
+    """The one startup log line saying where speech-to-text runs (WINDOWS.md checklist step 11)."""
+    if device == "cuda":
+        return f"Speech-to-text on GPU ({gpu or 'CUDA device'}, CUDA): model {model}, compute type {compute}"
+    return f"Speech-to-text on CPU: model {model}, compute type {compute}"

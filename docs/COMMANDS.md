@@ -51,6 +51,7 @@ of failing quietly; window commands on Linux need Hyprland.
 | "take a screenshot of an area" | Screenshot (`screenshot`) |
 | "what's eating my GPU" | System (`system`) |
 | "what's hogging my RAM" | System (`system`) |
+| "which app uses the most RAM" | System (`system`) |
 | "battery" | System (`system`) |
 | "disk space" | System (`system`) |
 | "cpu usage" | System (`system`) |
@@ -110,6 +111,7 @@ of failing quietly; window commands on Linux need Hyprland.
 | "maximize this window" | Window (`window`) |
 | "fullscreen" | Window (`window`) |
 | "move this to workspace 2" | Window (`window`) |
+| "go to desktop 2" | Window (`window`) |
 | "force quit firefox" | Window (`window`) |
 | "close chrome" | Window (`window`) |
 | "snap this window to the left" | Window (`window`) |

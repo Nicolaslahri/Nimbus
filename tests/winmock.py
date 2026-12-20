@@ -28,9 +28,12 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 _LOCK = threading.RLock()  # re-entrant: one thread may nest as_windows() blocks
+# Ambient settings of a developer's real Nimbus install; a test of the default paths must not see them.
+ISOLATE_ENV = ("NIMBUS_DATA", "NIMBUS_CONFIG", "NIMBUS_STATE", "NIMBUS_CACHE", "NIMBUS_VENV", "NIMBUS_CEP_DIR", "NIMBUS_LOG")  # winfix-r3:isolation
+
 
 # Import order matters: the later ones import the earlier ones.
-MODULES = ("memory", "desktop", "winsys", "quick", "integrations", "updater", "nimbusd")
+MODULES = ("win_store", "memory", "desktop", "winsys", "quick", "integrations", "updater", "nimbusd")
 
 
 def _reload_all():
@@ -68,6 +71,9 @@ def _as_windows(env):
     with contextlib.ExitStack() as stack:
         stack.enter_context(mock.patch.object(sys, "platform", "win32"))
         stack.enter_context(mock.patch.dict(os.environ, fake_env))
+        for k in ISOLATE_ENV:  # winfix-r2:tests-premiere; an explicit env= from the caller wins
+            if k not in (env or {}):
+                os.environ.pop(k, None)  # restored by the patch.dict above on exit
         stack.enter_context(mock.patch.object(shutil, "_winapi", winapi, create=True))  # shutil.which on win32
         try:
             _reload_all()

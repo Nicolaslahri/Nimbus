@@ -34,10 +34,11 @@ class HitWindowQt(unittest.TestCase):
         os.environ["QT_QPA_PLATFORM"] = "offscreen"  # never a real window on the user's desktop
         try:
             from PySide6.QtCore import QEvent, QPointF, Qt
-            from PySide6.QtGui import QGuiApplication, QMouseEvent, QPointingDevice
+            from PySide6.QtGui import QMouseEvent, QPointingDevice
+            from tests.qtapp import gui_app  # winfix-r3:tests
         except ImportError:
             self.skipTest("PySide6 not installed")
-        app = QGuiApplication.instance() or QGuiApplication([])
+        app = gui_app()
         got = []
         w = overlay_hits.make_hit_window_class()(got.append)
         w.did = "d1"

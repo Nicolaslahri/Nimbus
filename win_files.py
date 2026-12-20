@@ -6,6 +6,7 @@ anywhere. On Linux the same entry points use the desktop's own tools, so quick.p
 from __future__ import annotations
 
 import ctypes
+import ntpath
 import os
 import re
 import shutil
@@ -178,6 +179,8 @@ def trash(path: str) -> str:
     path = os.path.abspath(path)
     if not os.path.lexists(path):
         raise RuntimeError(f"{os.path.basename(path)} is not there")
+    if WIN:
+        _win_check_bin(path)  # winfix-r2:run-safety
     try:
         from send2trash import send2trash
         send2trash(path)
@@ -191,6 +194,19 @@ def trash(path: str) -> str:
         if shutil.which(cmd[0]) and subprocess.run(cmd, capture_output=True, timeout=10).returncode == 0:
             return cmd[0]
     raise RuntimeError("no trash tool (install gio or trash-cli, or pip install send2trash)")
+
+
+def _win_check_bin(path: str) -> None:
+    """Network, removable and UNC locations have no Recycle Bin: Windows would delete outright, so refuse."""
+    root = ntpath.splitdrive(path)[0]
+    if not root or root.startswith("\\\\"):
+        raise RuntimeError("that location has no Recycle Bin")
+    try:
+        kind = ctypes.windll.kernel32.GetDriveTypeW(root + "\\")
+    except (AttributeError, OSError):
+        return
+    if kind != 3:  # DRIVE_FIXED
+        raise RuntimeError(f"drive {root} has no Recycle Bin")
 
 
 def _win_trash(path: str) -> None:
@@ -234,8 +250,7 @@ def pick_file(title: str = "Choose a file", folder: bool = False, patterns: str 
     raise RuntimeError("no file dialog tool (install zenity or kdialog)")
 
 
-def _ps_quote(s: str) -> str:
-    return "'" + s.replace("'", "''") + "'"
+from win_ps import ps_quote as _ps_quote  # winfix-r2:quoting  (doubles all five PowerShell single-quote chars)
 
 
 def _win_pick(title: str, folder: bool, patterns: str) -> str | None:

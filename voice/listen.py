@@ -41,6 +41,8 @@ STABLE_S = 30.0
 
 
 def _cache_dir() -> str:
+    if os.environ.get("NIMBUS_DATA", "").strip():  # a separate install (docs/WINDOWS.md)
+        return os.path.abspath(os.path.expanduser(os.environ["NIMBUS_DATA"]))
     if WIN:
         return os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "nimbus")
     return os.environ.get("XDG_CACHE_HOME", os.path.expanduser("~/.cache"))

@@ -21,6 +21,22 @@ import threading
 import time
 from pathlib import Path
 
+if sys.platform == "win32":  # winfix-r3:bar  Qt puts the GUI thread in a single-threaded COM apartment (OleInitialize);
+    # a library that joined it first as multi-threaded (comtypes, pythoncom) made later Qt COM calls fail with an
+    # RPC_E_* code. Saying "apartment" up front makes any such library agree with Qt.
+    sys.coinit_flags = 0x2
+
+if sys.platform == "win32":  # winfix-r3:updater  swap in a pending venv before Qt (inside that venv) loads
+    try:
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+        import updater as _updater
+        if _updater.prelaunch(relaunch=[sys.executable, str(Path(__file__).resolve())] + sys.argv[1:]):
+            sys.exit(0)
+    except SystemExit:
+        raise
+    except Exception:
+        pass
+
 from PySide6.QtCore import QAbstractNativeEventFilter, Property, QObject, QRect, Qt, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QAction, QFontDatabase, QGuiApplication, QIcon, QImage, QRegion
 from PySide6.QtQuick import QQuickView
@@ -34,12 +50,14 @@ ROOT = HERE.parent
 sys.path.insert(0, str(ROOT))
 import profiles  # noqa: E402
 import win_dpi  # noqa: E402  (pure DPI/monitor arithmetic shared with desktop.py)
+import win_proc  # noqa: E402  (kill_tree: end a child and everything it started)
 
 if WIN:
     # Per-monitor v2 is Qt 6's default; stating it keeps the overlay maths right even if that default moves.
     os.environ.setdefault("QT_QPA_PLATFORM", "windows:dpiawareness=2")
     os.environ.setdefault("QT_ENABLE_HIGHDPI_SCALING", "1")
-DATA = Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".cache") / "nimbus"
+import win_store  # noqa: E402
+DATA = Path(win_store.data_root() or (Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".cache") / "nimbus"))  # NIMBUS_DATA overrides
 WIN_W, WIN_H, MARGIN = 760, 700, 24  # the window never resizes; the mask makes everything outside the bar click-through
 FIRST_RUN = DATA / "first-run.json"      # written by install.ps1 (and read here); see read_first_run()
 INSTALL_LOG = DATA / "install.log"
@@ -98,6 +116,132 @@ def wizard_wanted(args: argparse.Namespace, first_run: dict | None) -> bool:
     return bool(args.first_run or args.setup or (first_run and not first_run.get("consumed")))
 
 
+_QT_LEVEL = {0: "debug", 1: "warning", 2: "critical", 3: "fatal", 4: "info"}
+_qt_handler = None   # winfix-r3:bar  kept alive: Qt holds only a bare pointer to the callback
+
+
+def format_qt_message(mode, context, message: str) -> str | None:  # winfix-r3:bar
+    """One bar-errors.log line for a Qt / QML message, or None for chatter not worth keeping (Qt's own debug lines).
+    QML's console.warn / console.error and every binding or type error come through here, with their file:line."""
+    level = _QT_LEVEL.get(int(getattr(mode, "value", mode)), "log")
+    category = getattr(context, "category", None) or "default"
+    if level in ("debug", "info") and category not in ("qml", "js"):   # console.log in QML is "qml"/"js" debug
+        return None
+    where = ""
+    f, n = getattr(context, "file", None), getattr(context, "line", 0)
+    if f:
+        where = f"{f}:{n}: " if n else f"{f}: "
+    return f"{time.strftime('%H:%M:%S')} [{category}] {level}: {where}{message}"
+
+
+def install_qt_message_handler() -> bool:  # winfix-r3:bar
+    """Route Qt's own output into sys.stderr (which setup_logging pointed at bar-errors.log). Under pythonw Qt's default
+    handler writes to a console that does not exist, so a QML error or console.warn vanished."""
+    global _qt_handler
+    try:
+        from PySide6.QtCore import qInstallMessageHandler
+    except ImportError:
+        return False
+
+    def handler(mode, context, message) -> None:
+        try:
+            line = format_qt_message(mode, context, message)
+            if line and sys.stderr is not None:
+                print(line, file=sys.stderr, flush=True)
+        except Exception:  # noqa: BLE001  (a logging problem must never take the GUI down)
+            pass
+    _qt_handler = handler
+    qInstallMessageHandler(handler)
+    return True
+
+
+_crash_filter = None   # winfix-r4:overlay-tests  keeps the ctypes callback alive
+
+
+def _install_crash_filter(faulthandler) -> bool:
+    """Windows: dump every thread's Python traceback from the unhandled-exception filter, which runs only for a crash
+    nothing handled. faulthandler.enable() hooks the first-chance path instead and writes "Windows fatal exception: code
+    0x8001010d" for exceptions the program survives."""
+    global _crash_filter
+    if _crash_filter is not None:
+        return True
+    try:
+        import ctypes
+        out = sys.stderr
+
+        @ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p)
+        def _filter(_info):
+            try:
+                out.write("Windows fatal exception (unhandled)\n")
+                faulthandler.dump_traceback(file=out, all_threads=True)
+            except Exception:  # noqa: BLE001
+                pass
+            return 0   # EXCEPTION_CONTINUE_SEARCH: Windows carries on with its own crash handling
+        ctypes.windll.kernel32.SetUnhandledExceptionFilter(_filter)
+        _crash_filter = _filter
+        return True
+    except (AttributeError, OSError, ValueError, ImportError):
+        return False
+
+
+def enable_crash_log() -> None:  # winfix-r3:bar
+    """faulthandler: a crash in native code leaves its traceback in the log. On Windows it also reports every
+    first-chance COM exception that is raised and handled inside Qt or Windows ("Windows fatal exception: code
+    0x8001010d" and a traceback, while the bar carries on), so main() turns it on only after start-up is over."""
+    if sys.stderr is None or getattr(sys.stderr, "closed", False):
+        return
+    try:
+        import faulthandler
+        if sys.platform == "win32":   # winfix-r4:overlay-tests  faulthandler.enable() there also logs first-chance exceptions
+            _install_crash_filter(faulthandler)   # (COM 0x8001010d, 0x406d1388 ...) that Qt/Windows handle; log real crashes only
+        elif not faulthandler.is_enabled():
+            faulthandler.enable(sys.stderr)
+    except (RuntimeError, ValueError, OSError, AttributeError):
+        pass
+
+
+def setup_logging(crash_log: bool = True) -> Path | None:  # winfix-r2:bar-install
+    """pythonw has no console: sys.stderr and sys.stdout are None, so every print(..., file=sys.stderr) and every Qt or
+    QML warning vanished. Point them at <data>\\bar-errors.log (rotated at 1 MB; `*-errors.log*` is what debug reports
+    and the uninstaller already know), and let a crash in native code leave its traceback there too."""
+    if sys.stderr is not None and getattr(sys.stderr, "isatty", lambda: False)():
+        return None   # a terminal run keeps its terminal
+    path = DATA / "bar-errors.log"
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            if path.exists() and path.stat().st_size > 1_000_000:
+                os.replace(path, path.with_suffix(".log.1"))
+        except OSError:
+            pass
+        f = open(path, "a", buffering=1, encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    sys.stderr = f
+    if sys.stdout is None:
+        sys.stdout = f
+    install_qt_message_handler()   # winfix-r3:bar
+    if crash_log:
+        enable_crash_log()
+    print(time.strftime("%Y-%m-%d %H:%M:%S"), "nimbus bar starting, pid", os.getpid(), file=f)
+    return path
+
+
+def system_event(message: int, wparam: int) -> str | None:  # winfix-r2:bar-install
+    """What a Windows message means to the bar: "resume" (sleep/hibernate ended), "unlock" (session unlocked or
+    reconnected), "lock", "display" (monitors added, removed or resized), "dpi" (the window crossed to a monitor with
+    different scaling) or None. Pure, so it can be tested without Windows."""
+    if message == 0x0218:  # WM_POWERBROADCAST: PBT_APMRESUMEAUTOMATIC / PBT_APMRESUMESUSPEND
+        return "resume" if wparam in (0x12, 0x07) else None
+    if message == 0x02B1:  # WM_WTSSESSION_CHANGE: WTS_CONSOLE_CONNECT, WTS_REMOTE_CONNECT, SESSION_LOCK, SESSION_UNLOCK
+        return {0x1: "unlock", 0x3: "unlock", 0x7: "lock", 0x8: "unlock"}.get(wparam)
+    if message == 0x007E:  # WM_DISPLAYCHANGE
+        return "display"
+    if message == 0x02E0:  # WM_DPICHANGED
+        return "dpi"
+    return None
+
+
 _u32 = None
 
 
@@ -113,6 +257,8 @@ def user32():
         u.GetAsyncKeyState.restype = ctypes.c_short
         u.RegisterHotKey.argtypes = (wintypes.HWND, ctypes.c_int, wintypes.UINT, wintypes.UINT)
         u.RegisterHotKey.restype = wintypes.BOOL
+        u.UnregisterHotKey.argtypes = (wintypes.HWND, ctypes.c_int)
+        u.UnregisterHotKey.restype = wintypes.BOOL
         u.SetWindowDisplayAffinity.argtypes = (wintypes.HWND, wintypes.DWORD)
         u.SetWindowDisplayAffinity.restype = wintypes.BOOL
         u.SetForegroundWindow.argtypes = (wintypes.HWND,)
@@ -133,15 +279,42 @@ HERO_ORB_PX = 112
 HERO_HIT = 0.92  # the clickable disc is 92 % of the orb diameter: the bloom around it is not clickable
 
 
-def find_python() -> str:
-    """The venv python.exe the installer made; else the interpreter we run in (pythonw has no console streams)."""
-    for v in (os.environ.get("NIMBUS_VENV", ""), str(DATA / "venv")):
-        p = Path(v) / "Scripts" / "python.exe" if WIN else Path(v) / "bin" / "python"
-        if v and p.exists():
-            return str(p)
-    exe = Path(sys.executable)
+def in_venv() -> bool:
+    """True when this bar runs inside a virtual environment (a clone's venv or the installer's)."""
+    return sys.prefix != getattr(sys, "base_prefix", sys.prefix)
+
+
+def _console_python(exe: Path) -> str:
+    """pythonw has no console streams, so the children get its python.exe sibling."""
     if WIN and exe.name.lower() == "pythonw.exe" and (exe.parent / "python.exe").exists():
         return str(exe.parent / "python.exe")
+    return str(exe)
+
+
+def find_python() -> str:
+    """The interpreter for nimbusd.py and listen.py. An explicit NIMBUS_VENV wins; a bar running inside a venv keeps
+    its own (so a clone's bar never starts the installed venv's daemon); else the installer's venv under NIMBUS_DATA
+    (or %LOCALAPPDATA%\\nimbus); else the interpreter we run in."""
+    def venv_python(v: str) -> Path:
+        return Path(v) / "Scripts" / "python.exe" if WIN else Path(v) / "bin" / "python"
+    explicit = os.environ.get("NIMBUS_VENV", "")
+    if explicit and venv_python(explicit).exists():
+        return str(venv_python(explicit))
+    if in_venv():
+        return _console_python(Path(sys.executable))
+    if (DATA / "venv").exists() and venv_python(str(DATA / "venv")).exists():
+        return str(venv_python(str(DATA / "venv")))
+    return _console_python(Path(sys.executable))
+
+
+def relaunch_python() -> str:
+    """The interpreter that restarts the bar itself: the one running it when that is a venv, else the one the
+    children use, as pythonw when there is one (no console window)."""
+    if in_venv() or not WIN:
+        return sys.executable
+    exe = Path(find_python())
+    if exe.name.lower() == "python.exe" and (exe.parent / "pythonw.exe").exists():
+        return str(exe.parent / "pythonw.exe")
     return str(exe)
 
 
@@ -149,12 +322,21 @@ class Child:
     """A child process whose stdout lines go to `on_line` (any thread) and which is restarted when it dies."""
 
     def __init__(self, name: str, argv: list[str], on_line, on_exit=None, retries: int | None = None,
-                 quit_msg: str = "quit") -> None:
+                 quit_msg: str = "quit", start: bool = True) -> None:
         self.name, self.argv, self.on_line, self.on_exit, self.quit_msg = name, argv, on_line, on_exit, quit_msg
         self.retries = retries  # None: restart forever
         self.proc: subprocess.Popen | None = None
         self.lock = threading.Lock()
         self.stopping = False
+        self.started = False
+        if start:
+            self.start()
+
+    def start(self) -> None:  # winfix-r3:bar  the bar starts its children after the orb is on screen (see main)
+        with self.lock:
+            if self.started or self.stopping:
+                return
+            self.started = True
         threading.Thread(target=self._run, daemon=True).start()
 
     def _run(self) -> None:
@@ -215,19 +397,106 @@ class Child:
                 except OSError:
                     pass
 
-    def stop(self) -> None:
+    def stop(self, deadline: float | None = None) -> None:
+        """Ask the child to quit, wait until `deadline` (time.monotonic, default 2 s from now), then kill its whole
+        process tree: on Windows the venv python.exe is a launcher, and killing only it orphans the real child."""
         self.stopping = True
         p = self.proc
         if p and p.poll() is None:
+            if deadline is None:
+                deadline = time.monotonic() + 2
             try:
                 p.stdin.write((self.quit_msg + "\n").encode())
                 p.stdin.flush()
-            except OSError:
+            except (OSError, ValueError, AttributeError):
                 pass
             try:
-                p.wait(2)
+                p.wait(max(0.0, deadline - time.monotonic()))
             except subprocess.TimeoutExpired:
-                p.kill()
+                win_proc.kill_tree(p, win=WIN)
+                try:
+                    p.wait(1)
+                except subprocess.TimeoutExpired:
+                    pass
+
+
+# The elevated sign-in task windows\\install.ps1 -Elevated registers; a NIMBUS_DATA install gets its own (winfix-r2:bar-install).
+AUTOSTART_TASK = "Nimbus" + win_proc.instance_suffix()
+
+
+def _run_cmd(argv: list[str], timeout: float = 15):
+    """True/False for success, except for `schtasks /Query ... /XML`, which returns the XML text (or "" when it failed)
+    so the caller can tell an enabled task from a disabled one."""
+    try:
+        r = subprocess.run(argv, capture_output=True, timeout=timeout, stdin=subprocess.DEVNULL,
+                           creationflags=0x08000000 if WIN else 0)
+        if argv[:2] == ["schtasks", "/Query"] and "/XML" in argv:
+            return r.stdout.decode("utf-8", "replace").replace("\x00", "") if r.returncode == 0 else ""
+        return r.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return "" if "/XML" in argv else False
+
+
+def autostart_task_state(run=None):
+    """None = no such task, False = registered but Disabled (starts nothing at sign-in), True = enabled. The state is
+    read from the task's XML (<Settings><Enabled>), which is the same on every Windows language."""
+    if run is None and not WIN:
+        return None
+    out = (run or _run_cmd)(["schtasks", "/Query", "/TN", AUTOSTART_TASK, "/XML"])
+    if not out:
+        return None
+    if isinstance(out, bool):   # a runner that only says whether the task exists
+        return True
+    import re
+    m = re.search(r"<Enabled>\s*(true|false)\s*</Enabled>", out, re.I)
+    return not (m and m.group(1).lower() == "false")
+
+
+def autostart_task_exists(run=None) -> bool:
+    """True only for a task that will really start Nimbus at sign-in (a Disabled one does not count)."""
+    return bool(autostart_task_state(run))
+
+
+def autostart_enabled(env=None, run=None) -> bool:
+    """On when either mechanism is registered and live (the Start-up shortcut or the installer's enabled scheduled task)."""
+    return support.autostart_enabled(env) or autostart_task_exists(run)
+
+
+def set_autostart(on: bool, bar_py: Path, argv_extra: list[str], python: str, run_ps, env=None, run=None) -> bool:
+    """One mechanism only, or Nimbus starts twice at sign-in. On: the non-elevated Start-up shortcut, and the
+    elevated task is removed; if that removal is refused (it needs admin) the task stays as the single mechanism and
+    no shortcut is written. Off: both are removed. Returns the state afterwards."""
+    run = run or _run_cmd
+    if on:
+        if autostart_task_state(run) is not None:   # registered, enabled or not: try to take it away
+            run(["schtasks", "/Delete", "/TN", AUTOSTART_TASK, "/F"])
+        if autostart_task_exists(run):
+            return True   # the task still starts Nimbus; a shortcut as well would double it
+        # no task, or one that is Disabled and starts nothing: the shortcut is the mechanism
+        return support.set_autostart(True, bar_py, argv_extra, python, run_ps, env)
+    support.set_autostart(False, bar_py, argv_extra, python, run_ps, env)
+    if autostart_task_state(run) is not None:
+        run(["schtasks", "/Delete", "/TN", AUTOSTART_TASK, "/F"])
+    return autostart_enabled(env, run)
+
+
+def track_draw_line(store: dict, line: str) -> None:  # winfix-r3:bar
+    """Remember the daemon's "draw" lines still on screen (id -> raw line), so the overlay windows can be rebuilt after
+    sleep or a monitor change without losing them. A clear event empties it; `drawingGone` removes one."""
+    if '"draw"' not in line:
+        return
+    try:
+        o = json.loads(line)
+    except ValueError:
+        return
+    if o.get("ev") != "draw" or not isinstance(o.get("data"), dict):
+        return
+    d = o["data"]
+    if d.get("clear"):
+        store.clear()
+    elif d.get("id") is not None:
+        store.pop(str(d["id"]), None)   # a re-sent id goes to the end: replay keeps arrival order
+        store[str(d["id"])] = line
 
 
 def mask_region(rects) -> QRegion:
@@ -377,6 +646,8 @@ class Bridge(QObject):
         self.hotkey_failures: list[dict] = []   # kept for the whole session, so the wizard can show them whenever it opens
         self.user32 = None
         self.draws = support.DrawTracker()
+        self._mask_rects: list = []   # the last rectangles QML asked for, kept to re-apply after a DPI change
+        self.draw_lines: dict[str, str] = {}   # winfix-r3:bar  drawings on screen, replayed into rebuilt overlay windows
         self._feedback = "normal"
         self.last_run = ""     # id of the run in progress (from nimbusd's events; "" when none), so a crash can name it
         self.mover = None          # WindowMover, made on the first drag
@@ -385,11 +656,19 @@ class Bridge(QObject):
         self._hold: list[tuple[str, str]] | None = []
         self._hold_lock = threading.Lock()
         self.nimbusd = Child("nimbusd", [find_python(), str(ROOT / "nimbusd_boot.py")], self._client_line, self._client_died,
-                             quit_msg='{"cmd":"quit"}')
+                             quit_msg='{"cmd":"quit"}', start=False)
         # When the speech process stops, bar.qml is told (like the Linux bar's onExited), so it can say that it is
         # restarting, or that it keeps stopping, instead of going quiet.
         self.voice_proc = Child("voice", [find_python(), str(ROOT / "voice" / "listen.py")], self._voice_line,
-                                lambda: (self._voice_died(), self._deliver("voice", json.dumps({"ev": "exited"}))), retries=3) if voice_on else None
+                                lambda: (self._voice_died(), self._deliver("voice", json.dumps({"ev": "exited"}))), retries=3, start=False) if voice_on else None
+
+    def start_children(self) -> None:  # winfix-r3:bar
+        """Start the daemon and the speech side. Done after the orb is on screen: both import heavy packages, and on a
+        slow laptop that competed with Qt for the CPU and the disk through the first seconds. What they say meanwhile
+        is held and replayed by flush()."""
+        for c in (self.nimbusd, self.voice_proc):
+            if c:
+                c.start()
 
     # lines arrive on reader threads; emitting a Signal from there is queued to the GUI thread by Qt
     def _client_line(self, line: str) -> None:
@@ -408,6 +687,7 @@ class Bridge(QObject):
         if '"ev": "hotkeys"' in line:
             self.hotkeysChanged.emit()
         self.draws.on_line(line)
+        track_draw_line(self.draw_lines, line)   # winfix-r3:bar
         self._deliver("client", line)
 
     def _voice_line(self, line: str) -> None:
@@ -696,6 +976,7 @@ class Bridge(QObject):
     @Slot(str, bool)
     def drawingGone(self, did: str, clicked: bool) -> None:
         """The overlay removed a drawing. A click on the last one tells the daemon, like the Linux bar does."""
+        self.draw_lines.pop(str(did), None)   # winfix-r3:bar
         if self.draws.gone(did, clicked):
             self.nimbusd.write(json.dumps({"cmd": "draw_cleared"}))
 
@@ -732,16 +1013,33 @@ class Bridge(QObject):
             rects = json.loads(rects_json)
         except ValueError:
             return
-        self.view.setMask(mask_region(rects))
+        self._mask_rects = rects
+        self.applyMask()
+
+    def applyMask(self) -> None:  # winfix-r2:bar-install
+        self.view.setMask(mask_region(self._mask_rects))
+
+    def refreshMask(self) -> None:  # winfix-r2:bar-install
+        """After the window moved to a monitor with other scaling the native click-through region is in the old
+        monitor's pixels: clear it so Qt drops the stale one, then set it again from the saved rectangles."""
+        if not self._mask_rects:
+            return
+        self.view.setMask(QRegion())
+        self.applyMask()
 
     @Slot()
     def quit(self) -> None:
         QApplication.quit()
 
-    def shutdown(self) -> None:
-        for c in (self.nimbusd, self.voice_proc):
-            if c:
-                c.stop()
+    def shutdown(self, budget: float = 4.0) -> None:
+        """Stop both children at once: they share one deadline instead of taking their turns."""
+        deadline = time.monotonic() + budget
+        threads = [threading.Thread(target=c.stop, args=(deadline,), daemon=True)
+                   for c in (self.nimbusd, self.voice_proc) if c]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(max(0.0, deadline - time.monotonic()) + 1.5)  # a little over: kill_tree itself needs a moment
 
 
 # ---------------------------------------------------------------- Windows look
@@ -975,6 +1273,7 @@ def build_qml(dest: Path) -> Path:
 _PROFILE_HOTKEY = {"toggle_bar": "toggle", "push_to_talk": "talk", "stop": "stop"}
 _profile_off: list = []          # profile hotkey names the current mode frees
 _reapply_hotkeys: list = []      # [function] set once the Windows hotkeys are registered
+_hk_resume: list = []            # [function()]: register the hotkeys afresh (after sleep or a session unlock)
 _hk_rebind: list = []            # [function(name, combo) -> hotkey_result]: the wizard moves a shortcut through the Hotkeys store
 
 
@@ -982,9 +1281,10 @@ class HotkeyFilter(QAbstractNativeEventFilter):
     """RegisterHotKey posts WM_HOTKEY to this thread's queue; Qt hands it to us here."""
     WM_HOTKEY = 0x0312
 
-    def __init__(self, actions: dict[int, callable]) -> None:
+    def __init__(self, actions: dict[int, callable], on_system=None) -> None:
         super().__init__()
         self.actions = actions  # hotkey id -> function; hotkeys.WindowsBackend keeps the ids up to date
+        self.on_system = on_system   # winfix-r2:bar-install  called with system_event()'s word; never swallows the message
 
     def nativeEventFilter(self, event_type, message):
         if event_type == b"windows_generic_MSG" or event_type == "windows_generic_MSG":
@@ -994,6 +1294,13 @@ class HotkeyFilter(QAbstractNativeEventFilter):
             if msg.message == self.WM_HOTKEY and msg.wParam in self.actions():
                 self.actions()[msg.wParam]()
                 return True, 0
+            if self.on_system:
+                what = system_event(msg.message, int(msg.wParam))
+                if what:
+                    try:
+                        self.on_system(what)
+                    except Exception as e:  # noqa: BLE001  (an exception here must not break Qt's message loop)
+                        print("nimbus bar: system event", what, "failed:", e, file=sys.stderr)
         return False, 0
 
 
@@ -1315,6 +1622,11 @@ class Overlay:
             except Exception as e:  # noqa: BLE001  (drawings still work through the v1 overlay if this fails)
                 print("draw overlay:", e, file=sys.stderr)
 
+        # winfix-r3:bar  The new windows start empty: hand them the drawings that were on screen (after sleep, a dock or a
+        # resolution change the user is still looking at them). Each window keeps only those on its own monitor.
+        for line in list(getattr(self.bridge, "draw_lines", {}).values()):
+            self.bridge.client.emit(line)
+
 
 POSITION = DATA / "position.json"
 
@@ -1359,7 +1671,36 @@ def bring_to_front(view: QQuickView) -> None:
         user32().SetForegroundWindow(int(view.winId()))
 
 
+class _Hop(QObject):  # winfix-r2:bar-install
+    """Run a function on the GUI thread from a worker thread (the queued-signal way)."""
+    call = Signal(object)
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.call.connect(self._run)
+
+    @Slot(object)
+    def _run(self, fn) -> None:
+        try:
+            fn()
+        except Exception as e:  # noqa: BLE001
+            print("nimbus bar: callback failed:", e, file=sys.stderr)
+
+
+def in_background(hop: _Hop, work, then) -> None:  # winfix-r2:bar-install
+    """schtasks and PowerShell take seconds: run `work()` on a thread, then `then(result)` on the GUI thread."""
+    def go() -> None:
+        try:
+            result = work()
+        except Exception as e:  # noqa: BLE001
+            print("nimbus bar: background job failed:", e, file=sys.stderr)
+            result = None
+        hop.call.emit(lambda: then(result))
+    threading.Thread(target=go, daemon=True).start()
+
+
 def main() -> int:
+    setup_logging(crash_log=not WIN)  # winfix-r2:bar-install  winfix-r3:bar: on Windows faulthandler waits until start-up is over
     if WIN:  # one bar at a time
         import ctypes
         k = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -1367,7 +1708,7 @@ def main() -> int:
         k.CloseHandle.argtypes = [ctypes.c_void_p]
         # a bar started by an update's relaunch waits for the old one to let go of the mutex
         wait = 15.0 if "--relaunched" in sys.argv else 0.0
-        if not support.acquire_single_instance(lambda: k.CreateMutexW(None, False, "Local\\NimbusBar"),
+        if not support.acquire_single_instance(lambda: k.CreateMutexW(None, False, "Local\\NimbusBar" + win_proc.instance_suffix()),
                                                ctypes.get_last_error, wait, close=k.CloseHandle):
             return 0
     args = parse_args(sys.argv[1:])
@@ -1386,8 +1727,13 @@ def main() -> int:
     app.setQuitOnLastWindowClosed(False)
 
     # Icon font for the cards (their glyph names are ligatures); windows/fonts/ is filled by install.ps1 and optional.
-    for f in (HERE / "fonts").glob("*.ttf"):
-        QFontDatabase.addApplicationFont(str(f))
+    fonts = list((HERE / "fonts").glob("*.ttf"))
+    for f in fonts:
+        if QFontDatabase.addApplicationFont(str(f)) < 0:
+            print("nimbus bar: could not load the font", f, "(cards show icon names as text)", file=sys.stderr)
+    if not fonts:  # winfix-r2:bar-install  windows/fonts is not in git: install.ps1 downloads it (-NoFont skips that)
+        print("nimbus bar: no icon font in", HERE / "fonts", "- result cards fall back to icon names as text; "
+              "run windows\\install.ps1 again to fetch it", file=sys.stderr)
 
     # The daemon and the voice process take seconds to come up (Python imports, the speech model), so they start
     # first and boot while Qt builds the window and compiles the QML.
@@ -1405,7 +1751,7 @@ def main() -> int:
         flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
         # an update restarts the bar quietly: the wizard flags are for the first start only
         again = [a for a in sys.argv[1:] if a not in ("--first-run", "--setup", "--relaunched")]
-        subprocess.Popen([sys.executable, str(Path(__file__).resolve()), *again, "--relaunched"], cwd=str(ROOT),
+        subprocess.Popen([relaunch_python(), str(Path(__file__).resolve()), *again, "--relaunched"], cwd=str(ROOT),
                          creationflags=flags, close_fds=True)
         app.quit()
     bridge.relaunch.connect(relaunch)
@@ -1414,7 +1760,8 @@ def main() -> int:
     view.resize(WIN_W, WIN_H)
     place(view, load_position())
     saver = QTimer(singleShot=True, interval=600)  # save once the drag has settled
-    saver.timeout.connect(lambda: save_position(view))
+    no_save = {"until": 0.0}   # winfix-r2:bar-install  a move the system forced (monitor unplugged) is not the user's choice
+    saver.timeout.connect(lambda: None if time.monotonic() < no_save["until"] else save_position(view))
     view.xChanged.connect(lambda _v: saver.start())
     view.yChanged.connect(lambda _v: saver.start())
     qml = build_qml(DATA / "qml")
@@ -1434,17 +1781,63 @@ def main() -> int:
 
     def make_overlay() -> None:
         keep["overlay"] = Overlay(app, bridge)
-    # One Qt Quick window per monitor, each compiling and running overlay.qml: built after the bar is on screen, so
-    # it does not delay the first paint (a pointer or drawing is never wanted in the first moments).
+    # winfix-r3:bar  Start-up order, so the orb is on screen first: the window and its QML, then (once the event loop
+    # has painted it) the daemon and the speech side, then the tray menu, then one Qt Quick window per monitor for
+    # overlay.qml (a pointer or drawing is never wanted in the first moments), then the crash log. Everything that
+    # used to run before app.exec() competed with the first paint.
+    QTimer.singleShot(250, bridge.start_children)
     QTimer.singleShot(500, make_overlay)
+    if WIN:
+        QTimer.singleShot(8000, enable_crash_log)
     view.setMask(mask_region([orb_rect()]))  # until the bar reports its real shape: the orb, round
     view.show()
     if WIN:
         exclude_from_capture(view)
-    # The pointer/drawing overlay (one window and one QML load per monitor) is built once the bar is on screen: the
-    # first thing it shows is a task's first step, seconds away, so it is off the path to a visible bar.
-    overlays: list = []
-    QTimer.singleShot(40, lambda: overlays.append(Overlay(app, bridge)))
+    hop = _Hop()
+
+    # winfix-r2:bar-install  Monitors come and go (dock, lid, RDP), the machine sleeps, the session locks, scaling
+    # changes: put the bar back on a screen, and re-make what Windows may have dropped. Debounced: these arrive in bursts.
+    def refit() -> None:
+        saved = load_position()
+        place(view, saved if saved else (view.x(), view.y()))
+        no_save["until"] = time.monotonic() + 1.5   # ... and must not overwrite where the user left the bar
+        if view.width() != WIN_W or view.height() != WIN_H:
+            view.resize(WIN_W, WIN_H)
+        bridge.refreshMask()
+
+    pending = {"resume": False}
+    refit_timer = QTimer(singleShot=True, interval=400)
+
+    def after_event() -> None:
+        refit()
+        if pending["resume"]:   # sleep or a locked session: hotkeys, capture exclusion and the overlay windows afresh
+            pending["resume"] = False
+            if WIN:
+                if _hk_resume:
+                    _hk_resume[0]()
+                exclude_from_capture(view)
+            if keep.get("overlay"):
+                keep["overlay"].build()
+            if view.isVisible():
+                view.raise_()
+    refit_timer.timeout.connect(after_event)
+
+    def on_system(what: str) -> None:
+        if what in ("resume", "unlock"):
+            pending["resume"] = True
+        if what != "lock":
+            refit_timer.start()   # restarts the 400 ms wait when several arrive together
+
+    def watch_screen(sc) -> None:
+        for sig in ("geometryChanged", "availableGeometryChanged", "logicalDotsPerInchChanged"):
+            getattr(sc, sig).connect(lambda *_: refit_timer.start())
+        sc.physicalDotsPerInchChanged.connect(lambda *_: refit_timer.start())
+    for sc_ in app.screens():
+        watch_screen(sc_)
+    app.screenAdded.connect(lambda sc: (watch_screen(sc), refit_timer.start()))
+    app.screenRemoved.connect(lambda *_: refit_timer.start())
+    app.primaryScreenChanged.connect(lambda *_: refit_timer.start())
+    view.screenChanged.connect(lambda *_: refit_timer.start())   # crossed to a monitor with other scaling
 
     def talk() -> None:
         if not view.isVisible():
@@ -1530,11 +1923,21 @@ def main() -> int:
 
         register()
         _reapply_hotkeys[:] = [register]
+        _hk_resume[:] = [lambda: (applied.clear(), register())]
         _hk_rebind[:] = [rebind]
         prompt_actions: dict = {}
         register_prompt_hotkeys(prompt_actions, prompt_key)  # config.json "prompt_hotkeys": one global key per saved prompt
-        filt = HotkeyFilter(lambda: {**{hid: (lambda a=a: fire(a)) for hid, a in backend.ids.items()}, **prompt_actions})
+        filt = HotkeyFilter(lambda: {**{hid: (lambda a=a: fire(a)) for hid, a in backend.ids.items()}, **prompt_actions}, on_system)
         app.installNativeEventFilter(filt)
+        try:  # WM_WTSSESSION_CHANGE: lock / unlock / reconnect of this session
+            import ctypes
+            wts = ctypes.WinDLL("wtsapi32", use_last_error=True)
+            wts.WTSRegisterSessionNotification.argtypes = (ctypes.c_void_p, ctypes.c_uint32)
+            wts.WTSRegisterSessionNotification.restype = ctypes.c_int
+            if not wts.WTSRegisterSessionNotification(int(view.winId()), 0):  # NOTIFY_FOR_THIS_SESSION
+                print("nimbus bar: could not watch session lock/unlock", file=sys.stderr)
+        except OSError as e:
+            print("nimbus bar: session notifications unavailable:", e, file=sys.stderr)
         bridge.hotkeysChanged.connect(register)
         bridge.client.connect(bridge._on_client_line)  # a mode (Gaming) can free a hotkey: see _on_client_line
         app.aboutToQuit.connect(backend.release)
@@ -1587,60 +1990,81 @@ def main() -> int:
         ptt_bind(ptt.load())
         app.aboutToQuit.connect(lambda: ptt_hook and ptt_hook.stop())
 
-    ico = HERE / "nimbus.ico"
-    tray = QSystemTrayIcon(QIcon(str(ico if ico.exists() else avatar)), app)
-    menu = QMenu()
-    act_show = QAction("Open / fold the bar", menu)
-    act_show.triggered.connect(hotkey_toggle)
-    act_setup = QAction("Set up Nimbus", menu)
-    act_setup.triggered.connect(lambda: (bring_to_front(view), bridge.openWizard.emit("")))
-    act_talk = QAction("Talk (Ctrl+Alt+Space)", menu)
-    act_talk.triggered.connect(talk)
-    act_settings = QAction("Settings", menu)
+    def setup_tray() -> None:  # winfix-r3:bar  built a moment after the orb is up (the menu and its autostart probe)
+        ico = HERE / "nimbus.ico"
+        tray = QSystemTrayIcon(QIcon(str(ico if ico.exists() else avatar)), app)
+        menu = QMenu()
+        act_show = QAction("Open / fold the bar", menu)
+        act_show.triggered.connect(hotkey_toggle)
+        act_setup = QAction("Set up Nimbus", menu)
+        act_setup.triggered.connect(lambda: (bring_to_front(view), bridge.openWizard.emit("")))
+        act_talk = QAction("Talk (Ctrl+Alt+Space)", menu)
+        act_talk.triggered.connect(talk)
+        act_settings = QAction("Settings", menu)
 
-    def open_settings() -> None:
-        bring_to_front(view)
-        bridge.openSettings.emit("")
-        bridge.shown.emit()
-    act_settings.triggered.connect(open_settings)
-    act_actions = QAction("Actions on the selection (Ctrl+Alt+A)", menu)
-    act_actions.triggered.connect(actions_menu)
-    act_debug = QAction("Save a debug report", menu)
-    act_debug.triggered.connect(lambda: (bring_to_front(view), bridge.send(json.dumps({"cmd": "debug"}))))
-    act_auto = QAction("Start with Windows", menu)
-    act_auto.setCheckable(True)
+        def open_settings() -> None:
+            bring_to_front(view)
+            bridge.openSettings.emit("")
+            bridge.shown.emit()
+        act_settings.triggered.connect(open_settings)
+        act_actions = QAction("Actions on the selection (Ctrl+Alt+A)", menu)
+        act_actions.triggered.connect(actions_menu)
+        act_debug = QAction("Save a debug report", menu)
+        act_debug.triggered.connect(lambda: (bring_to_front(view), bridge.send(json.dumps({"cmd": "debug"}))))
+        act_auto = QAction("Start with Windows", menu)
+        act_auto.setCheckable(True)
 
-    run_ps = support.run_powershell
+        run_ps = support.run_powershell
 
-    def toggle_autostart(on: bool) -> None:
-        now = support.set_autostart(on, Path(__file__).resolve(),
-                                    [a for a in sys.argv[1:] if a not in ("--first-run", "--setup", "--relaunched")], find_python(), run_ps)
-        act_auto.setChecked(now)
-        if now != on:
-            bridge.client.emit(json.dumps({"ev": "status", "data": "Could not change Start with Windows"}))
-    act_auto.triggered.connect(toggle_autostart)
-    act_quit = QAction("Quit Nimbus", menu)
-    act_quit.triggered.connect(app.quit)
-    for a_ in (act_show, act_actions, act_talk, act_setup, act_settings, act_debug):
-        menu.addAction(a_)
-    if WIN:
-        menu.aboutToShow.connect(lambda: act_auto.setChecked(support.autostart_enabled()))
-        menu.addAction(act_auto)
-    menu.addSeparator()
-    # Accessibility, also by keyboard in the bar: Ctrl+= / Ctrl+- text size, Ctrl+Shift+H contrast, Ctrl+Shift+R read aloud
-    for label, msg in (("Larger text", {"op": "text_step", "dir": 1}), ("Smaller text", {"op": "text_step", "dir": -1}),
-                       ("Toggle high contrast", {"op": "contrast_toggle"}), ("Read the last answer aloud", {"op": "read"}),
-                       ("Read answers aloud: on or off", {"op": "autoread_toggle"}),
-                       ("Stop reading", {"op": "stop"})):
-        act = QAction(label, menu)
-        act.triggered.connect(lambda _=False, m=msg: bridge.send(json.dumps({"cmd": "a11y", **m})))
-        menu.addAction(act)
-    menu.addSeparator()
-    menu.addAction(act_quit)
-    tray.setContextMenu(menu)
-    tray.activated.connect(lambda r: hotkey_toggle() if r == QSystemTrayIcon.Trigger else None)
-    tray.setToolTip("Nimbus")
-    tray.show()
+        autostart_cache = {"on": False}
+
+        def toggle_autostart(on: bool) -> None:
+            # schtasks and PowerShell can take many seconds (and a hung one up to their timeouts): off the GUI thread
+            act_auto.setEnabled(False)
+            bar_py, py = Path(__file__).resolve(), find_python()
+            extra = [a for a in sys.argv[1:] if a not in ("--first-run", "--setup", "--relaunched")]
+
+            def done(now) -> None:
+                act_auto.setEnabled(True)
+                if now is None:
+                    now = autostart_cache["on"]
+                autostart_cache["on"] = bool(now)
+                act_auto.setChecked(bool(now))
+                if bool(now) != on:
+                    bridge.client.emit(json.dumps({"ev": "status", "data": "Could not change Start with Windows"}))
+            in_background(hop, lambda: set_autostart(on, bar_py, extra, py, run_ps), done)
+        act_auto.triggered.connect(toggle_autostart)
+
+        def refresh_autostart() -> None:
+            act_auto.setChecked(autostart_cache["on"])   # last known answer at once; the real one follows
+            in_background(hop, autostart_enabled, lambda v: (autostart_cache.__setitem__("on", bool(v)), act_auto.setChecked(bool(v)))
+                          if v is not None and act_auto.isEnabled() else None)
+        act_quit = QAction("Quit Nimbus", menu)
+        act_quit.triggered.connect(app.quit)
+        for a_ in (act_show, act_actions, act_talk, act_setup, act_settings, act_debug):
+            menu.addAction(a_)
+        if WIN:
+            menu.aboutToShow.connect(refresh_autostart)
+            refresh_autostart()   # warm the cache before the menu is first opened
+            menu.addAction(act_auto)
+        menu.addSeparator()
+        # Accessibility, also by keyboard in the bar: Ctrl+= / Ctrl+- text size, Ctrl+Shift+H contrast, Ctrl+Shift+R read aloud
+        for label, msg in (("Larger text", {"op": "text_step", "dir": 1}), ("Smaller text", {"op": "text_step", "dir": -1}),
+                           ("Toggle high contrast", {"op": "contrast_toggle"}), ("Read the last answer aloud", {"op": "read"}),
+                           ("Read answers aloud: on or off", {"op": "autoread_toggle"}),
+                           ("Stop reading", {"op": "stop"})):
+            act = QAction(label, menu)
+            act.triggered.connect(lambda _=False, m=msg: bridge.send(json.dumps({"cmd": "a11y", **m})))
+            menu.addAction(act)
+        menu.addSeparator()
+        menu.addAction(act_quit)
+        tray.setContextMenu(menu)
+        tray.activated.connect(lambda r: hotkey_toggle() if r == QSystemTrayIcon.Trigger else None)
+        tray.setToolTip("Nimbus")
+        tray.show()
+        keep["tray"], keep["menu"] = tray, menu   # the tray does not own its menu: both must outlive this function
+
+    QTimer.singleShot(600, setup_tray)
     if args.settings is not None:
         QTimer.singleShot(800, lambda: bridge.openSettings.emit(args.settings))
 

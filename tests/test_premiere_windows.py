@@ -1,4 +1,5 @@
 """Windows paths of the Premiere integration, exercised with a fake winreg/winsys on any OS."""
+import os as _os, sys as _sys; [_sys.path.insert(0, _p) for _p in (_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))), _os.path.join(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))), "windows"), _os.path.join(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))), "voice")) if _p not in _sys.path]  # noqa: E402  winfix-r4:overlay-tests script mode `python tests\x.py` needs the repo on sys.path
 import os
 import sys
 import tempfile
@@ -35,6 +36,13 @@ class FakeReg(types.ModuleType):
 
 
 class Win(unittest.TestCase):
+    def setUp(self):  # winfix-r2: an ambient NIMBUS_DATA/NIMBUS_CEP_DIR makes the install "isolated"
+        p = patch.dict(os.environ)
+        p.start()
+        self.addCleanup(p.stop)
+        for k in ("NIMBUS_DATA", "NIMBUS_CEP_DIR"):
+            os.environ.pop(k, None)
+
     def test_registry_keys_cover_all_versions(self):
         reg = FakeReg()
         with patch.object(premiere, "WIN", True), patch.dict(sys.modules, {"winreg": reg}):
@@ -142,7 +150,7 @@ class Win(unittest.TestCase):
             def acl(folder):
                 order.append(("acl", os.path.exists(path)))
                 return True
-            with patch.object(premiere, "WIN", True), patch.object(premiere, "TOKEN_PATH", path), \
+            with patch.object(premiere, "WIN", True), patch.object(premiere, "token_path", lambda: path), \
                  patch.object(premiere, "_harden_windows_acl", acl):
                 t = premiere.token()
                 self.assertEqual(premiere.token(), t)  # second call reads the file, no new ACL work
@@ -197,13 +205,74 @@ class Win(unittest.TestCase):
             self.assertFalse(os.path.exists(dest + ".new"))
 
 
+class Isolation(unittest.TestCase):
+    def test_cep_dir_and_token_follow_the_environment(self):
+        with tempfile.TemporaryDirectory() as td, patch.dict(os.environ, {"NIMBUS_DATA": td, "NIMBUS_CEP_DIR": os.path.join(td, "cep")}):
+            self.assertEqual(premiere.ext_dir(), os.path.join(td, "cep", premiere.EXT_ID))
+            self.assertEqual(premiere.token_path(), os.path.join(td, "premiere", "premiere-token"))
+            self.assertEqual(premiere.TOKEN_PATH, premiere.token_path())
+            t = premiere.token()
+            self.assertEqual(len(t), 64)
+            self.assertEqual(premiere.token(), t)
+            self.assertTrue(os.path.isfile(os.path.join(td, "premiere", "premiere-token")))
+
+    def test_nimbus_data_alone_redirects_ext_dir(self):  # winfix-r3:isolation
+        with tempfile.TemporaryDirectory() as td, patch.dict(os.environ, {"NIMBUS_DATA": td}):
+            os.environ.pop("NIMBUS_CEP_DIR", None)
+            for win in (True, False):
+                with patch.object(premiere, "WIN", win):
+                    self.assertEqual(premiere.ext_dir(), os.path.join(td, "premiere", "cep", premiere.EXT_ID))
+
+    def test_install_writes_port_config(self):  # winfix-r3:isolation
+        import json
+        with tempfile.TemporaryDirectory() as td, patch.dict(os.environ, {"NIMBUS_DATA": td}), \
+             patch.object(premiere, "WIN", True), patch.object(premiere, "PORT", 9955), \
+             patch.object(premiere, "_allow_unsigned_panels", return_value=[]), \
+             patch.object(premiere, "host_source", return_value="//x"):
+            os.environ.pop("NIMBUS_CEP_DIR", None)
+            self.assertEqual(premiere.install(), "installed")
+            cfg = os.path.join(premiere.ext_dir(), "config.json")
+            self.assertEqual(json.load(open(cfg))["port"], 9955)
+            os.remove(cfg)
+            self.assertEqual(premiere.install(), "current")  # repaired without a reinstall
+            self.assertEqual(json.load(open(cfg))["port"], 9955)
+            with patch.object(premiere, "PORT", 9811):
+                premiere.install()
+            self.assertFalse(os.path.exists(cfg))
+
+    def test_isolated_install_never_writes_registry(self):
+        reg = FakeReg()
+        with tempfile.TemporaryDirectory() as td, patch.dict(os.environ, {"NIMBUS_DATA": td}), \
+             patch.object(premiere, "WIN", True), patch.dict(sys.modules, {"winreg": reg}):
+            self.assertEqual(premiere._allow_unsigned_panels(), [])
+        self.assertEqual(reg.keys, {})
+
+    def test_registered_app_path_may_be_quoted(self):
+        with tempfile.TemporaryDirectory() as td:
+            exe = os.path.join(td, "Adobe Premiere Pro.exe")
+            open(exe, "w").close()
+
+            class Reg(FakeReg):
+                HKEY_LOCAL_MACHINE = "HKLM"
+                def OpenKey(self, hive, path):
+                    class K:
+                        def __enter__(s): return s
+                        def __exit__(s, *a): return False
+                    return K()
+                def QueryValueEx(self, k, name):
+                    return (f'"{exe}"', 1)
+            with patch.dict(sys.modules, {"winreg": Reg()}):
+                self.assertEqual(premiere._registered_app_path(), exe)
+
+
 class Smoke(unittest.TestCase):
     def test_offline_run_reports_and_exits(self):
         lines = []
-        code = premiere_smoke.run(offline=True, out=lines.append)
-        if not sys.platform.startswith("win"):
-            self.assertEqual(code, 1)  # the Windows-only checks fail on this OS...
-            self.assertTrue(any(l.startswith("[FAIL] Windows") for l in lines))
+        with tempfile.TemporaryDirectory() as td, patch.dict(os.environ, {"NIMBUS_DATA": td, "NIMBUS_CEP_DIR": td}), \
+             patch.object(premiere, "WIN", False), patch.object(premiere, "MAC", False):  # winfix-r2: never the real install
+            code = premiere_smoke.run(offline=True, out=lines.append)
+        self.assertEqual(code, 1)  # not Windows / no Premiere here
+        self.assertTrue(any(l.startswith("[FAIL] Windows") for l in lines))  # the Windows-only checks fail on this OS
         self.assertFalse(any(l.startswith("[FAIL] Panel sources") or l.startswith("[FAIL] Host scripts") for l in lines))
         self.assertTrue(all(l.startswith("[SKIP]") for l in lines if "Premiere running" in l or "Panel connection" in l))
         self.assertTrue(any(l.startswith("[PASS] Panel sources") for l in lines))

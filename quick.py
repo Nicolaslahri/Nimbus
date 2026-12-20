@@ -57,14 +57,15 @@ import win_store
 HOME = os.path.expanduser("~")
 WIN = sys.platform.startswith("win")
 if WIN:  # config (and memory) in %APPDATA%\\nimbus, state in %LOCALAPPDATA%\\nimbus\\state
-    CONFIG_DIR = os.path.join(os.environ.get("APPDATA") or os.path.join(HOME, "AppData", "Roaming"), "nimbus")
-    STATE = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.join(HOME, "AppData", "Local"), "nimbus", "state")
+    CONFIG_DIR = win_store.config_dir()  # NIMBUS_CONFIG / NIMBUS_DATA override these (docs/WINDOWS.md)
+    STATE = win_store.state_dir()
 elif sys.platform == "darwin":  # macOS groundwork: see macsys.py and docs/MACOS.md
-    CONFIG_DIR = os.path.join(HOME, "Library", "Application Support", "nimbus")
-    STATE = os.path.join(CONFIG_DIR, "state")
+    CONFIG_DIR = win_store.config_dir() if (win_store.data_root() or os.environ.get("NIMBUS_CONFIG")) else \
+        os.path.join(HOME, "Library", "Application Support", "nimbus")
+    STATE = win_store.state_dir() if win_store.data_root() else os.path.join(CONFIG_DIR, "state")
 else:
-    CONFIG_DIR = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.join(HOME, ".config")), "nimbus")
-    STATE = os.path.join(os.environ.get("XDG_STATE_HOME", os.path.join(HOME, ".local", "state")), "nimbus")
+    CONFIG_DIR = win_store.config_dir()
+    STATE = win_store.state_dir()
 UA = {"User-Agent": "Nimbus desktop assistant"}
 
 
@@ -283,7 +284,7 @@ WMO = {0: ("Clear", "clear_day"), 1: ("Mostly clear", "partly_cloudy_day"), 2: (
        77: ("Snow grains", "weather_snowy"), 80: ("Showers", "rainy"), 81: ("Showers", "rainy"),
        82: ("Heavy showers", "rainy"), 85: ("Snow showers", "weather_snowy"), 86: ("Snow showers", "weather_snowy"),
        95: ("Thunderstorm", "thunderstorm"), 96: ("Thunderstorm", "thunderstorm"), 99: ("Thunderstorm", "thunderstorm")}
-_PLACES = os.path.join(win_store.cache_dir(), "nimbus-places.json") if WIN else \
+_PLACES = os.path.join(win_store.cache_dir(), "nimbus-places.json") if (WIN or win_store.data_root()) else \
     os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "nimbus-places.json")
 _loaded = win_store.read_json(_PLACES, {})  # where named places are, kept across restarts: a lookup takes seconds
 _place_cache: dict = {k: v for k, v in _loaded.items() if k} if isinstance(_loaded, dict) else {}
@@ -791,7 +792,9 @@ def top_users(what: str, n: int = 3) -> list[tuple[str, str]]:
     """The processes using the most GPU memory, CPU or RAM: [(name, amount)]."""
     if WIN:
         import win_sysinfo
-        return win_sysinfo.gpu_users(n) if what == "gpu" else _win_top_users(what, n)  # gpu_users: any vendor, not just NVIDIA
+        if what == "gpu":
+            return win_sysinfo.gpu_users(n)  # gpu_users: any vendor, not just NVIDIA
+        return win_sysinfo.cpu_ram_users(what, n) or _win_top_users(what, n)  # winfix-r3:sysinfo  ntdll fast path, cached
     if what == "gpu":
         exe = win_models.nvidia_smi()
         if not exe:
@@ -834,8 +837,9 @@ def system_card(focus: str = "", top: bool = False) -> dict:
     rows.append({"label": "CPU", "icon": "memory", "pct": cpu_percent(), "text": ""})
     g = gpu_info()
     if g:
+        # winfix-r3:sysinfo  plain ASCII separator on Windows: the middle dot showed up as mojibake in the row
         rows.append({"label": "GPU", "icon": "developer_board", "pct": g["util"],
-                     "text": f"{g['util']}%  ·  {g['used'] * 1.048576 / 1000:.1f} / {g['total'] * 1.048576 / 1000:.0f} GB"})
+                     "text": f"{g['util']}%{'  -  ' if WIN else '  ·  '}{g['used'] * 1.048576 / 1000:.1f} / {g['total'] * 1.048576 / 1000:.0f} GB"})
     if WIN:
         import winsys
         used, total = winsys.memory()
@@ -1112,14 +1116,15 @@ TERMINAL_PAGES = {  # last resort: the text-mode tools most systems have
 def open_settings(page: str) -> str:
     if WIN:
         import winsys
-        return winsys.open_settings(page)
+        r = winsys.open_settings(page)
+        return "Opened settings" if page == "settings" else r  # winfix-r2:apps-keys: not "Opened settings settings"
     if have("caelestia"):  # Caelestia's own settings app (Nexus); its pages are one click away in its sidebar
         sh("caelestia", "shell", "nexus", "open")
         return "Opened settings" + ("" if page == "settings" else f": {page} is in the sidebar")
     for cmd in SETTINGS_PAGES.get(page, SETTINGS_PAGES["settings"]) + TERMINAL_PAGES.get(page, []):
         if have(cmd[0]):
             subprocess.Popen(cmd, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            return f"Opened {page} settings"
+            return "Opened settings" if page == "settings" else f"Opened {page} settings"  # winfix-r2:apps-keys
     raise RuntimeError(f"no settings app for {page} found")
 
 
@@ -1499,15 +1504,17 @@ def _win_window_cmd(what: str, target: str, ws: str) -> str:
     import desktop
     import win_windows
     import winsys
+    if what == "gotodesktop":  # winfix-r2:windows-desktops
+        return win_windows.switch_desktop(int(ws))
     if target:
-        w = win_windows.find_window(target, skip_pids=desktop.own_pids())
+        w = win_windows.find_window(target, skip_pids=desktop.own_pids(), all_desktops=what in ("move", "movefollow"))
         if not w:
-            raise RuntimeError(f"no window like {target}")
+            return f"I can't find a window like {target}"  # winfix-r2:apps-keys: a plain answer, not a logged RuntimeError
         hwnd = int(w["address"])
     else:
         hwnd = winsys.top_window()  # not Nimbus' own bar, which has the focus while a command is typed
         if not hwnd:
-            raise RuntimeError("no window to do that to")
+            return "There is no window to do that to"  # winfix-r2:apps-keys
     if what == "snap":
         region = win_windows.snap_name(ws)
         if not region:
@@ -1526,14 +1533,8 @@ def _win_window_cmd(what: str, target: str, ws: str) -> str:
         time.sleep(0.2)
         desktop.Hands(False).keys("f11")
         return "Fullscreen"
-    if what == "move":
-        move = getattr(desktop, "move_window_to_workspace", None)
-        if not move:
-            raise RuntimeError("moving windows to another desktop is not available in this build")
-        r = move(str(hwnd), int(ws))
-        if r != "ok":
-            raise RuntimeError(str(r).removeprefix("FAILED: "))
-        return f"Moved to workspace {ws}"
+    if what in ("move", "movefollow"):  # winfix-r2:windows-desktops  verified, and the user stays where they are
+        return win_windows.move_to_desktop(hwnd, int(ws), follow=what == "movefollow")
     raise ValueError(what)
 
 
@@ -2007,6 +2008,13 @@ def _top(m):
     return {"do": "system", "focus": next(x for x in m.groups() if x).lower(), "top": True}
 
 
+@rule(r"^(?:what(?:'s|s)?|which)\s+(?:(?:app|apps|program|programs|process|processes|application|applications|thing|one)\s+)?(?:is\s+|are\s+)?"
+      r"(?:uses?|using|takes?|taking|eats?|eating|hogs?|hogging)\s+(?:up\s+)?the\s+(?:most|more)\s+(gpu|cpu|ram|memory)(?:\s+(?:on|in|of)\s+(?:my|the)\s+(?:pc|computer|laptop|machine|system))?\??$"
+      r"|^(?:what|which)\s+(?:app|apps|program|programs|process|processes|application|applications)\s+(?:is\s+|are\s+)?(?:eating|using|hogging|taking)\s+(?:up\s+)?(?:my|the)\s+(gpu|cpu|ram|memory)\??$")  # winfix-r4:models-sys
+def _top_most(m):
+    return {"do": "system", "focus": next(x for x in m.groups() if x).lower(), "top": True}
+
+
 @rule(r"^" + ASKS + r"(battery|cpu|ram|memory|disk|storage|disk space|system|computer|pc|gpu)(?:\s+(?:usage|status|level|left|space|stats|info|information|specs|details))?(?:\s+(?:is\s+)?(?:left|free|used))?\??$"
       r"|^how much (battery|ram|memory|disk space|storage|space) (?:is |do i have )?(?:left|free|used)?\??$|^how(?:'s| is) my (computer|pc|system) doing\??$|^(?:show(?: me)? )?(?:my )?(system|pc|computer) (?:info|information|stats|specs|details)\??$")
 def _sys(m):
@@ -2476,12 +2484,19 @@ def _win(m):
     return {"do": "window", "what": w if w != "fullscreen" else "fullscreen", "target": tgt}
 
 
-@rule(r"^(?:move|shift|send|put)\s+(?:this|that|it|here|the window|this window|that window|this app|(.+?))\s+to\s+(?:workspace|desktop)\s+(\d+|one|two|three|four|five|six|seven|eight|nine|ten)$")
+@rule(r"^(?:move|shift|send|put)\s+(?:this|that|it|here|the window|this window|that window|this app|(.+?))\s+to\s+(?:workspace|desktop)\s+(\d+|one|two|three|four|five|six|seven|eight|nine|ten)"
+      r"(\s+and\s+(?:go|switch|follow)(?:\s+(?:there|to it|with it))?)?$")
 def _movews(m):
     ws = m.group(2)
     ws = str(NUM_WORDS.get(ws.lower(), ws))
     tgt = (m.group(1) or "").strip()
-    return {"do": "window", "what": "move", "target": tgt, "ws": ws}
+    return {"do": "window", "what": "movefollow" if m.group(3) and WIN else "move", "target": tgt, "ws": ws}  # winfix-r2:windows-desktops
+
+
+@rule(r"^(?:go|switch|jump|take me)\s+to\s+(?:the\s+)?(?:virtual\s+)?desktop\s+(?:number\s+)?(\d+|one|two|three|four|five|six|seven|eight|nine|ten)$")
+def _gotodesk(m):  # winfix-r2:windows-desktops  verified switch; other desktops fall through to the daemon's own rule
+    return {"do": "window", "what": "gotodesktop", "target": "", "ws": str(NUM_WORDS.get(m.group(1).lower(), m.group(1)))} \
+        if WIN else None
 
 
 _SNAP_PARTS = (r"(top[\s-]*left|top[\s-]*right|bottom[\s-]*left|bottom[\s-]*right|upper[\s-]*left|upper[\s-]*right|"

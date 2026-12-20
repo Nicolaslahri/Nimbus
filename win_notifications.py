@@ -94,3 +94,48 @@ def toast(title: str, body: str = "", wait: bool = False) -> int:
     if rc:
         log.warning("PowerShell toast failed with exit code %s", rc)
     return rc
+
+
+# ---------------------------------------------------------------- reading what is on screen
+
+def read_notifications(limit: int = 10) -> list[dict]:
+    """Toasts currently in Action Centre as [{app, title, body}], newest first.
+
+    Needs the UserNotificationListener permission, which Windows grants only to apps with package identity; a plain
+    Python process is normally refused. Raises RuntimeError with a plain-English reason then."""
+    from winsys import run_async  # lazy: winsys is Windows-only
+    return run_async(_read_async, limit)
+
+
+async def _read_async(limit: int) -> list[dict]:
+    try:
+        from winrt.windows.ui.notifications import NotificationKinds
+        from winrt.windows.ui.notifications.management import UserNotificationListener, UserNotificationListenerAccessStatus
+    except ImportError:
+        raise RuntimeError("reading notifications needs the winrt-Windows.UI.Notifications.Management package")
+    lis = UserNotificationListener.current
+    status = lis.get_access_status()
+    if status != UserNotificationListenerAccessStatus.ALLOWED:
+        status = await lis.request_access_async()
+    if status != UserNotificationListenerAccessStatus.ALLOWED:
+        raise RuntimeError("Windows does not let Nimbus read notifications (Settings > Privacy > Notifications, and "
+                           "it needs an app with package identity)")
+    out = []
+    for n in await lis.get_notifications_async(NotificationKinds.TOAST):
+        try:
+            texts = [t.text for t in n.notification.visual.get_binding("ToastGeneric").get_text_elements()]
+        except Exception:
+            texts = []
+        try:  # winfix-r2:tests-premiere: display_info needs winrt-Windows.ApplicationModel; fall back to the app id
+            app = n.app_info.display_info.display_name
+        except Exception:
+            try:
+                app = str(n.app_info.app_user_model_id or "")
+            except Exception:
+                app = ""
+        out.append({"app": app,
+                    "title": texts[0] if texts else "", "body": " ".join(texts[1:]), "_t": n.creation_time})
+    out.sort(key=lambda d: str(d["_t"]), reverse=True)
+    for d in out:
+        d.pop("_t", None)
+    return out[:limit]

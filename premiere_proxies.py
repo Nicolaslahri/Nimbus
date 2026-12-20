@@ -7,7 +7,7 @@ import premiere
 import video
 from media_jobs import fingerprint
 
-ROOT = Path.home() / "Videos" / "Nimbus" / "Nimbus Proxies"
+ROOT = Path(video.user_folder("Videos")) / "Nimbus" / "Nimbus Proxies"  # winfix-r2:onedrive
 STAGES = ["Check", "Review", "Encode", "Attach", "Done"]
 
 

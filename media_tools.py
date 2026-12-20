@@ -19,9 +19,11 @@ import zipfile
 from pathlib import Path
 
 import video
+import win_store
 
-ROOT = Path((os.getenv("LOCALAPPDATA") or Path.home()/"AppData/Local") if video.WIN else
-            os.getenv("XDG_DATA_HOME") or Path.home()/".local/share") / "nimbus" / "media-tools"
+ROOT = (Path(win_store.tools_dir()) if win_store.data_root() else
+        Path((os.getenv("LOCALAPPDATA") or Path.home()/"AppData/Local") if video.WIN else
+             os.getenv("XDG_DATA_HOME") or Path.home()/".local/share") / "nimbus" / "media-tools")
 EXE = ".exe" if video.WIN else ""
 TOOLS = {"ffmpeg": "ffmpeg"+EXE, "yt-dlp": "yt-dlp"+EXE, "anton": "Anton-Regular.ttf",
          "whisper-small": "model.bin", "opencv": "cv2", "stockfish": "stockfish"+EXE}

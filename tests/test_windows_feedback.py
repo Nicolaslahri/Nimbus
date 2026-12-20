@@ -47,6 +47,7 @@ class BridgeTests(unittest.TestCase):
         b.sent, b.got = [], []
         b._feedback, b.last_run = "normal", ""
         b.draws = self.bar.support.DrawTracker()
+        b.draw_lines = {}
         b._hold, b._hold_lock = None, __import__("threading").Lock()  # the QML is "loaded": lines go straight through
         b.nimbusd = type("D", (), {"errlog": log, "write": lambda s, line: b.sent.append(line)})()
         b.client.connect(lambda line: b.got.append(json.loads(line)))

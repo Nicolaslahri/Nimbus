@@ -110,9 +110,11 @@ def kill_tree(proc, wait: float = 3.0, win: bool | None = None, run=None) -> Non
         return
     if win:
         try:
-            (run or subprocess.run)(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True, timeout=wait,
-                                    creationflags=NO_WINDOW, stdin=subprocess.DEVNULL)
-            return
+            r = (run or subprocess.run)(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True, timeout=wait,
+                                        creationflags=NO_WINDOW, stdin=subprocess.DEVNULL)
+            rc = getattr(r, "returncode", 0)
+            if not (isinstance(rc, int) and rc != 0):  # winfix-r2:bar-install  (a refused or failed taskkill is not a kill)
+                return
         except Exception:  # noqa: BLE001  (taskkill missing or slow: fall back to the process itself)
             pass
     try:
@@ -148,8 +150,10 @@ def install_kill_job() -> bool:
     bar crashing, logoff) and no atexit or signal handler can run. Claude children are put in it with track_child().
     The daemon itself stays out of the job on purpose: apps Nimbus launches must outlive it."""
     global _JOB
-    if not WIN or _JOB is not None:
-        return _JOB is not None
+    if not WIN:
+        return False
+    if _JOB is not None:
+        return True
     try:
         import ctypes
         from ctypes import wintypes
@@ -229,12 +233,26 @@ def install_console_handler(callback) -> bool:
         return False
 
 
-def acquire_single_instance(name: str = "Local\\NimbusDaemon", wait: float = 6.0) -> bool:
+def instance_suffix(data: str | None = None) -> str:  # winfix-r2:bar-install
+    """Empty for the normal install; "-<8 hex>" of the data folder when NIMBUS_DATA makes this a separate install, so a
+    test install's mutexes, sign-in task and shortcuts never touch the real one's. windows\\install.ps1 computes the
+    same value: SHA-1 of the lower-case full path (backslashes, no trailing one), first 8 hex digits."""
+    import hashlib
+    d = os.environ.get("NIMBUS_DATA", "") if data is None else data
+    d = d.strip()
+    if not d:
+        return ""
+    d = os.path.abspath(os.path.expanduser(d)).replace("/", "\\").rstrip("\\").lower()
+    return "-" + hashlib.sha1(d.encode("utf-8")).hexdigest()[:8]
+
+
+def acquire_single_instance(name: str | None = None, wait: float = 6.0) -> bool:
     """True when this is the only daemon. A restarting bar may start the new one a moment before the old one has
     finished exiting, so wait a little before giving up. Always True off Windows (nothing to check there)."""
     global _MUTEX
     if not WIN:
         return True
+    name = name or "Local\\NimbusDaemon" + instance_suffix()  # winfix-r2:bar-install
     import ctypes
     import time
     k = _k32()

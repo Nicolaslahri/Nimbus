@@ -168,6 +168,7 @@ from voice import listen_commands  # noqa: E402  (spoken commands about the list
 from safety import risk as safety_risk, settings as safety_settings  # noqa: E402
 import repo_setup  # noqa: E402  (set up a GitHub repo on this PC)
 import win_proc  # noqa: E402
+import run_guard  # noqa: E402  winfix-r2:run-safety
 import win_models  # noqa: E402
 import win_store  # noqa: E402
 from desktop import Hands, Screen, dispatch, hypr, hypr_exec, open_command, run  # noqa: E402
@@ -191,7 +192,7 @@ if WIN:
         except (AttributeError, ValueError, OSError):
             pass
     CONFIG = os.path.join(quick.CONFIG_DIR, "config.json")
-    LOG = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.join(HOME, "AppData", "Local"), "nimbus", "nimbus.log")
+    LOG = win_store.log_path("nimbus.log")
     for _d in (os.path.dirname(CONFIG), os.path.dirname(LOG)):
         os.makedirs(_d, exist_ok=True)
     import win_perf  # noqa: E402
@@ -298,6 +299,17 @@ FB = feedback.Feedback()  # the run id and sequence number every event carries; 
 _JOB_CTX: dict | None = None  # scheduler: set while a scheduled job's task runs: {"id","name","says","exit","mute"}
 _JOB_TAGGED = ("step", "result", "card", "confirm", "exit", "draw")
 SAY_HOOK = None  # set by the daemon: sees every "say" (converse.py reads it aloud and opens the follow-up window)
+
+
+NOT_SIGNED_IN = re.compile(r"not logged in|please run /login|not signed in", re.I)
+# winfix-r2:models  what the real CLI prints on stderr when there is no valid login (not any word containing "auth")
+NOT_SIGNED_IN_ERR = re.compile(r"not logged in|not signed in|please run /login|run /login|claude login|invalid api key|"
+                               r"authentication[_ ]error|oauth token (has )?(expired|revoked)|failed to authenticate", re.I)
+NOT_SIGNED_IN_MSG = "Claude is not signed in: run claude login"
+
+
+class NotSignedIn(RuntimeError):
+    """The claude CLI has no login: retrying cannot help until the user signs in."""
 
 
 def emit(ev: str, data) -> None:
@@ -1766,9 +1778,10 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
         up = (m.group(1) or m.group(3)) in ("up", "louder")
         step = int(m.group(2) or 10)
         return f"Volume {'up' if up else 'down'}", [{"do": "volume", "change": step if up else -step}]
-    m = re.match(r"^(?:set\s+(?:the\s+)?)?volume\s+(?:to\s+)?(\d+)\s*%?$", low)
-    if m:
-        return f"Volume {m.group(1)}%", [{"do": "volume", "set": int(m.group(1))}]
+    m = re.match(r"^(?:please\s+)?(?:(?:set|put|make|turn|change|keep)\s+)?(?:the\s+|my\s+)?(?:volume|sound)\s+(?:(?:to|at)\s+)?(\d{1,3})\s*(?:%|percent|per cent)?(?:\s+please)?$", low)
+    if m:  # absolute level straight to the endpoint, no model ("set volume to 40 percent" took 3.8 s through it)
+        pct = min(100, int(m.group(1)))
+        return f"Volume {pct}%", [{"do": "volume", "set": pct}]
     if re.match(r"^(?:mute|unmute)(?:\s+(?:the\s+)?(?:sound|audio|volume))?$", low):
         return low.capitalize(), [{"do": "volume", "mute": "off" if low.startswith("unmute") else "on"}]
 
@@ -1857,10 +1870,17 @@ def desktop_notes() -> list[str]:
             os.path.exists(os.path.join(HOME, ".config/hypr/hyprland.lua")) or glob.glob(os.path.join(HOME, ".config/*/hypr*.lua"))):
         notes.append("Hyprland here uses Lua dispatch: `hyprctl dispatch 'hl.dsp.focus({workspace=\"2\"})'`; the old "
                      "`hyprctl dispatch workspace 2` form fails.")
-    pics = [] if sys.platform.startswith("win") else [d for d in ("Pictures/Wallpapers", "Pictures/wallpapers", "Wallpapers", "Pictures")
-            if os.path.isdir(os.path.join(HOME, d))]
-    if pics:
-        notes.append(f"Wallpapers probably in ~/{pics[0]}.")
+    import known_folders  # winfix-r2:onedrive
+    if sys.platform.startswith("win"):
+        real = {n: p for n, p in known_folders.listing().items() if os.path.normpath(p) != os.path.normpath(os.path.join(HOME, n.capitalize()))}
+        if real:  # OneDrive etc. moved them: ~/Pictures would be wrong
+            notes.append("Known folders are not under your home here: " + "; ".join(f"{n.capitalize()} = {p}" for n, p in real.items()) + ".")
+    else:
+        pdir = known_folders.get("pictures")
+        pics = [d for d in (os.path.join(pdir, "Wallpapers"), os.path.join(pdir, "wallpapers"), os.path.join(HOME, "Wallpapers"), pdir)
+                if os.path.isdir(d)]
+        if pics:
+            notes.append(f"Wallpapers probably in {pics[0].replace(HOME, '~', 1)}.")
     notes.append("Check with a command (--help, ls, which) before relying on something you are unsure of.")
     return notes
 
@@ -2267,14 +2287,16 @@ class Brain:
             if o.get("type") == "result":
                 usage.note("Claude", self.model, usage.from_claude_result(o), reported_cost=o.get("total_cost_usd"))
                 if o.get("is_error"):
+                    if NOT_SIGNED_IN.search(str(o.get("result") or "")):
+                        raise NotSignedIn(NOT_SIGNED_IN_MSG)
                     raise RuntimeError(o.get("result") or "Claude error")
                 text = o.get("result") or ""
                 self.dirty = False
                 claude_warm.STATS.add("turn", (time.time() - t_turn) * 1000)
                 return replyparse.parse_reply(text)
         err = self.err_tail[-400:]
-        if "login" in err.lower() or "auth" in err.lower():
-            raise RuntimeError("Claude is not signed in: run `claude` once in a terminal and log in")
+        if NOT_SIGNED_IN_ERR.search(err):  # winfix-r2:models
+            raise NotSignedIn(NOT_SIGNED_IN_MSG)
         raise RuntimeError(f"Claude stopped: {err.strip() or 'no answer'}")
 
     def reusable(self, want_model: str, want_skey: str) -> bool:
@@ -2477,6 +2499,8 @@ _DEEP_SKIP = ("node_modules", ".git", "cache", "Cache", "logs", "site-packages",
 _PY_SKIP = ("Lib", "DLLs", "Include", "tcl", "Doc")
 _PY_EXES = ("python.exe", "pythonw.exe", "python", "python3")
 _DEEP_BUDGET = 2.0  # seconds one search of the big folders may take
+_DEEP_FOLDER_BUDGET = 1.0  # kept for callers and tests: the breadth-first search below already stops one folder using the whole budget
+_deep_clock = time.monotonic  # a test swaps in a fake clock (real NTFS clocks tick too coarsely to test with)
 _DEEP_MISS_TTL = 300  # a tool that was not found there is not searched for again for this long
 _DEEP_RESUME_TTL = 15  # a search that ran out of time carries on from where it stopped, but not more often than this
 _DEEP_DEPTH = 5
@@ -2487,7 +2511,7 @@ def _deep_search(names: set, queue: list, tool: str, stop: float) -> tuple[str |
     the deep part of any one of them. Returns (hit, folders left): the list is empty when the search finished."""
     i = 0
     while i < len(queue):
-        if i and time.monotonic() > stop:  # always at least one folder per call, so a resumed search makes progress
+        if i and _deep_clock() > stop:  # always at least one folder per call, so a resumed search makes progress
             break
         cur, depth = queue[i]
         i += 1
@@ -2520,6 +2544,10 @@ def find_cli(tool: str, verify: bool = False) -> str | None:
     later call, so a tool in a huge or late folder is still found. A hit is kept for as long as the file is there. The first answer after a start is last run's (kept by discovery_cache), checked by a real search right after "ready" (verify=True)."""
     import shutil
     found = shutil.which(tool)
+    if found and WIN and found.lower().endswith((".cmd", ".bat")):  # winfix-r2:models  prefer a real .exe next to a shim
+        exe = os.path.join(os.path.dirname(found), tool + ".exe")
+        if os.path.isfile(exe):
+            found = exe
     if found:
         return found
     hit = _FIND_CACHE.get(tool)
@@ -2541,7 +2569,7 @@ def find_cli(tool: str, verify: bool = False) -> str | None:
              os.path.join(env("APPDATA", ""), "npm"), os.path.join(home, ".bun", "bin"),
              os.path.join(env("LOCALAPPDATA", ""), "pnpm"), os.path.join(home, "scoop", "shims")]
     for d in exact:
-        for n in sorted(names):
+        for n in sorted(names, key=lambda n: (not n.lower().endswith(".exe"), n)):  # winfix-r2:models  .exe first
             if d and os.path.isfile(os.path.join(d, n)):
                 _FIND_CACHE[tool] = (time.time(), os.path.join(d, n))
                 _FIND_PENDING.pop(tool, None)
@@ -2559,7 +2587,7 @@ def find_cli(tool: str, verify: bool = False) -> str | None:
                 os.path.join(env("LOCALAPPDATA", ""), "minimax-code"), os.path.join(env("PROGRAMFILES", ""), "MiniMax"),
                 os.path.join(env("PROGRAMFILES", ""), "MiniMax Code")]
         queue = [(r, 0) for r in deep if r and os.path.isdir(r)]
-    found, left = _deep_search(names, list(queue), tool, time.monotonic() + _DEEP_BUDGET)
+    found, left = _deep_search(names, list(queue), tool, _deep_clock() + _DEEP_BUDGET)
     if found or not left:
         _FIND_PENDING.pop(tool, None)
         _FIND_CACHE[tool] = (time.time(), found)
@@ -3139,34 +3167,163 @@ def normalize_server(url: str) -> list[str]:
     return [url] if re.search(r"/v\d+$", url) else [url + "/v1", url]
 
 
+def _probe_timeout(base: str) -> float:  # winfix-r2:models
+    """Local servers answer at once or are not there: a refused/idle probe must not cost seconds."""
+    host = re.sub(r"^https?://", "", base).split("/")[0].rsplit(":", 1)[0].strip("[]").lower()
+    return 0.15 if host in ("127.0.0.1", "localhost", "::1") else 2.5
+
+
+_DOWN_TTL = 300.0  # winfix-r4:models-sys
+
+
+def _down_file() -> str:  # winfix-r4:models-sys
+    return os.path.join(win_store.state_dir(), "model_down.json")
+
+
+def _load_down() -> dict:  # winfix-r4:models-sys
+    """The servers that did not answer lately, kept on disk so every start does not wait for the same dead LAN box."""
+    down = _found.setdefault("down", {})
+    if not _found.get("down_loaded"):
+        _found["down_loaded"] = True
+        try:
+            d = win_store.read_json(_down_file(), {}) or {}
+            now = time.time()
+            for k, v in d.items():
+                if isinstance(v, (int, float)) and now - v < _DOWN_TTL:
+                    down.setdefault(k, float(v))
+        except Exception:  # noqa: BLE001
+            pass
+    return down
+
+
+def _save_down(down: dict) -> None:  # winfix-r4:models-sys
+    try:
+        now = time.time()
+        win_store.write_json_atomic(_down_file(), {k: v for k, v in down.items() if now - v < _DOWN_TTL})
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def found_providers(cfg: dict, fresh: bool = False) -> list:
-    """Models on local servers and the user's added servers, checked at most once a minute."""
-    if not fresh and time.time() - _found["t"] < 60:
-        return _found["list"]
+    """Models on local servers and the user's added servers, checked at most once a minute (per server list).
+    winfix-r3:models: an old answer is returned at once while a background thread refreshes it, and a server that
+    did not answer is not asked again for 5 minutes, so a LAN box that is off never stalls a request.
+    winfix-r4:models-sys: the same on the very first call, a changed server list and fresh=True: the local servers
+    (answer or refuse within 0.15 s) come back at once, the remote ones are probed in the background and join the
+    list when they answer."""
+    sig = json.dumps(cfg.get("servers", []), sort_keys=True, default=str)  # winfix-r2:models
     keys = {s.get("url"): s.get("key", "") for s in cfg.get("servers", []) if s.get("url")}
-    sig = json.dumps([LOCAL_SERVERS, sorted(keys)])
-    if not fresh and not _found["t"]:  # the first answer after a start is last run's, checked right after "ready"
+    disk_sig = json.dumps([LOCAL_SERVERS, sorted(keys)])  # what the on-disk answer is checked against (never holds a key)
+    if not fresh and not _found.get("t"):  # the first answer after a start is last run's, checked right after "ready"
         saved = discovery_cache.get("servers", "found")
-        if isinstance(saved, dict) and saved.get("sig") == sig and isinstance(saved.get("list"), list):
+        if isinstance(saved, dict) and saved.get("sig") == disk_sig and isinstance(saved.get("list"), list):
             out = [{**e, "key": keys.get(e.get("url"), "")} for e in saved["list"] if isinstance(e, dict)]
-            _found.update(t=time.time(), list=out)
+            _found.update(t=time.time(), list=out, sig=sig)
             discovery_cache.defer(lambda: found_providers(cfg, fresh=True))
             return out
+    if not fresh and _found.get("sig") == sig:
+        if time.time() - _found["t"] < 60:
+            return _found["list"]
+        if not _found.get("busy"):  # winfix-r3:models
+            _found["busy"] = True
+
+            def bg() -> None:
+                try:
+                    _probe_all(cfg, sig, False, wait=True)
+                except Exception:  # noqa: BLE001
+                    log_error("found_providers")
+                    _found["busy"] = False
+            threading.Thread(target=bg, daemon=True).start()
+        return _found["list"]
+    return _probe_all(cfg, sig, fresh)
+
+
+def _build_list(targets: list, models: dict) -> list:  # winfix-r4:models-sys
     out = []
-    for label, base, key in ([(n, u, "") for n, u in LOCAL_SERVERS]
-                             + [(s.get("name") or re.sub(r"^https?://", "", s["url"]).split("/")[0], s["url"], s.get("key", ""))
-                                for s in cfg.get("servers", [])]):
-        try:
-            models = _server_models(base, key, 0.6 if "127.0.0.1" in base else 2.5)
-        except Exception:  # noqa: BLE001  (not running / unreachable)
+    for label, base, key in targets:
+        ms = list(models.get(base) or [])
+        if not ms:
             continue
-        models.sort(key=lambda m: not VISION.search(m))  # likely vision models first
-        for m in models[:20]:
+        ms.sort(key=lambda m: not VISION.search(m))  # likely vision models first
+        for m in ms[:20]:
             out.append({"id": f"srv:{base}#{m}", "name": f"{m} · {label}", "icon": "dns", "url": base, "model": m,
                         "vision": True, "key": key})  # turned off by itself if the server refuses images
-    _found.update(t=time.time(), list=out)
-    discovery_cache.put("servers", "found", {"sig": sig, "list": [{k: v for k, v in e.items() if k != "key"} for e in out]})
     return out
+
+
+def _remember_found(cfg: dict, out: list) -> None:
+    """Keep the answer on disk (without keys) so the next start has a model list at once (discovery_cache)."""
+    try:
+        urls = sorted(s.get("url") for s in cfg.get("servers", []) if s.get("url"))
+        discovery_cache.put("servers", "found", {"sig": json.dumps([LOCAL_SERVERS, urls]),
+                                                 "list": [{k: v for k, v in e.items() if k != "key"} for e in out]})
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _probe_all(cfg: dict, sig: str, fresh: bool, wait: bool = False) -> list:  # winfix-r3:models
+    """Local servers are probed here (fast); remote ones in a background thread. wait=True (already on a background
+    thread) probes the remote ones inline too. The answers of remote servers seen before stay in the list until
+    their refresh says otherwise (stale-while-revalidate)."""
+    targets = ([(n, u, "") for n, u in LOCAL_SERVERS]
+               + [(s.get("name") or re.sub(r"^https?://", "", s["url"]).split("/")[0], s["url"], s.get("key", ""))
+                  for s in cfg.get("servers", [])])
+    down = _load_down()  # winfix-r4:models-sys
+    models: dict = _found.setdefault("models", {})
+    now = time.time()
+    local = [t for t in targets if _probe_timeout(t[1]) <= 1]
+    remote = [t for t in targets if _probe_timeout(t[1]) > 1]
+    for k in [k for k in models if k not in {t[1] for t in targets}]:
+        models.pop(k, None)
+
+    def probe(t: tuple) -> None:  # winfix-r2:models  (all servers at once: the slowest one sets the time)
+        _l, base, key = t
+        try:
+            models[base] = _server_models(base, key, _probe_timeout(base))
+            if down.pop(base, None) is not None:
+                _save_down(down)
+        except Exception:  # noqa: BLE001  (not running / unreachable)
+            models[base] = None
+            if _probe_timeout(base) > 1:
+                down[base] = time.time()
+                _save_down(down)
+
+    def run(items: list) -> None:
+        ths = [threading.Thread(target=probe, args=(t,), daemon=True) for t in items]
+        for th in ths:
+            th.start()
+        for th in ths:
+            th.join(4)
+
+    due = [t for t in remote if fresh or now - down.get(t[1], -1e9) >= _DOWN_TTL]  # winfix-r3:models
+    for t in remote:
+        if t not in due:
+            models[t[1]] = None  # failed lately: skip it, the refresh after 5 minutes tries again
+
+    def finish() -> None:
+        before = _found.get("list")
+        try:
+            run(due)
+        finally:
+            new = _build_list(targets, models)
+            _found.update(t=time.time(), list=new, sig=sig, busy=False)
+            _remember_found(cfg, new)
+            if MODELS_CHANGED and new != before:  # a server that answered late joins the menu
+                try:
+                    MODELS_CHANGED()
+                except Exception:  # noqa: BLE001
+                    pass
+
+    run(local)
+    if wait:
+        finish()
+    else:
+        _found.update(t=time.time(), list=_build_list(targets, models), sig=sig, busy=bool(due))
+        if not due:
+            _remember_found(cfg, _found["list"])
+        if due:
+            threading.Thread(target=finish, daemon=True).start()
+    return _found["list"]
 
 
 def connect(cfg: dict, text: str) -> dict:
@@ -5294,6 +5451,14 @@ class Task:
             return self.shop_order(a)
         if do == "shop_status":
             return self.shop_status(a)
+        if do == "run" and not self.dry and not re.search(r"(?i)(?:^|\s)-[rRfvid]*[rR][rRfvid]*(?=\s|$)|--recursive|-recurse", str(a.get("cmd", ""))):
+            # winfix-r2:run-safety: a plain delete goes to the Recycle Bin/trash (no question: it can be undone); permanent or
+            # system-wide damage asks first. Ahead of the confirmation policy, which would otherwise ask about every rm.
+            # A recursive delete (rm -rf folder) still goes through the policy below, then to the bin.
+            handled = run_guard.gate(str(a.get("cmd", "")).strip(), WIN, HOME, self.confirm,
+                                     asked=bool(self.ask_before == "more" and a.get("destructive")))
+            if handled is not None:
+                return handled
         self.security_gate(a, windows)
         if self.sched_gate(a, words):
             if self.dry:
@@ -5420,7 +5585,7 @@ class Task:
                 h.scroll(int(a.get("notches", 3)))
             else:
                 h.button(True)
-                x2, y2 = self.screen.to_layout(a["x2"], a["y2"])
+                x2, y2 = self.screen.to_layout(a.get("x2", a["x"]), a.get("y2", a["y"]))  # no end point: a press, no move
                 time.sleep(0.06)
                 h.move(x2, y2)
                 time.sleep(0.06)
@@ -5720,6 +5885,10 @@ class Task:
             if v.level == "confirm" and not self.dry:
                 if not self.confirm(f"Run this command? ({v.reason})\n{cmd[:300]}"):
                     raise PermissionError("you said no")
+            if not self.dry:  # winfix-r2:run-safety: what the policy let through still goes to the bin when it is a delete
+                handled = run_guard.gate(cmd, WIN, HOME, self.confirm, asked=True)
+                if handled is not None:
+                    return handled
             lh.taint(self.lctx, "run output")
             shell = win_proc.powershell_argv(cmd) if WIN else ["bash", "-lc", cmd]
             p = subprocess.run(shell, capture_output=True, text=True, timeout=20, encoding="utf-8", errors="replace",
@@ -6769,6 +6938,15 @@ class Task:
                 self.said = say
                 self.finish_ok(t0)
                 return
+            for x in actions:  # winfix-r3:models  resolve first: "Opening Paint." must not be said for an app that is not there
+                if x.get("do") == "open":
+                    try:
+                        open_command(str(x.get("target", "")))
+                    except ValueError as e:
+                        emit("say", str(e))
+                        self.said = str(e)
+                        self.finish("failed", t0, plain=str(e))
+                        return
             self.total = len([x for x in actions if x.get("do") != "clear_drawing"])  # known: the quick route is fixed
             if any(x.get("do") in ("spotify", "web_go", "open", "workspace", "open_chat", "type_in") for x in actions):
                 screen_gate.silent_clear(self.d)  # speed-live: a highlight belongs to the view it was drawn on; no visible step
@@ -7180,6 +7358,9 @@ class Task:
                 if reply.get("say"):
                     emit("say", reply["say"])
                     self.said = reply["say"]
+                if any("said no" in r for r in results):  # winfix-r3:models  a declined confirm ends the task: no model retry
+                    emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
+                    return
                 failed = any("FAILED" in r or "said no" in r for r in results)
                 # Clicks, typing and drags can silently miss: take one more look before calling it done.
                 unsure = any(r.split(": ", 1)[0].startswith(("Click", "Double-click", "Right-click", "Type", "Drag", "Press"))
@@ -7406,6 +7587,22 @@ class Intent:
         self.how = ""
         self.gate: Brain | None = None
         self.lock = threading.Lock()
+        self.signed_out_until = 0.0  # no point asking Claude again before this time
+        self.signed_out_shown = False
+
+    def signed_in(self) -> None:  # winfix-r2:models
+        """Claude answered, or the user just signed in: lift the lockout."""
+        self.signed_out_until = 0.0
+        self.signed_out_shown = False
+
+    def _signed_out(self) -> bool:
+        """Claude has no login: show one card, then stop asking for a while."""
+        self.signed_out_until = time.time() + 300
+        if not self.signed_out_shown:
+            self.signed_out_shown = True
+            emit("card", {"type": "info", "icon": "error", "title": NOT_SIGNED_IN_MSG,
+                          "text": "Run `claude login` in a terminal, then try again."})
+        return False
 
     def _ask_http(self, msg: str) -> str:
         import urllib.request
@@ -7426,10 +7623,14 @@ class Intent:
             return json.loads(r.read())["choices"][0]["message"]["content"]
 
     def _ask_claude(self, msg: str) -> str:
+        if time.time() < self.signed_out_until:
+            raise NotSignedIn(NOT_SIGNED_IN_MSG)
         with self.lock:
             if not self.gate or not self.gate.alive():
                 self.gate = Brain("claude-haiku-5-5", None, system=INTENT_PROMPT + "\nReply as JSON {\"to_nimbus\": true|false}.")
-            return json.dumps(self.gate.ask([{"type": "text", "text": msg}]))
+            r = json.dumps(self.gate.ask([{"type": "text", "text": msg}]))
+            self.signed_in()  # winfix-r2:models
+            return r
 
     def check(self, text: str, windows: list[dict], since_task: float) -> tuple[bool, str, str]:
         """(addressed, the request without the wake word, why). When it is not addressed, self.reason says why:
@@ -7481,10 +7682,21 @@ class Intent:
     def ask(self, msg: str) -> bool:
         """The model's verdict on one sentence (JSON in msg): is it for the assistant?"""
         try:
-            ans = self._ask_http(msg) if self.cfg.get("url") else self._ask_claude(msg)
-            self.how = "local model" if self.cfg.get("url") else "claude"
+            try:
+                ans = self._ask_http(msg) if self.cfg.get("url") else self._ask_claude(msg)
+                self.how = "local model" if self.cfg.get("url") else "claude"
+            except NotSignedIn:
+                raise
+            except Exception:  # noqa: BLE001
+                ans, self.how = self._ask_claude(msg), "claude"
+        except NotSignedIn:
+            self.how = "claude (not signed in)"
+            return self._signed_out()
         except Exception:  # noqa: BLE001
-            ans, self.how = self._ask_claude(msg), "claude"
+            log_error("intent check")
+            self.how = "claude (failed)"
+            return False
+        self.signed_out_shown = False
         return not re.search(r"\bother\b|false", ans, re.I)
 
 
@@ -9045,7 +9257,11 @@ class Daemon:
                 and not looks_like_command(text, self.bridge):
             yes, request, how = True, re.sub(r"^\W*nimbus\W*", "", text, flags=re.I), "answer"
         else:
-            yes, request, how = self.intent.check(text, windows, since)
+            try:
+                yes, request, how = self.intent.check(text, windows, since)
+            except Exception:  # noqa: BLE001
+                log_error("intent check")
+                yes, request, how = False, text, "check failed"
         self.armed_until = 0.0
         if yes:
             self.net.heard_voice()  # offline: this request is answered out loud
@@ -9845,6 +10061,7 @@ class Daemon:
                         time.sleep(1)
                         if claude_signed_in():
                             _FIND_CACHE.clear()
+                            self.intent.signed_in()  # winfix-r2:models
                             emit("models", {"models": model_list(self.cfg), "model": self.model})
                             emit("setup", setup_state(self.cfg, self.bridge.up))
                             return

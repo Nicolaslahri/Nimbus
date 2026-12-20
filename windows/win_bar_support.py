@@ -23,15 +23,23 @@ def startup_lnk(env=None) -> Path:
     """shell:startup\\Nimbus.lnk, the file windows\\install.ps1 writes."""
     env = os.environ if env is None else env
     base = env.get("APPDATA") or str(Path.home() / "AppData" / "Roaming")
-    return Path(base) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup" / "Nimbus.lnk"
+    sfx = ""   # winfix-r2:bar-install  (a NIMBUS_DATA install has its own shortcut: Nimbus-<hash>.lnk)
+    if env.get("NIMBUS_DATA"):
+        import win_proc
+        sfx = win_proc.instance_suffix(env["NIMBUS_DATA"])
+    return Path(base) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup" / ("Nimbus%s.lnk" % sfx)
 
 
 def autostart_enabled(env=None) -> bool:
     return startup_lnk(env).exists()
 
 
-def _ps_quote(s: str) -> str:
-    return "'" + s.replace("'", "''") + "'"
+try:  # winfix-r2:quoting  (bar.py imports this module before it puts the repo root on sys.path)
+    from win_ps import ps_quote as _ps_quote
+except ImportError:
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    from win_ps import ps_quote as _ps_quote
 
 
 def shortcut_script(lnk: Path, target: str, args: str, workdir: str, icon: str | None) -> str:
@@ -73,10 +81,106 @@ def run_powershell(script: str, env=None, runner=subprocess.run, flags: int | No
         return False
 
 
-def set_autostart(on: bool, bar_py: Path, argv_extra: list[str], python: str, run: Callable[[str], bool],
-                  env=None) -> bool:
-    """Turn the Start-up shortcut on or off. `run(script)` executes PowerShell and says whether it worked.
-    Returns the state afterwards (True = starts with Windows)."""
+class ComShellLink:  # winfix-r4:lnk
+    """IShellLinkW + IPersistFile through ctypes: every string is UTF-16, unlike WScript.Shell (ANSI: an emoji becomes
+    "?" and U+201B becomes "'" in Arguments/WorkingDirectory). Windows only; raises OSError on any failed HRESULT."""
+
+    CLSID = "{00021401-0000-0000-C000-000000000046}"
+    IID_LINK = "{000214F9-0000-0000-C000-000000000046}"      # IShellLinkW
+    IID_FILE = "{0000010B-0000-0000-C000-000000000046}"      # IPersistFile
+    # vtable slots (IUnknown is 0..2)
+    GET_PATH, GET_DESC, SET_DESC, GET_WD, SET_WD, GET_ARGS, SET_ARGS, SET_ICON, SET_PATH = 3, 6, 7, 8, 9, 10, 11, 17, 20
+    LOAD, SAVE = 5, 6
+
+    @staticmethod
+    def _check(hr: int, what: str) -> None:
+        if hr < 0:   # HRESULT failure
+            raise OSError("%s failed (HRESULT 0x%08X)" % (what, hr & 0xFFFFFFFF))
+
+    def _with_link(self, fn):
+        import ctypes
+        from ctypes import wintypes
+        vp = ctypes.c_void_p
+
+        class GUID(ctypes.Structure):
+            _fields_ = [("a", wintypes.DWORD), ("b", wintypes.WORD), ("c", wintypes.WORD), ("d", ctypes.c_ubyte * 8)]
+
+        ole32 = ctypes.OleDLL("ole32")
+        hr = ole32.CoInitializeEx(None, 2)   # apartment; S_FALSE (already) and RPC_E_CHANGED_MODE both leave COM usable
+        inited = hr in (0, 1)
+
+        def guid(text):
+            g = GUID()
+            self._check(ole32.IIDFromString(ctypes.c_wchar_p(text), ctypes.byref(g)), "IIDFromString")
+            return g
+
+        def method(ptr, slot, *argtypes):
+            vtbl = ctypes.cast(ctypes.cast(ptr, ctypes.POINTER(vp))[0], ctypes.POINTER(vp))
+            return ctypes.WINFUNCTYPE(ctypes.c_long, vp, *argtypes)(vtbl[slot])
+
+        link, pf = vp(), vp()
+        try:
+            self._check(ole32.CoCreateInstance(ctypes.byref(guid(self.CLSID)), None, 1, ctypes.byref(guid(self.IID_LINK)),
+                                               ctypes.byref(link)), "CoCreateInstance(ShellLink)")
+            self._check(method(link, 0, ctypes.POINTER(GUID), ctypes.POINTER(vp))(
+                link, ctypes.byref(guid(self.IID_FILE)), ctypes.byref(pf)), "QueryInterface(IPersistFile)")
+            return fn(ctypes, method, link, pf)
+        finally:
+            for ptr in (pf, link):
+                if ptr.value:
+                    try:
+                        method(ptr, 2)(ptr)   # Release (its HRESULT slot is really a ULONG; ignored)
+                    except Exception:  # noqa: BLE001
+                        pass
+            if inited:
+                ole32.CoUninitialize()
+
+    def write(self, lnk: str, target: str, args: str, workdir: str, icon: str | None, description: str = "") -> None:
+        def go(ctypes, method, link, pf):
+            wp = ctypes.c_wchar_p
+            self._check(method(link, self.SET_PATH, wp)(link, target), "SetPath")
+            self._check(method(link, self.SET_ARGS, wp)(link, args), "SetArguments")
+            self._check(method(link, self.SET_WD, wp)(link, workdir), "SetWorkingDirectory")
+            if description:
+                self._check(method(link, self.SET_DESC, wp)(link, description), "SetDescription")
+            if icon:
+                self._check(method(link, self.SET_ICON, wp, ctypes.c_int)(link, icon, 0), "SetIconLocation")
+            self._check(method(pf, self.SAVE, wp, ctypes.c_int)(pf, lnk, 1), "IPersistFile.Save")
+        self._with_link(go)
+
+    def read(self, lnk: str) -> tuple[str, str, str]:
+        """(target, arguments, working directory) as stored in the file."""
+        def go(ctypes, method, link, pf):
+            wp = ctypes.c_wchar_p
+            self._check(method(pf, self.LOAD, wp, ctypes.c_ulong)(pf, lnk, 0), "IPersistFile.Load")
+            out = []
+            for slot, extra in ((self.GET_PATH, True), (self.GET_ARGS, False), (self.GET_WD, False)):
+                buf = ctypes.create_unicode_buffer(32768)
+                if extra:   # GetPath(psz, cch, WIN32_FIND_DATAW*, flags): SLGP_RAWPATH = 4, no expansion
+                    fn = method(link, slot, ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_ulong)
+                    self._check(fn(link, ctypes.cast(buf, ctypes.c_void_p), 32768, None, 4), "GetPath")
+                else:
+                    fn = method(link, slot, ctypes.c_void_p, ctypes.c_int)
+                    self._check(fn(link, ctypes.cast(buf, ctypes.c_void_p), 32768), "GetArguments/GetWorkingDirectory")
+                out.append(buf.value)
+            return tuple(out)
+        return self._with_link(go)
+
+
+def _backend():  # winfix-r4:lnk  (tests replace this with a fake)
+    return ComShellLink()
+
+
+def _norm(p: str) -> str:
+    import ntpath
+    return ntpath.normcase(ntpath.normpath(p)) if p else ""
+
+
+def set_autostart(on: bool, bar_py: Path, argv_extra: list[str], python: str, run: Callable[[str], bool] | None = None,
+                  env=None, com=None) -> bool:
+    """Turn the Start-up shortcut on or off. The shortcut is written with IShellLinkW (UTF-16) and read back: target,
+    arguments and working directory must all match, else the file is removed and False is returned.
+    `run` is kept for callers; it is no longer used. Returns the state afterwards (True = starts with Windows)."""
     lnk = startup_lnk(env)
     if not on:
         try:
@@ -91,12 +195,25 @@ def set_autostart(on: bool, bar_py: Path, argv_extra: list[str], python: str, ru
         pyw = pyw.parent / "pythonw.exe"   # no console window at sign-in
     args = " ".join(['"%s"' % bar_py] + [a for a in argv_extra if a == "--no-voice"])
     ico = bar_py.parent / "nimbus.ico"
+    workdir = str(bar_py.parent.parent)
     try:
         lnk.parent.mkdir(parents=True, exist_ok=True)
     except OSError:
         return False
-    ok = run(shortcut_script(lnk, str(pyw), args, str(bar_py.parent.parent), str(ico) if ico.exists() else None))
-    return bool(ok) and lnk.exists()   # a script that failed must not pass for success because an old shortcut is there
+    try:   # winfix-r4:lnk
+        com = com or _backend()
+        com.write(str(lnk), str(pyw), args, workdir, str(ico) if ico.exists() else None, "Nimbus desktop assistant")
+        got = com.read(str(lnk))
+        good = (_norm(got[0]) == _norm(str(pyw)) and got[1] == args and _norm(got[2]) == _norm(workdir))
+    except Exception:  # noqa: BLE001  COM unavailable or a failed HRESULT: no shortcut we cannot vouch for
+        good = False
+    if not good:
+        try:
+            lnk.unlink()
+        except OSError:
+            pass
+        return False
+    return lnk.exists()
 
 
 # ---------------------------------------------------------------- one bar at a time

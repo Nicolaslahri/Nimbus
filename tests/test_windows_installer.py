@@ -119,5 +119,56 @@ class TestInstallerScripts(unittest.TestCase):
         self.assertNotRegex(iss, r'Type: filesandordirs; Name: "\{userappdata\}')
 
 
+class TestInstallerFixes(unittest.TestCase):
+    def setUp(self):
+        self.iss = (WIN / "nimbus.iss").read_text()
+        self.ps1 = (WIN / "install.ps1").read_text()
+
+    def test_stop_nimbus_matches_only_own_venv_python(self):
+        body = self.iss[self.iss.index("procedure StopNimbus"):self.iss.index("function PrepareToInstall")]
+        self.assertNotIn("*\\nimbus\\*", body)
+        self.assertNotIn("python*", body)
+        self.assertIn("StartsWith", body)
+        self.assertIn("nimbus\\venv\\Scripts\\", body)
+        self.assertIn("pythonw.exe", body)
+
+    def test_uninstall_removes_app_owned_files_not_settings(self):
+        for name in ("qml", "qmlcache", "state", "position.json", "*-errors.log*"):
+            self.assertIn('Name: "{localappdata}\\nimbus\\%s"' % name, self.iss)
+        self.assertNotIn('Name: "{localappdata}\\nimbus\\settings.json"', self.iss)  # only after asking
+        self.assertIn("DeleteFile(ExpandConstant('{localappdata}\\nimbus\\settings.json'))", self.iss)
+        self.assertLess(self.iss.index("MsgBox('Also delete"), self.iss.index("DeleteFile(ExpandConstant('{localappdata}"))
+
+    def test_prompt_names_where_settings_really_live(self):
+        import win_store
+        from unittest import mock
+        with mock.patch.object(win_store, "WIN", True), mock.patch.dict(
+                "os.environ", {"LOCALAPPDATA": "C:\\L", "APPDATA": "C:\\R"}, clear=False), \
+                mock.patch.dict("os.environ", {"NIMBUS_DATA": "", "NIMBUS_CONFIG": ""}):
+            self.assertTrue(win_store.cache_dir().startswith("C:\\L"))   # bar.py DATA: settings.json
+            self.assertTrue(win_store.config_dir().startswith("C:\\R"))  # memory
+        prompt = self.iss[self.iss.index("MsgBox('Also delete"):]
+        prompt = prompt[:prompt.index("mbConfirmation")]
+        self.assertIn("%LOCALAPPDATA%\\nimbus\\settings.json", prompt)
+        self.assertIn("%APPDATA%\\nimbus", prompt)
+        self.assertIn("%LOCALAPPDATA%\\nimbus\\settings.json", self.ps1)
+
+    def test_dry_run_never_overwrites_install_log(self):
+        self.assertIn("install-dry.log", self.ps1)
+        self.assertRegex(self.ps1, r"Start-Transcript -Path \$Log -Append")
+        self.assertNotIn("Start-Transcript -Path $Log -Force", self.ps1)
+
+    def test_ps_uninstall_cleans_app_owned_data(self):
+        for name in ("'qml'", "'qmlcache'", "'state'", "'position.json'", "*-errors.log*"):
+            self.assertIn(name, self.ps1)
+
+    def test_single_autostart(self):
+        i = self.ps1.index("if (-not $NoStartup -and -not $Elevated)")
+        block = self.ps1[i:i + 900]
+        self.assertIn("Unregister-ScheduledTask", block)
+        self.assertLess(block.index("Unregister-ScheduledTask"), block.index("Shortcut $StartupLnk"))
+        self.assertIn("Remove-Item -ErrorAction SilentlyContinue $StartupLnk", self.ps1)  # task replaces the shortcut
+
+
 if __name__ == "__main__":
     unittest.main()

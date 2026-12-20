@@ -5,8 +5,11 @@
 set -euo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-VENV="${NIMBUS_VENV:-$HOME/.local/share/nimbus/venv}"
-CONF="${XDG_CONFIG_HOME:-$HOME/.config}/nimbus"
+# NIMBUS_DATA / NIMBUS_CONFIG keep a second install apart from the real one (docs/WINDOWS.md)
+VENV="${NIMBUS_VENV:-${NIMBUS_DATA:+$NIMBUS_DATA/venv}}"
+VENV="${VENV:-$HOME/.local/share/nimbus/venv}"
+CONF="${NIMBUS_CONFIG:-${NIMBUS_DATA:+$NIMBUS_DATA/config}}"
+CONF="${CONF:-${XDG_CONFIG_HOME:-$HOME/.config}/nimbus}"
 UINPUT="${NIMBUS_UINPUT:-/dev/uinput}"
 LOG="${XDG_DATA_HOME:-$HOME/.local/share}/nimbus/install.log"
 DRY=0; VOICE=1

@@ -31,6 +31,9 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
+if str(ROOT) not in sys.path:  # winfix-r3:updater  `python -I updater.py` leaves the script dir off sys.path
+    sys.path.insert(0, str(ROOT))
+import win_store  # noqa: E402
 REPO = "Nicolaslahri/Nimbus"
 BRANCH = "main"
 VERSION_FILE = ROOT / ".version"
@@ -177,6 +180,247 @@ def _sha(p: Path) -> str:
         return ""
 
 
+def _data_dir() -> Path:
+    return Path(win_store.data_root() or (Path(os.environ.get("LOCALAPPDATA", "")) / "nimbus"))
+
+
+def _venv_dir() -> Path:
+    """The venv the installer made: NIMBUS_VENV, else <NIMBUS_DATA>/venv, else %LOCALAPPDATA%\\nimbus\\venv."""
+    return Path(win_store.venv_dir() or (_data_dir() / "venv"))
+
+
+def _venv_python(v: Path) -> Path:
+    return v / "Scripts" / "python.exe" if WIN else v / "bin" / "python"
+
+
+def _venv_side(v: Path) -> Path:
+    return v.with_name(v.name + ".new")
+
+
+def _venv_marker(v: Path) -> Path:
+    return v.with_name(v.name + ".pending")
+
+
+def _under(p: str | os.PathLike, root: Path) -> bool:
+    try:
+        a, b = os.path.normcase(os.path.abspath(str(p))), os.path.normcase(os.path.abspath(str(root)))
+    except (OSError, ValueError):
+        return False
+    return a == b or a.startswith(b.rstrip("\\/") + os.sep)
+
+
+def _own_pids() -> set:  # winfix-r4:updater
+    """This pid and its parent's (getppid raises on Windows once the parent is gone, as it is for the detached swapper)."""
+    out = {os.getpid()}
+    try:
+        out.add(os.getppid())
+    except OSError:
+        pass
+    return out
+
+
+def _log(line: str) -> None:  # winfix-r4:updater
+    try:
+        with open(win_store.log_path(), "a", encoding="utf-8") as f:
+            f.write(f"{time.strftime('%m-%d %H:%M:%S')} updater: {line}\n")
+    except OSError:
+        pass
+
+
+def _venv_in_use(v: Path) -> bool:  # winfix-r2:updater
+    """True when this process, or any other one, runs from venv `v` (its python.exe / pythonw.exe, or an argv[0] in
+    it). Windows lets os.replace rename a venv whose DLLs are loaded, which breaks the running Python's lazy imports,
+    so the swap must only happen when nothing is using it."""
+    if _under(sys.prefix, v) or _under(sys.executable, v):
+        return True
+    try:
+        import psutil
+    except ImportError:
+        psutil = None
+    if psutil is not None:
+        mine = _own_pids()  # winfix-r4:updater
+        for p in psutil.process_iter(["pid", "exe", "cmdline"]):
+            try:
+                if p.info["pid"] in mine:
+                    continue
+                cmd = p.info.get("cmdline") or []
+                if _under(p.info.get("exe") or "", v) or (cmd and _under(cmd[0], v)):
+                    return True
+            except (psutil.Error, OSError, ValueError):
+                continue
+        return False
+    try:  # no psutil: ask PowerShell for every process path  (winfix-r4:updater ExecutablePath only: a CommandLine
+        # holds the venv path of the swapper itself / its relaunch argv; skip own and parent pid)
+        r = subprocess.run(["powershell", "-NoProfile", "-Command",
+                            "Get-CimInstance Win32_Process | ForEach-Object { \"$($_.ProcessId)|$($_.ExecutablePath)\" }"],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        return _paths_use_venv(r.stdout, v)
+    except (OSError, subprocess.TimeoutExpired):
+        return True  # cannot tell: do not swap
+
+
+def _paths_use_venv(out: str, v: Path) -> bool:  # winfix-r4:updater
+    """`pid|exe` lines (PowerShell fallback): True when another process's exe is inside venv `v`."""
+    mine = {str(x) for x in _own_pids()}
+    for line in (out or "").splitlines():
+        pid, _, exe = line.strip().partition("|")
+        if pid in mine or not exe:
+            continue
+        if _under(exe, v):
+            return True
+    return False
+
+
+def apply_pending_venv() -> bool:
+    """Swap in the side venv a package update built (see _sync_packages). Only from a process that does not run from
+    that venv and only while no Nimbus process does (winfix-r2:updater): the daemon/bar never swaps its own venv, the
+    launcher does it before starting Python (`python updater.py --apply-pending`, see prelaunch()). When it cannot,
+    the swap stays pending and the next call tries again. True when swapped."""
+    if not WIN:
+        return False
+    v = _venv_dir()
+    marker, side, old = _venv_marker(v), _venv_side(v), v.with_name(v.name + ".old")
+    if old.exists() and not _venv_in_use(old):
+        shutil.rmtree(old, ignore_errors=True)  # leftover of an earlier swap
+    if not marker.exists():
+        return False
+    if not side.exists():
+        _unlink(marker)
+        return False
+    if _venv_in_use(v):
+        _log(f"venv swap deferred: {v} still in use")  # winfix-r4:updater
+        return False
+    shutil.rmtree(old, ignore_errors=True)
+    moved = False
+    try:
+        if v.exists():
+            os.replace(v, old)
+            moved = True
+        os.replace(side, v)
+    except OSError:
+        if moved and not v.exists():
+            try:
+                os.replace(old, v)
+            except OSError:
+                pass
+        return False
+    _unlink(marker)
+    shutil.rmtree(old, ignore_errors=True)
+    return True
+
+
+def _base_python(v: Path) -> str:  # winfix-r2:updater
+    """An interpreter that is not inside venv `v`: the `home` of its pyvenv.cfg, else the first python on PATH."""
+    try:
+        for line in (v / "pyvenv.cfg").read_text(encoding="utf-8-sig").splitlines():
+            k, _, val = line.partition("=")
+            if k.strip().lower() == "home":
+                for n in ("python.exe", "python"):
+                    if (Path(val.strip()) / n).exists():
+                        return str(Path(val.strip()) / n)
+    except OSError:
+        pass
+    return shutil.which("python") or shutil.which("py") or ""
+
+
+def prelaunch(run=None, relaunch: list[str] | None = None) -> bool:  # winfix-r2:updater
+    """For the launcher (bar.py start, the shortcut): run the pending venv swap from a base interpreter, before the
+    venv's Python is started. True when a swap ran. Never raises.
+    With `relaunch` (the launcher's own argv, when it itself runs from the venv and so cannot be swapped under):
+    a detached base Python waits for this process to exit, swaps, then starts `relaunch`; True means the caller
+    must exit now. winfix-r3:updater"""
+    if not WIN:
+        return False
+    v = _venv_dir()
+    if not _venv_marker(v).exists():
+        return False
+    if os.environ.get("NIMBUS_NO_PRELAUNCH"):  # winfix-r4:updater
+        _log("prelaunch skipped: NIMBUS_NO_PRELAUNCH is set, venv swap stays pending")
+        return False
+    py = _base_python(v)
+    if not py:
+        return False
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    try:
+        if relaunch:
+            env = dict(os.environ, NIMBUS_NO_PRELAUNCH="1")  # a swap that keeps failing must not loop
+            (run or subprocess.Popen)([py, "-I", str(Path(__file__).resolve()), "--apply-pending",
+                                       "--wait-pid", str(os.getpid()), "--"] + list(relaunch), env=env,
+                                      creationflags=flags | getattr(subprocess, "DETACHED_PROCESS", 0), close_fds=True)
+            return True
+        r = (run or subprocess.run)([py, "-I", str(Path(__file__).resolve()), "--apply-pending"], capture_output=True, text=True,
+                                    timeout=120, creationflags=flags)
+        return "venv: True" in (r.stdout or "")
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def _wait_pid(pid: int, timeout: float = 60.0) -> None:  # winfix-r3:updater
+    try:
+        import psutil
+    except ImportError:
+        time.sleep(3)
+        return
+    end = time.time() + timeout
+    while time.time() < end and psutil.pid_exists(pid):
+        time.sleep(0.2)
+
+
+def _unlink(p: Path) -> None:
+    try:
+        p.unlink()
+    except OSError:
+        pass
+
+
+def _sync_packages(root: Path | None = None) -> bool:
+    """Windows: install what windows/requirements*.txt (in `root`, the unpacked update; default the live copy) now
+    lists. Installing into the live venv fails while Python has PySide6's DLLs loaded, so a fresh side venv
+    (<venv>.new) is built and filled instead, then swapped in by the launcher before Python starts (prelaunch).
+    False when that failed, so the caller can abort instead of running new code on old packages; the live venv
+    is never touched."""
+    if not WIN:
+        return True
+    root = root or ROOT
+    v = _venv_dir()
+    uv, py = _data_dir() / "uv" / "uv.exe", _venv_python(v)
+    if not (uv.exists() and py.exists()):
+        return True
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    files = [root / "windows" / "requirements.txt"]
+    voice = subprocess.run([str(py), "-c", "import faster_whisper"], capture_output=True, creationflags=flags).returncode == 0
+    if voice:
+        files.append(root / "windows" / "requirements-voice.txt")
+    side = _venv_side(v)
+    shutil.rmtree(side, ignore_errors=True)
+    _unlink(_venv_marker(v))
+    side_py = _venv_python(side)
+    try:
+        r = subprocess.run([str(uv), "venv", "--python", str(py), "--seed", str(side)],
+                           capture_output=True, timeout=600, creationflags=flags)
+        ok = r.returncode == 0
+        for f in files if ok else ():
+            if f.exists():
+                r = subprocess.run([str(uv), "pip", "install", "--python", str(side_py), "-r", str(f)],
+                                   capture_output=True, timeout=1800, creationflags=flags)
+                if r.returncode != 0:
+                    ok = False
+                    break
+    except (OSError, subprocess.TimeoutExpired):
+        ok = False
+    if not ok:
+        shutil.rmtree(side, ignore_errors=True)
+        return False
+    try:
+        _venv_marker(v).write_text(side.name + "\n", encoding="utf-8")
+    except OSError:
+        shutil.rmtree(side, ignore_errors=True)
+        return False
+    apply_pending_venv()  # no-op while anything runs from the venv (always, from the daemon); the launcher's prelaunch() swaps
+    return True
+
+
 def _writable(p: Path) -> None:
     try:
         os.chmod(p, stat.S_IWRITE | stat.S_IREAD)
@@ -203,8 +447,80 @@ def _replace(src: Path, dst: Path, tries: int = 6) -> None:
         aside.unlink()
     except OSError:
         pass
-    os.replace(dst, aside)  # may raise: the caller rolls back
-    os.replace(src, dst)
+    os.replace(dst, aside)  # may raise: the caller defers the file to the next start or rolls back
+    try:
+        os.replace(src, dst)
+    except OSError:
+        try:
+            os.replace(aside, dst)  # never leave the target missing
+        except OSError:
+            pass
+        raise
+
+
+PENDING = ".update-pending"           # new copies of files that were locked, applied by apply_pending_files()
+
+
+def _pending_registry() -> Path:
+    return ROOT / (PENDING + ".json")
+
+
+def _pending_list() -> list[str]:
+    try:
+        v = json.loads(_pending_registry().read_text(encoding="utf-8"))
+        return [x for x in v if isinstance(x, str)] if isinstance(v, list) else []
+    except (OSError, ValueError):
+        return []
+
+
+def _pending_save(rels: list[str]) -> None:
+    if rels:
+        _pending_registry().write_text(json.dumps(rels), encoding="utf-8")
+    else:
+        _unlink(_pending_registry())
+
+
+def _clear_pending() -> None:
+    """Forget deferred files (an update that is being rolled back)."""
+    shutil.rmtree(ROOT / PENDING, ignore_errors=True)
+    _unlink(_pending_registry())
+
+
+def _replace_or_defer(src: Path, dst: Path) -> None:
+    """_replace; on Windows a file that stays locked (even rename fails) is not an error: the new copy is parked in
+    PENDING and swapped in by apply_pending_files() at the next start, when the old process no longer holds it."""
+    try:
+        _replace(src, dst)
+        return
+    except OSError:
+        if not WIN:
+            raise
+    rel = dst.relative_to(ROOT).as_posix()
+    stage = ROOT / PENDING / rel
+    stage.parent.mkdir(parents=True, exist_ok=True)
+    os.replace(src, stage)
+    rels = _pending_list()
+    if rel not in rels:
+        rels.append(rel)
+    _pending_save(rels)
+
+
+def apply_pending_files() -> int:
+    """Swap in files that were locked during an update. Returns how many were applied; the rest stay pending."""
+    rels, left, done = _pending_list(), [], 0
+    for rel in rels:
+        stage = ROOT / PENDING / rel
+        if not stage.exists():
+            continue
+        try:
+            _replace(stage, ROOT / rel)
+            done += 1
+        except OSError:
+            left.append(rel)
+    _pending_save(left)
+    if not left:
+        shutil.rmtree(ROOT / PENDING, ignore_errors=True)
+    return done
 
 
 def _manifest_files() -> set[str]:
@@ -218,10 +534,7 @@ def _cleanup_leftovers() -> None:
     """Remove what an earlier update left beside the files it replaced (.new staging files, .old files moved aside)."""
     for rel in _manifest_files():
         for suffix in (".old", ".new"):
-            try:
-                (ROOT / (rel + suffix)).unlink()
-            except OSError:
-                pass
+            _unlink(ROOT / (rel + suffix))
 
 
 def _write_atomic(p: Path, data: bytes, executable: bool = False) -> None:
@@ -231,6 +544,25 @@ def _write_atomic(p: Path, data: bytes, executable: bool = False) -> None:
     if executable:
         tmp.chmod(tmp.stat().st_mode | 0o111)
     _replace(tmp, p)  # a running reader sees the old or the new file, never half
+
+
+def _write_or_defer(p: Path, data: bytes, executable: bool = False) -> None:
+    """_write_atomic; on Windows a file that stays locked (even rename fails) is not an error: the new copy is parked in
+    PENDING and swapped in by apply_pending_files() at the next start, when the old process no longer holds it."""
+    try:
+        _write_atomic(p, data, executable)
+        return
+    except OSError:
+        if not WIN:
+            raise
+    rel = p.relative_to(ROOT).as_posix()
+    stage = ROOT / PENDING / rel
+    stage.parent.mkdir(parents=True, exist_ok=True)
+    stage.write_bytes(data)
+    rels = _pending_list()
+    if rel not in rels:
+        rels.append(rel)
+    _pending_save(rels)
 
 
 def _skipped(rel: str) -> bool:
@@ -353,6 +685,10 @@ def _pip_command() -> list[str] | None:
 def sync_packages(reqs: dict[str, list[str]], dirpath: Path) -> list[str]:
     """Install the changed package lists (from dirpath, where the new files wait). Voice lists only when voice is
     installed. Returns the names of the lists installed; raises UpdateError when pip fails."""
+    if WIN and reqs:  # winfix-r2:updater  a fresh side venv is filled and swapped in by the launcher (the live one has DLLs loaded)
+        if not _sync_packages(dirpath):
+            raise UpdateError("the new packages could not be installed; update not applied")
+        return sorted(reqs)
     cmd = _pip_command()
     if not cmd or not reqs:
         return []
@@ -408,6 +744,8 @@ def _restore(backup: Path) -> None:
             pass
     for rel in meta.get("saved", []):
         src = backup / "files" / rel
+        if src.is_file() and _sha(ROOT / rel) == _sha(src):
+            continue  # never changed (a locked file that was deferred to the next start): nothing to put back
         if src.is_file():
             _write_atomic(ROOT / rel, src.read_bytes(), os.access(src, os.X_OK))
     for name, target in (("version", VERSION_FILE), ("files", MANIFEST), ("hashes", HASHES)):
@@ -518,7 +856,7 @@ def _apply_copy(sha: str, repo: str, res: dict | None = None) -> None:
     (STATE / "journal.json").write_text(json.dumps({"to": sha, "from": meta["from"]}), encoding="utf-8")
     try:
         for rel in changed + added:
-            _write_atomic(ROOT / rel, files[rel][0], files[rel][1])
+            _write_or_defer(ROOT / rel, files[rel][0], files[rel][1])
         for rel in removed:
             try:
                 (ROOT / rel).unlink()
@@ -528,6 +866,7 @@ def _apply_copy(sha: str, repo: str, res: dict | None = None) -> None:
         _write_atomic(HASHES, json.dumps({r: hashlib.sha256(v[0]).hexdigest() for r, v in files.items()}).encode())
         _write_atomic(VERSION_FILE, (sha + "\n").encode())
     except BaseException as e:
+        _clear_pending()
         _restore(cur_dir)
         shutil.rmtree(cur_dir, ignore_errors=True)
         (STATE / "journal.json").unlink(missing_ok=True)
@@ -584,6 +923,8 @@ def _apply_git(branch: str, res: dict) -> bool:
 # ---------------------------------------------------------------- entry points
 def _config_path() -> Path:
     """Where the daemon keeps config.json: %APPDATA%\\nimbus on Windows, $XDG_CONFIG_HOME/nimbus elsewhere."""
+    if win_store.data_root() or os.environ.get("NIMBUS_CONFIG", "").strip():
+        return Path(win_store.config_dir()) / "config.json"
     if sys.platform.startswith("win"):
         return Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming") / "nimbus" / "config.json"
     return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "nimbus" / "config.json"
@@ -595,6 +936,9 @@ def check_and_apply(cfg: dict) -> str:
     LAST.clear()
     LAST.update(status="current")
     m = mode(cfg)
+    applied = 0
+    if m == "copy":  # leftovers of an earlier update: locked files and the side venv
+        applied = apply_pending_files() + int(apply_pending_venv())
     repo, branch = cfg.get("update_repo", REPO), cfg.get("update_branch", BRANCH)
     try:
         check_inputs(repo, branch)
@@ -610,7 +954,7 @@ def check_and_apply(cfg: dict) -> str:
             LAST.update(status="rolled_back", message=f"An interrupted update to {undone} was undone.")
         sha = latest(repo, branch)
         if sha == version():
-            return ""
+            return "pending" if applied else ""
         LAST["version"] = sha
         with _Lock():
             _apply_copy(sha, repo, LAST)
@@ -653,7 +997,17 @@ if __name__ == "__main__":  # python updater.py [--check | --rollback]
         cfg = json.loads(_config_path().read_text(encoding="utf-8-sig"))
     except (OSError, ValueError):
         pass
-    if "--rollback" in sys.argv:
+    if "--apply-pending" in sys.argv:  # before the daemon starts: swap in the side venv and locked files
+        if "--wait-pid" in sys.argv:  # winfix-r3:updater  the launcher that started us is about to exit
+            _wait_pid(int(sys.argv[sys.argv.index("--wait-pid") + 1]))
+        swapped = apply_pending_venv()
+        print("venv:", swapped, "| files:", apply_pending_files())
+        if not swapped and _venv_marker(_venv_dir()).exists():  # winfix-r4:updater
+            _log("--apply-pending: venv False but the pending marker remains")
+        if "--" in sys.argv[1:] and sys.argv[sys.argv.index("--") + 1:]:  # then start the launcher again
+            subprocess.Popen(sys.argv[sys.argv.index("--") + 1:], close_fds=True,
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "DETACHED_PROCESS", 0))
+    elif "--rollback" in sys.argv:
         print("restored", rollback() or "nothing (no backup)")
     elif "--check" in sys.argv:
         try:

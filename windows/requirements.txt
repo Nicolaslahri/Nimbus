@@ -24,6 +24,7 @@ winrt-Windows.Storage.Streams>=2.0; sys_platform == "win32"          # album art
 winrt-Windows.Devices.Radios>=2.0; sys_platform == "win32"           # Bluetooth / Wi-Fi radios
 winrt-Windows.UI.Notifications>=2.0; sys_platform == "win32"         # in-process toasts (PowerShell fallback without it)
 winrt-Windows.UI.Notifications.Management>=2.0; sys_platform == "win32"  # reading the notification list
+winrt-Windows.ApplicationModel>=2.0; sys_platform == "win32"      # app names of the notifications read
 winrt-Windows.Data.Xml.Dom>=2.0; sys_platform == "win32"
 
 # Optional, not installed by default:

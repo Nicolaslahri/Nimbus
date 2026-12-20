@@ -12,7 +12,7 @@ from PIL import Image, ImageDraw
 
 import video
 
-LIBRARY = Path.home() / "Videos" / "Nimbus" / "LUTs"
+LIBRARY = Path(video.user_folder("Videos")) / "Nimbus" / "LUTs"  # winfix-r2:onedrive
 LOOKS = ("teal-orange", "warm", "cool", "film fade", "bleach bypass", "b&w", "matte")
 CAMERAS = {"s-log3": "Sony", "apple log": "Apple", "d-log": "DJI", "v-log": "Panasonic",
            "f-log": "Fuji", "blackmagic": "Blackmagic"}

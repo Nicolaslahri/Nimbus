@@ -1,6 +1,7 @@
 """Screenshot tools: capture adapters (Linux, Windows mocked, macOS), annotation, stitching, sharing and spoken forms.
 
 Nothing here touches the real screen, clipboard, network or the running Nimbus: every tool call is mocked."""
+import os as _os, sys as _sys; [_sys.path.insert(0, _p) for _p in (_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))), _os.path.join(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))), "windows"), _os.path.join(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))), "voice")) if _p not in _sys.path]  # noqa: E402  winfix-r4:overlay-tests script mode `python tests\x.py` needs the repo on sys.path
 import base64
 import io
 import json

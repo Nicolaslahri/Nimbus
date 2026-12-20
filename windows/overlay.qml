@@ -42,6 +42,8 @@ Item {
     property var stepIcons: ({})          // step id -> icon, so a target knows whether its step clicks or types
     // A click on a drawing dismisses it (a small hit window per drawing, windows/overlay_hits.py), and the last
     // one clicked away tells the daemon, like the Linux bar.
+    // A click on a drawing (a small hit window per drawing, windows/overlay_hits.py) dismisses it, like on Linux.
+    function drawingExpired(id) { try { if (typeof bridge !== "undefined" && bridge) bridge.drawingGone(id, false) } catch (e) {} }  // winfix-r4:overlay-tests  safe once the window's context is gone (monitor change)
     function dismissDrawing(id) {
         removeDrawing(id)
         bridge.drawingGone(id, true)  // the bar tells the daemon when the last one is clicked away
@@ -169,7 +171,7 @@ Item {
             d: JSON.parse(json)
             family: "Segoe UI"
             mono: "Consolas"; serif: "Georgia"; stroke: 4; circleRadius: 40
-            onExpired: { root.removeDrawing(d.id); bridge.drawingGone(d.id, false) }
+            onExpired: { const did = d.id; root.removeDrawing(did); root.drawingExpired(did) }  // winfix-r2:draw read the id before the delegate goes; winfix-r4:overlay-tests `bridge` is not in scope inside the delegate, so go through root
         }
     }
 

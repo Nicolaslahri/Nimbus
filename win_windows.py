@@ -261,6 +261,60 @@ def desktop_count() -> int | None:
         return None
 
 
+def _com_init() -> None:
+    try:
+        import comtypes
+        comtypes.CoInitialize()
+    except Exception:  # noqa: BLE001  already joined, or comtypes missing
+        pass
+
+
+def window_desktop(hwnd: int) -> int | None:  # winfix-r2:windows-desktops
+    """The number (1-based) of the virtual desktop a window lives on, or None when pyvda cannot say."""
+    try:
+        _com_init()
+        from pyvda import AppView
+        return int(AppView(int(hwnd)).desktop.number)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def move_to_desktop(hwnd: int, n: int, follow: bool = False) -> str:  # winfix-r2:windows-desktops
+    """Move a window to virtual desktop N (made if missing) and check it really got there. The user stays on the
+    desktop they were on unless `follow`. Raises RuntimeError when the window did not end up on N."""
+    try:
+        _com_init()
+        from pyvda import AppView, VirtualDesktop, get_virtual_desktops
+        before = current_desktop(0)
+        while len(get_virtual_desktops()) < n:
+            VirtualDesktop.create()
+        AppView(int(hwnd)).move(VirtualDesktop(n))
+    except Exception as e:  # noqa: BLE001
+        raise RuntimeError(f"could not move the window to desktop {n}: {e}") from e
+    now = window_desktop(hwnd)
+    if now is not None and now != n:
+        raise RuntimeError(f"the window is still on desktop {now}, not {n}")
+    if follow:
+        switch_desktop(n)
+    else:
+        after = current_desktop(0)
+        if before and after and after != before:  # some builds follow a moved window: put the user back
+            switch_desktop(before)
+    return f"Moved to desktop {n}" + (" and switched there" if follow else "")
+
+
+def switch_desktop(n: int) -> str:  # winfix-r2:windows-desktops
+    """Go to virtual desktop N (made if missing) and check that it is the one in front."""
+    import desktop
+    r = desktop._win_switch_desktop(n)
+    if r != "ok":
+        raise RuntimeError(str(r).removeprefix("FAILED: "))
+    now = current_desktop(0)
+    if now is not None and now != n:
+        raise RuntimeError(f"still on desktop {now}, could not switch to {n}")
+    return f"Desktop {n}"
+
+
 # ---------------------------------------------------------------- windows
 
 _GWL_EXSTYLE = -20
@@ -284,9 +338,11 @@ def _rect(a, hwnd) -> tuple[int, int, int, int]:
     return r.left, r.top, r.right, r.bottom
 
 
-def list_windows(include_minimized: bool = False) -> list[dict]:
+def list_windows(include_minimized: bool = False, all_desktops: bool = False) -> list[dict]:
     """Top-level windows the user can see, front to back. `recent` is 0 for the one in front. With
-    include_minimized the minimised ones are listed too (at 0,0 / 0x0) so "open X" can find and restore them."""
+    include_minimized the minimised ones are listed too (at 0,0 / 0x0) so "open X" can find and restore them.
+    With all_desktops the windows on other virtual desktops (cloaked by the shell) are listed too, with their own
+    desktop number in `workspace`."""
     a = _api()
     fg = a.u.GetForegroundWindow()
     desk = current_desktop()
@@ -302,8 +358,13 @@ def list_windows(include_minimized: bool = False) -> list[dict]:
                 return True
             cloaked.value = 0  # on another virtual desktop, or a suspended UWP shell window: not on screen
             a.dwm.DwmGetWindowAttribute(hwnd, _DWMWA_CLOAKED, a.ctypes.byref(cloaked), 4)
+            wdesk = desk
             if cloaked.value:
-                return True
+                if not all_desktops:
+                    return True
+                wdesk = window_desktop(hwnd)  # winfix-r2:windows-desktops
+                if wdesk is None or wdesk == desk:  # no answer, or a suspended UWP shell window on this desktop
+                    return True
             ex = a.u.GetWindowLongW(hwnd, _GWL_EXSTYLE)
             if ex & _WS_EX_TOOLWINDOW and not ex & _WS_EX_APPWINDOW:  # floating palettes, tooltips, overlays
                 return True
@@ -322,7 +383,7 @@ def list_windows(include_minimized: bool = False) -> list[dict]:
             exe = exe_of_pid(pid)
             # EnumWindows walks top to bottom, so the order is a usable "how recently in front".
             out.append({"address": str(int(hwnd or 0)), "class": cls, "title": title, "at": at, "size": size,
-                        "workspace": str(desk) if desk else "", "app": app_name(exe, cls, title), "exe": exe,
+                        "workspace": str(wdesk) if wdesk else "", "app": app_name(exe, cls, title), "exe": exe,
                         "pid": pid, "minimized": icon, "maximized": bool(a.u.IsZoomed(hwnd)),
                         "recent": 0 if hwnd == fg else min(99, 1 + len(out))})
         except Exception:  # noqa: BLE001  an exception escaping a ctypes callback returns FALSE and ends the walk
@@ -332,14 +393,15 @@ def list_windows(include_minimized: bool = False) -> list[dict]:
     return out
 
 
-def find_window(target: str, include_minimized: bool = True, skip_pids: set[int] | None = None) -> dict | None:
+def find_window(target: str, include_minimized: bool = True, skip_pids: set[int] | None = None,
+                all_desktops: bool = False) -> dict | None:
     """Best window for a spoken app name: program name (exact beats partial), then class, then title."""
     want = _norm(target)
     if not want:
         return None
     wants = aliases_for(want)
     best = None
-    for w in list_windows(include_minimized):
+    for w in (list_windows(include_minimized, True) if all_desktops else list_windows(include_minimized)):
         if skip_pids and w.get("pid") in skip_pids:
             continue
         exe = _norm(w.get("exe", "").lower().removesuffix(".exe"))

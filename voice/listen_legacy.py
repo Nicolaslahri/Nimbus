@@ -29,7 +29,9 @@ if WIN:  # the bar reads our output as UTF-8; the Windows default code page woul
         _s.reconfigure(encoding="utf-8")
 
 # The venv the installer made (CUDA libraries for faster-whisper live in it); an older location as fallback.
+NIMBUS_DATA = os.path.abspath(os.path.expanduser(os.environ["NIMBUS_DATA"])) if os.environ.get("NIMBUS_DATA", "").strip() else ""
 VENVS = (os.environ.get("NIMBUS_VENV", ""),
+         os.path.join(NIMBUS_DATA, "venv") if NIMBUS_DATA else "",
          os.path.join(os.environ.get("LOCALAPPDATA", ""), "nimbus", "venv") if WIN else "",
          os.path.expanduser("~/.local/share/nimbus/venv"),
          os.path.expanduser("~/AI/caller/.venv"))
@@ -59,8 +61,13 @@ except ImportError:  # an old install without converse.py: no barge-in, everythi
     BargeInDetector = None
 
 out_lock = threading.Lock()
-VLOG = os.path.join(os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "nimbus") if WIN
-                    else os.environ.get("XDG_CACHE_HOME", os.path.expanduser("~/.cache")), "nimbus-voice.log")
+if NIMBUS_DATA:
+    _VDIR = NIMBUS_DATA
+elif WIN:
+    _VDIR = os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "nimbus")
+else:
+    _VDIR = os.environ.get("XDG_CACHE_HOME", os.path.expanduser("~/.cache"))
+VLOG = os.path.join(_VDIR, "nimbus-voice.log")
 
 
 def vlog(msg):
@@ -132,8 +139,14 @@ try:
                 print(f"GPU speech model failed, using the CPU: {e}", file=sys.stderr)
         if model is None:
             model = _load(os.environ.get("NIMBUS_WHISPER", "small"), "cpu", "int8")
+            print(win_mic.stt_banner("cpu", os.environ.get("NIMBUS_WHISPER", "small"), "int8"), file=sys.stderr, flush=True)
+        else:
+            print(win_mic.stt_banner("cuda", os.environ.get("NIMBUS_WHISPER", "large-v3-turbo"), "float16", win_mic.gpu_name()),
+                  file=sys.stderr, flush=True)
     else:
         model = _load(os.environ.get("NIMBUS_WHISPER", "large-v3-turbo"), "cuda", "float16")
+        print(f"Speech-to-text on GPU (CUDA): model {os.environ.get('NIMBUS_WHISPER', 'large-v3-turbo')}, compute type float16",
+              file=sys.stderr, flush=True)
 except Exception as e:  # noqa: BLE001
     say(error=f"speech model failed to load: {e}", ev="status", kind="model_download",
         text="The speech model could not start.")

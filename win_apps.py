@@ -25,7 +25,7 @@ class Entry(NamedTuple):
     target: str
 
 
-_cache: dict = {"at": 0.0, "entries": []}
+_cache: dict = {"at": 0.0, "entries": [], "busy": False, "done": None}
 _lock = threading.Lock()
 
 # Start Menu clutter that is never what somebody asks to open.
@@ -97,9 +97,14 @@ def index(force: bool = False) -> list[Entry]:
     with _lock:
         if not force and _cache["entries"] and time.time() - _cache["at"] < TTL:
             return _cache["entries"]
-        entries = merge(lnk_entries(_roots()), _start_apps())
+    # winfix-r3:misc  build outside the lock (Get-StartApps can take 20 s); swap the result in
+    entries = merge(lnk_entries(_roots()), _start_apps())
+    with _lock:
         _cache.update(at=time.time(), entries=entries)
-        return entries
+    return entries
+
+
+_ALIASES = {"obs": "obs studio", "vscode": "visual studio code", "vs code": "visual studio code"}
 
 
 def match(want: str, entries: list[Entry]) -> Entry | None:
@@ -107,13 +112,16 @@ def match(want: str, entries: list[Entry]) -> Entry | None:
     w = norm(want)
     if not w or not entries:
         return None
+    w = _ALIASES.get(w, w)  # winfix-r2:apps-keys  "obs" is OBS Studio, never Obsidian
     toks = w.split()
     best: tuple[float, Entry] | None = None
     for e in entries:
         n = norm(e.name)
         if n == w:
             s = 100.0
-        elif re.search(rf"\b{re.escape(w)}", n):  # starts a word: shorter names (nearer the exact one) win
+        elif re.search(rf"\b{re.escape(w)}\b", n):  # a whole word of the name ("obs" in "obs studio")
+            s = 90 - len(n) * 0.1
+        elif len(w) >= 4 and re.search(rf"\b{re.escape(w)}", n):  # starts a word: shorter names (nearer the exact one) win
             s = 80 - len(n) * 0.1
         elif w in n:
             s = 60 - len(n) * 0.1
@@ -135,5 +143,44 @@ def launch_command(e: Entry) -> str:
     return f'start "" "{e.target}"'
 
 
+def _refresh_bg() -> threading.Event:  # winfix-r4:models-sys
+    """Start (once) a background rebuild of the index; the returned event is set when it has finished."""
+    with _lock:
+        ev = _cache.get("done")
+        if _cache.get("busy") and ev is not None:
+            return ev
+        ev = threading.Event()
+        _cache.update(busy=True, done=ev)
+
+    def work() -> None:
+        try:
+            index(force=True)
+        except Exception:  # noqa: BLE001
+            pass
+        finally:
+            with _lock:
+                _cache["busy"] = False
+            ev.set()
+    threading.Thread(target=work, daemon=True).start()
+    return ev
+
+
 def find(want: str) -> Entry | None:
-    return match(want, index())
+    """winfix-r4:models-sys  never builds the index itself (Get-StartApps takes ~3 s): a stale index answers at once
+    while a background build refreshes it; with no index at all the Start Menu .lnk files (a fast folder walk) answer,
+    and only a name found nowhere there waits for the one background build, which also covers Store apps."""
+    with _lock:
+        entries, at = _cache["entries"], _cache["at"]
+    if entries:
+        if time.time() - at >= TTL:
+            _refresh_bg()
+        return match(want, entries)
+    done = _refresh_bg()
+    quick = lnk_entries(_roots())
+    hit = match(want, quick)
+    if hit:
+        return hit
+    done.wait(30)
+    with _lock:
+        entries = _cache["entries"]
+    return match(want, entries)

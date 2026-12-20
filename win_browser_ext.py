@@ -22,10 +22,11 @@ BROWSERS = (
 _BY_KEY = {b[0]: b for b in BROWSERS}
 
 
-def _reg_value(root, path: str, name: str = ""):
-    """A registry string value, or None. Never raises."""
+def _reg_value(hive: str, path: str, name: str = ""):
+    """A registry string value (hive is "HKCU" or "HKLM"), or None. Never raises. Injectable as the `reg` argument."""
     try:
         import winreg
+        root = {"HKCU": winreg.HKEY_CURRENT_USER, "HKLM": winreg.HKEY_LOCAL_MACHINE}[hive]
         with winreg.OpenKey(root, path) as k:
             return winreg.QueryValueEx(k, name)[0]
     except Exception:  # noqa: BLE001
@@ -37,9 +38,13 @@ def _info(key: str, exe: str) -> dict:
     return {"key": key, "name": b[1], "exe": exe, "page": b[3]}
 
 
-def installed(env: dict | None = None) -> list[dict]:
-    """Installed Chromium browsers, in preference order (Chrome, Edge, Brave, ...), each once."""
+def installed(env: dict | None = None, reg=None) -> list[dict]:
+    """Installed Chromium browsers, in preference order (Chrome, Edge, Brave, ...), each once.
+
+    env: environment mapping (default os.environ). reg: registry reader reg(hive, path, name) -> str | None
+    (default the real registry); pass `lambda *a: None` to ignore the registry."""
     env = os.environ if env is None else env
+    reg = _reg_value if reg is None else reg
     bases = [env.get(k, "") for k in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA")]
     found = []
     for key, _n, exe, _p, _ids, sub in BROWSERS:
@@ -49,39 +54,31 @@ def installed(env: dict | None = None) -> list[dict]:
             if f and os.path.isfile(f):
                 hit = f
                 break
-        if hit is None:  # App Paths: covers installs on another drive or in a custom folder
-            try:
-                import winreg
-                for root in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
-                    v = _reg_value(root, rf"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{exe}")
-                    if v and os.path.isfile(str(v).strip('"')) and key != "chromium":
-                        hit = str(v).strip('"')
-                        break
-            except Exception:  # noqa: BLE001
-                pass
+        if hit is None and key != "chromium":  # App Paths: covers installs on another drive or in a custom folder
+            for hive in ("HKCU", "HKLM"):
+                v = reg(hive, rf"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{exe}", "")
+                if v and os.path.isfile(str(v).strip('"')):
+                    hit = str(v).strip('"')
+                    break
         if hit:
             found.append(_info(key, hit))
     return found
 
 
-def default_key() -> str | None:
+def default_key(reg=None) -> str | None:
     """Key of the user's default web browser when it is one of ours, from the https UserChoice ProgId."""
-    try:
-        import winreg
-        pid = _reg_value(winreg.HKEY_CURRENT_USER, r"SOFTWARE\Microsoft\Windows\Shell\Associations\UrlAssociations"
-                         r"\https\UserChoice", "ProgId")
-    except Exception:  # noqa: BLE001
-        return None
+    reg = _reg_value if reg is None else reg
+    pid = reg("HKCU", r"SOFTWARE\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice", "ProgId")
     for key, _n, _e, _p, ids, _s in BROWSERS:
         if pid and any(str(pid).startswith(i) for i in ids):
             return key
     return None
 
 
-def pick(browsers: list[dict] | None = None, default: str | None = None) -> dict | None:
+def pick(browsers: list[dict] | None = None, default: str | None = None, env: dict | None = None, reg=None) -> dict | None:
     """The browser to set the extension up in: the user's default when it is Chromium-based, else the first installed."""
-    bs = installed() if browsers is None else browsers
-    d = default_key() if default is None else default
+    bs = installed(env, reg) if browsers is None else browsers
+    d = default_key(reg) if default is None else default
     for b in bs:
         if b["key"] == d:
             return b

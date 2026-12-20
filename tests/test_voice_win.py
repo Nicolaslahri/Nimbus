@@ -178,6 +178,22 @@ class T(unittest.TestCase):
         wa.pick_whisper(Ct, lambda n, d, c: loaded.append((n, d, c)), np, {"NIMBUS_WHISPER": "base"}, print)
         self.assertEqual(loaded, [("base", "cpu", "int8")])
 
+    def test_stt_banner(self):
+        g = wa.stt_banner("cuda", "large-v3-turbo", "float16", "NVIDIA GeForce RTX 3060 Laptop GPU")
+        self.assertIn("GPU (NVIDIA GeForce RTX 3060 Laptop GPU, CUDA)", g)
+        self.assertIn("large-v3-turbo", g)
+        self.assertIn("float16", g)
+        self.assertIn("CUDA device", wa.stt_banner("cuda", "m", "int8"))
+        c = wa.stt_banner("cpu", "small", "int8")
+        self.assertEqual(c, "Speech-to-text on CPU: model small, compute type int8")
+
+    def test_gpu_name(self):
+        ok = lambda *a, **k: types.SimpleNamespace(stdout="NVIDIA GeForce RTX 3060\n")
+        self.assertEqual(wa.gpu_name(ok), "NVIDIA GeForce RTX 3060")
+        def boom(*a, **k):
+            raise FileNotFoundError("nvidia-smi")
+        self.assertEqual(wa.gpu_name(boom), "")
+
 
 if __name__ == "__main__":
     unittest.main()

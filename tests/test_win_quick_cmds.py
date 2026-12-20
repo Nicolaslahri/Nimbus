@@ -24,8 +24,10 @@ class WinQuick(unittest.TestCase):
         procs = [proc("a.exe", 3 * 2**30, 40), proc("a.exe", 2**30, 0), proc("b.exe", 500 * 2**20, 80),
                  proc("System Idle Process", 0, 400)]
         fake = types.SimpleNamespace(process_iter=lambda attrs: procs, cpu_count=lambda: 4, Error=OSError)
+        import win_sysinfo
         with mock.patch.object(quick, "WIN", True), mock.patch.dict(sys.modules, {"psutil": fake}), \
-                mock.patch.object(quick.time, "sleep"):
+                mock.patch.object(win_sysinfo, "cpu_ram_users", return_value=[]), \
+                mock.patch.object(quick.time, "sleep"):  # winfix-r3:tests force the psutil path: real ntdll answers on Windows
             self.assertEqual(quick.top_users("ram", 2), [("a", "4.0 GB"), ("b", "500 MB")])
             self.assertEqual(quick.top_users("cpu", 2), [("b", "20%"), ("a", "10%")])
 

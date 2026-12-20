@@ -26,7 +26,8 @@ ShellRoot {
     readonly property bool iconFont: Qt.fontFamilies().includes("Material Symbols Rounded")
     readonly property string home: Quickshell.env("HOME")
     readonly property string shellDir: Quickshell.shellDir
-    readonly property string stateDir: home + "/.local/state/nimbus"
+    readonly property string dataOverride: Quickshell.env("NIMBUS_DATA") || ""   // a separate install (docs/WINDOWS.md)
+    readonly property string stateDir: dataOverride !== "" ? dataOverride + "/state" : home + "/.local/state/nimbus"
 
     // ---- settings (persisted)
     property string model: "claude-sonnet-5-5"

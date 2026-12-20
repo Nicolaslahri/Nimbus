@@ -3,3 +3,5 @@ __pycache__/
 extension/node_modules/
 extension/dist/
 dist/
+extension/nimbus-secret.json
+windows/fonts/

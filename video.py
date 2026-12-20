@@ -23,6 +23,8 @@ import tempfile
 import threading
 import time
 
+import win_store
+
 WIN = sys.platform == "win32"
 MAC = sys.platform == "darwin"
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -82,13 +84,8 @@ def _find_ffmpeg() -> str:
 
 def user_folder(name: str) -> str:
     """Videos / Downloads / Desktop / Pictures: on Windows wherever the shell put it (OneDrive moves them)."""
-    if WIN:
-        try:
-            import winsys
-            return winsys.known_folder(name)
-        except Exception:  # noqa: BLE001
-            pass
-    return os.path.join(os.path.expanduser("~"), name)
+    import known_folders  # winfix-r2:onedrive
+    return known_folders.get(name)
 
 
 @contextlib.contextmanager
@@ -203,9 +200,10 @@ def photo_source(file, title):
         if not file and is_photo(path) and path.is_file():
             return str(path.absolute())
     matches = set()
-    for folder in ("Pictures","Pictures/Screenshots","Downloads","Desktop"):
+    pics = user_folder("Pictures")  # winfix-r2:onedrive
+    for folder in (pics, os.path.join(pics, "Screenshots"), user_folder("Downloads"), user_folder("Desktop")):
         try:
-            for path in (Path.home()/folder).iterdir():
+            for path in Path(folder).iterdir():
                 if not is_photo(path):
                     continue
                 if (path.name == file if file else path.name.casefold() in title.casefold()) and path.is_file():
@@ -549,10 +547,10 @@ def trim(src: str, start, end=None, progress=None, stopped=None) -> dict:
     info = probe(src)
     a = seconds(start)
     b = seconds(end) if end not in (None, "") else info["duration"]
+    if a >= info["duration"]:  # winfix-r2:tests-premiere: check first, else a start past the end reads "end before start"
+        raise VideoError(f"the video is only {fmt_time(info['duration'])} long")
     if b <= a:
         raise VideoError("the end is before the start")
-    if a >= info["duration"]:
-        raise VideoError(f"the video is only {fmt_time(info['duration'])} long")
     b = min(b, info["duration"])
     out = out_path(src, "trimmed")
     venc = (video_codec() + COMMON_OUT) if info["has_video"] else []
@@ -624,7 +622,7 @@ def remove_silence(src: str, sensitivity: str = "normal", pad: float = 0.15, dry
 
 def venv_python() -> str:
     """A Python with faster-whisper: the voice venv the bar uses, else this one."""
-    cands = [os.environ.get("NIMBUS_VENV", "")]
+    cands = [os.environ.get("NIMBUS_VENV", ""), win_store.venv_dir()]
     if WIN:
         cands += [os.path.join(os.environ.get("LOCALAPPDATA", ""), "Nimbus", "venv"), os.path.join(os.environ.get("APPDATA", ""), "nimbus", "venv")]
     else:
@@ -640,8 +638,11 @@ def venv_python() -> str:
 
 
 def _cache_dir() -> str:
-    base = os.environ.get("LOCALAPPDATA") if WIN else os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
-    d = os.path.join(base or os.path.expanduser("~"), "nimbus", "transcripts")
+    if win_store.data_root():
+        d = os.path.join(win_store.cache_dir(), "transcripts")
+    else:
+        base = os.environ.get("LOCALAPPDATA") if WIN else os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
+        d = os.path.join(base or os.path.expanduser("~"), "nimbus", "transcripts")
     os.makedirs(d, exist_ok=True)
     return d
 

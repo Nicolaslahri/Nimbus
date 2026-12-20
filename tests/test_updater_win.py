@@ -9,7 +9,9 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent))   # test_updater: the fake GitHub
 import updater  # noqa: E402
+import test_updater as tu  # noqa: E402
 
 
 def make_zip(files: dict) -> bytes:
@@ -64,6 +66,275 @@ class UpdaterTest(unittest.TestCase):
         with mock.patch.object(updater, "WIN", False), mock.patch("os.replace", side_effect=PermissionError):
             with self.assertRaises(PermissionError):
                 updater._replace(self.root / "x", self.root / "y")
+
+
+class WinDefer(tu.UpdaterTests):
+    """A file that stays locked is parked and swapped in at the next start (winfix-r2:updater), inside the journalled update flow."""
+
+    def _lock(self, name):
+        real = updater._replace
+        self.locked = True
+
+        def flaky(src, dst, tries=6):
+            if self.locked and dst.name == name and dst.parent == self.root:
+                raise PermissionError(32, "WinError 32")
+            return real(src, dst, tries)
+        return mock.patch.object(updater, "_replace", flaky)
+
+    def test_locked_file_is_deferred_on_windows(self):
+        v2 = self.fake.commit({"a.py": "A = 2\n", "b.txt": "b2\n"})
+        with self._lock("b.txt"), mock.patch.object(updater, "WIN", True):
+            self.assertEqual(self.run_update(), v2[:7], updater.LAST)
+            self.assertEqual((self.root / "a.py").read_text(), "A = 2\n")
+            self.assertEqual((self.root / "b.txt").read_text(), "b1\n")   # still the old one, not broken
+            self.assertEqual(updater.version(), v2)
+            self.assertEqual(updater._pending_list(), ["b.txt"])
+            self.assertEqual(updater.apply_pending_files(), 0)             # still locked
+            self.assertEqual(updater._pending_list(), ["b.txt"])
+            self.locked = False
+            self.assertEqual(updater.apply_pending_files(), 1)
+        self.assertEqual((self.root / "b.txt").read_text(), "b2\n")
+        self.assertEqual(updater._pending_list(), [])
+        self.assertFalse((self.root / updater.PENDING).exists())
+
+    def test_rollback_drops_deferred_files(self):
+        self.fake.commit({"a.py": "A = 2\n", "b.txt": "b2\n", "n.txt": "n\n"})
+        real = updater._write_atomic
+
+        def flaky(p, data, executable=False):
+            if p.name == "n.txt" and "current" not in p.parts and "stage" not in p.parts:
+                raise RuntimeError("disk full")   # not an OSError: those are deferred on Windows
+            return real(p, data, executable)
+        with self._lock("b.txt"), mock.patch.object(updater, "WIN", True), mock.patch.object(updater, "_write_atomic", flaky):
+            self.assertEqual(self.run_update(), "")
+        self.assertEqual(updater._pending_list(), [])
+        self.assertEqual((self.root / "b.txt").read_text(), "b1\n")
+        self.assertEqual((self.root / "a.py").read_text(), "A = 1\n")
+        self.assertEqual(updater.version(), self.v1)
+
+
+for _n in dir(tu.UpdaterTests):   # only the two tests above: the rest of the flow is test_updater.py's job
+    if _n.startswith("test_") and _n not in WinDefer.__dict__:
+        setattr(WinDefer, _n, None)
+
+
+class VenvTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.data = Path(self.tmp.name) / "data"
+        self.src = Path(self.tmp.name) / "src"
+        (self.src / "windows").mkdir(parents=True)
+        (self.src / "windows" / "requirements.txt").write_text("a\n")
+        env = mock.patch.dict(os.environ, {"NIMBUS_DATA": str(self.data), "NIMBUS_VENV": "", "LOCALAPPDATA": str(self.data)})
+        env.start(); self.addCleanup(env.stop)
+        w = mock.patch.object(updater, "WIN", True)
+        w.start(); self.addCleanup(w.stop)
+        (self.data / "uv").mkdir(parents=True)
+        (self.data / "uv" / "uv.exe").write_text("")
+        self.venv = self.data / "venv"
+        (self.venv / "Scripts").mkdir(parents=True)
+        (self.venv / "Scripts" / "python.exe").write_text("live")
+        self.calls = []
+
+    def run_fake(self, argv, **kw):
+        self.calls.append([str(a) for a in argv])
+        if "venv" in argv:  # uv venv ... <side>
+            side = Path(argv[-1])
+            (side / "Scripts").mkdir(parents=True)
+            (side / "Scripts" / "python.exe").write_text("side")
+        return mock.Mock(returncode=self.rc if "pip" in argv else 1 if "faster_whisper" in " ".join(map(str, argv)) else 0)
+
+    rc = 0
+
+    def test_installs_into_side_venv_not_live(self):
+        with mock.patch("subprocess.run", self.run_fake), mock.patch.object(updater, "apply_pending_venv"):
+            self.assertTrue(updater._sync_packages(self.src))
+        pip = [c for c in self.calls if "pip" in c][0]
+        side_py = str(self.data / "venv.new" / "Scripts" / "python.exe")
+        self.assertEqual(pip[pip.index("--python") + 1], side_py)
+        self.assertNotIn(str(self.venv / "Scripts" / "python.exe"), pip)
+        self.assertEqual((self.venv / "Scripts" / "python.exe").read_text(), "live")
+
+    def test_honours_nimbus_venv(self):
+        other = Path(self.tmp.name) / "elsewhere" / "myvenv"
+        (other / "Scripts").mkdir(parents=True)
+        (other / "Scripts" / "python.exe").write_text("live")
+        with mock.patch.dict(os.environ, {"NIMBUS_VENV": str(other)}), mock.patch("subprocess.run", self.run_fake), \
+                mock.patch.object(updater, "apply_pending_venv"):
+            self.assertTrue(updater._sync_packages(self.src))
+        self.assertTrue(other.with_name("myvenv.new").exists() or other.with_name("myvenv.pending").exists())
+        self.assertFalse((self.data / "venv.new").exists())
+
+    def test_pip_failure_leaves_live_venv_and_no_side(self):
+        self.rc = 1
+        with mock.patch("subprocess.run", self.run_fake):
+            self.assertFalse(updater._sync_packages(self.src))
+        self.assertFalse((self.data / "venv.new").exists())
+        self.assertFalse((self.data / "venv.pending").exists())
+        self.assertEqual((self.venv / "Scripts" / "python.exe").read_text(), "live")
+
+    def test_swap_pending_on_next_start(self):
+        real = os.replace
+        busy = {"on": True}
+        def fake(a, b):
+            if busy["on"] and Path(a) == self.venv:
+                raise PermissionError(32, "in use")  # python.exe / PySide6 DLLs loaded
+            return real(a, b)
+        with mock.patch("subprocess.run", self.run_fake), mock.patch("os.replace", fake):
+            self.assertTrue(updater._sync_packages(self.src))
+            self.assertTrue((self.data / "venv.pending").exists())       # could not swap yet
+            self.assertEqual((self.venv / "Scripts" / "python.exe").read_text(), "live")
+            busy["on"] = False
+            with mock.patch.object(updater, "_venv_in_use", return_value=False):
+                self.assertTrue(updater.apply_pending_venv())
+        self.assertEqual((self.venv / "Scripts" / "python.exe").read_text(), "side")
+        self.assertFalse((self.data / "venv.pending").exists())
+        self.assertFalse((self.data / "venv.new").exists())
+        self.assertFalse((self.data / "venv.old").exists())
+
+    def test_failed_swap_restores_live_venv(self):
+        real = os.replace
+        def fake(a, b):
+            if Path(a) == self.data / "venv.new":
+                raise PermissionError("denied")
+            return real(a, b)
+        with mock.patch("subprocess.run", self.run_fake), mock.patch.object(updater, "apply_pending_venv"):
+            updater._sync_packages(self.src)
+        with mock.patch("os.replace", fake), mock.patch.object(updater, "_venv_in_use", return_value=False):
+            self.assertFalse(updater.apply_pending_venv())
+        self.assertEqual((self.venv / "Scripts" / "python.exe").read_text(), "live")
+
+    def _pending(self):  # winfix-r2:updater
+        with mock.patch("subprocess.run", self.run_fake), mock.patch.object(updater, "apply_pending_venv"):
+            updater._sync_packages(self.src)
+
+    def test_no_swap_while_running_from_venv(self):  # winfix-r2:updater
+        self._pending()
+        fake_exe = str(self.venv / "Scripts" / "pythonw.exe")
+        with mock.patch.object(updater.sys, "executable", fake_exe), mock.patch.object(updater.sys, "prefix", str(self.venv)):
+            self.assertFalse(updater.apply_pending_venv())
+        self.assertEqual((self.venv / "Scripts" / "python.exe").read_text(), "live")
+        self.assertTrue((self.data / "venv.pending").exists())
+        self.assertFalse((self.data / "venv.old").exists())
+
+    def test_no_swap_while_other_process_uses_venv(self):  # winfix-r2:updater
+        self._pending()
+        proc = mock.Mock(info={"pid": -5, "exe": str(self.venv / "Scripts" / "python.exe"), "cmdline": []})
+        fake_psutil = mock.Mock(process_iter=lambda attrs: [proc], Error=Exception)
+        with mock.patch.dict(sys.modules, {"psutil": fake_psutil}):
+            self.assertFalse(updater.apply_pending_venv())
+            proc.info["exe"] = r"C:\\other\\python.exe"
+            self.assertTrue(updater.apply_pending_venv())
+        self.assertEqual((self.venv / "Scripts" / "python.exe").read_text(), "side")
+
+    def test_unknown_process_state_does_not_swap(self):  # winfix-r2:updater
+        self._pending()
+        with mock.patch.dict(sys.modules, {"psutil": None}), mock.patch("subprocess.run", side_effect=OSError):
+            self.assertFalse(updater.apply_pending_venv())
+        self.assertEqual((self.venv / "Scripts" / "python.exe").read_text(), "live")
+
+    def test_stale_venv_old_cleaned(self):  # winfix-r2:updater
+        (self.data / "venv.old" / "Scripts").mkdir(parents=True)
+        with mock.patch.object(updater, "_venv_in_use", return_value=False):
+            updater.apply_pending_venv()
+        self.assertFalse((self.data / "venv.old").exists())
+
+    def test_prelaunch_runs_swap_from_base_python(self):  # winfix-r2:updater
+        self._pending()
+        base = self.data / "base"
+        base.mkdir()
+        (base / "python.exe").write_text("")
+        (self.venv / "pyvenv.cfg").write_text(f"home = {base}\n")
+        seen = []
+        def run(argv, **kw):
+            seen.append(argv)
+            return mock.Mock(stdout="venv: True | files: 0\n")
+        self.assertTrue(updater.prelaunch(run))
+        self.assertEqual(seen[0][0], str(base / "python.exe"))
+        self.assertIn("--apply-pending", seen[0])
+
+    def test_apply_pending_runs_isolated_for_real(self):  # winfix-r3:updater
+        """The real `python -I updater.py --apply-pending` (what prelaunch runs): -I drops the script dir from sys.path."""
+        import subprocess
+        out = Path(self.tmp.name) / "relaunched.txt"
+        marker = Path(self.tmp.name) / "m.py"
+        marker.write_text(f"open({str(out)!r}, 'w').write('ok')\n")
+        env = dict(os.environ, NIMBUS_DATA=str(self.data), PYTHONPATH="")
+        r = subprocess.run([sys.executable, "-I", str(Path(updater.__file__).resolve()), "--apply-pending",
+                            "--wait-pid", "999999", "--", sys.executable, str(marker)],
+                           capture_output=True, text=True, timeout=60, cwd=self.tmp.name, env=env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn("ModuleNotFoundError", r.stderr)
+        self.assertIn("venv:", r.stdout)
+        import time
+        for _ in range(50):
+            if out.exists():
+                break
+            time.sleep(0.1)
+        self.assertEqual(out.read_text(), "ok")
+
+    def test_venv_in_use_ignores_own_commandline(self):  # winfix-r4:updater
+        """The detached swapper's own argv holds the venv python path (relaunch argv); that must not count as 'in use'."""
+        import subprocess
+        try:
+            import psutil  # noqa: F401
+        except ImportError:
+            self.skipTest("psutil missing")
+        code = ("import sys; sys.path.insert(0, sys.argv[1]); import updater; from pathlib import Path; "
+                "print('INUSE', updater._venv_in_use(Path(sys.argv[2])))")
+        v = Path(self.tmp.name) / "vv"
+        v.mkdir()
+        relaunch = str(v / "Scripts" / "pythonw.exe")
+        env = dict(os.environ, NIMBUS_DATA=str(self.data))
+        r = subprocess.run([sys.executable, "-I", "-c", code, str(Path(updater.__file__).resolve().parent), str(v), "--", relaunch],
+                           capture_output=True, text=True, timeout=60, env=env)
+        self.assertIn("INUSE False", r.stdout, r.stderr)
+
+    def test_powershell_fallback_matches_exe_only(self):  # winfix-r4:updater
+        v = self.venv
+        mine = "".join(f"{pid}|{v / 'Scripts' / 'python.exe'}\n" for pid in updater._own_pids())
+        self.assertFalse(updater._paths_use_venv(mine, v))          # own + parent pid skipped
+        self.assertFalse(updater._paths_use_venv("4242|C:\\Python312\\python.exe\n4243|\n", v))
+        self.assertTrue(updater._paths_use_venv(f"4242|{v / 'Scripts' / 'pythonw.exe'}\n", v))
+
+    def test_no_prelaunch_and_deferred_swap_are_logged(self):  # winfix-r4:updater
+        self._pending()
+        log = Path(self.tmp.name) / "r4.log"
+        with mock.patch.object(updater.win_store, "log_path", return_value=str(log)):
+            with mock.patch.dict(os.environ, {"NIMBUS_NO_PRELAUNCH": "1"}):
+                self.assertFalse(updater.prelaunch(lambda *a, **k: 1 / 0, relaunch=["x"]))
+            with mock.patch.object(updater, "_venv_in_use", return_value=True):
+                self.assertFalse(updater.apply_pending_venv())
+        txt = log.read_text()
+        self.assertIn("NIMBUS_NO_PRELAUNCH", txt)
+        self.assertIn("still in use", txt)
+
+    def test_prelaunch_handoff_for_bar_in_venv(self):  # winfix-r3:updater
+        self._pending()
+        base = self.data / "base"
+        base.mkdir()
+        (base / "python.exe").write_text("")
+        (self.venv / "pyvenv.cfg").write_text(f"home = {base}\n")
+        seen = []
+        self.assertTrue(updater.prelaunch(lambda argv, **kw: seen.append((argv, kw)), relaunch=["pythonw", "bar.py"]))
+        argv, kw = seen[0]
+        self.assertEqual(argv[-3:], ["--", "pythonw", "bar.py"])
+        self.assertIn("--wait-pid", argv)
+        self.assertEqual(kw["env"]["NIMBUS_NO_PRELAUNCH"], "1")
+        with mock.patch.dict(os.environ, {"NIMBUS_NO_PRELAUNCH": "1"}):
+            self.assertFalse(updater.prelaunch(lambda *a, **k: seen.append(1), relaunch=["x"]))
+        self.assertEqual(len(seen), 1)
+
+    def test_uninstall_removes_side_venv_files(self):  # winfix-r3:updater
+        root = Path(updater.__file__).resolve().parent / "windows"
+        iss = (root / "nimbus.iss").read_text(encoding="utf-8")
+        ps = (root / "install.ps1").read_text(encoding="utf-8")
+        for suffix in ("venv.new", "venv.old", "venv.pending"):
+            self.assertIn("nimbus\\" + suffix, iss)
+            self.assertIn(suffix.replace("venv", "$Venv"), ps)
+        bar = (root / "bar.py").read_text(encoding="utf-8")
+        self.assertLess(bar.index("prelaunch("), bar.index("from PySide6"))
 
 
 if __name__ == "__main__":

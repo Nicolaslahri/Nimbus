@@ -89,6 +89,15 @@ def find(app: str, rows: list[dict] | None = None) -> list[dict]:
 def app_volume(app: str, set: float | None = None, change: float | None = None, mute: bool | None = None) -> str:
     """Set (0-100), nudge (+/- points) or mute/unmute (True/False) one app's volume. Returns the sentence to say."""
     rows = sessions()
+    try:
+        return _app_volume(app, rows, set, change, mute)
+    finally:  # winfix-r2:sys-com  drop the COM session pointers here, in order, not whenever the GC gets to them
+        for r in rows:
+            r.pop("_s", None)
+        rows.clear()
+
+
+def _app_volume(app: str, rows: list[dict], set: float | None, change: float | None, mute: bool | None) -> str:
     hits = find(app, rows)
     if not hits:
         playing = sorted({r["name"] for r in rows if r["exe"] != "systemsounds"})
@@ -103,6 +112,8 @@ def app_volume(app: str, set: float | None = None, change: float | None = None, 
             if pct > 0 and sv.GetMute():
                 sv.SetMute(0, None)  # turning something up that is muted means to hear it
             r["volume"] = pct
+        return f"{name} at {hits[0]['volume']}%"
+    if mute is None:  # winfix-r3:misc  nothing asked for: change nothing (it used to unmute)
         return f"{name} at {hits[0]['volume']}%"
     for r in hits:
         r["_s"].SimpleAudioVolume.SetMute(1 if mute else 0, None)
