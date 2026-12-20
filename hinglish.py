@@ -1058,3 +1058,48 @@ def normalize(text: str) -> Translated | None:
         if all(got):
             return Translated(" and then ".join(got))
     return None
+
+
+# ---------------------------------------------------------------- Devanagari English loanwords (no verb needed)
+
+# Spoken English written in Devanagari ("वॉल्यूम 30", "पॉज", "ओपन यूट्यूब"): the Latin spelling the transliteration
+# gives -> the English word.
+_EN_LOAN = {
+    "poj": "pause", "pauj": "pause", "paaj": "pause", "paus": "pause", "poz": "pause", "pos": "pause", "ple": "play",
+    "opan": "open", "opn": "open", "kloj": "close", "klos": "close", "klauj": "close", "klouj": "close",
+    "ap": "up", "daun": "down", "daoon": "down", "klik": "click", "baik": "back", "baak": "back", "bak": "back",
+    "rijyum": "resume", "rizyum": "resume", "rezyum": "resume", "stap": "stop", "nekst": "next", "priviyas": "previous",
+    "privyas": "previous", "phul": "full", "skrin": "screen", "nyu": "new", "myut": "mute", "anmyut": "unmute",
+    "tarminal": "terminal", "tyab": "tab", "taib": "tab", "mel": "mail",
+    "jimel": "gmail", "phiphti": "fifty", "phifti": "fifty", "tensh": "ten", "sikstee": "sixty", "forti": "forty",
+    "tarti": "thirty", "thartee": "thirty", "twenti": "twenty", "hundrad": "hundred", "maiks": "max", "maks": "max",
+    "vidiyo": "video", "yutyub": "youtube", "yutub": "youtube", "krom": "chrome", "gugal": "google",
+    "skrol": "scroll", "skraul": "scroll", "sarch": "search", "volyum": "volume", "volum": "volume",
+    "vaulyum": "volume", "volyam": "volume",
+}
+# the only English words a Devanagari line may consist of for deva_english to answer: command words and level words
+_EN_OK = frozenset("""pause play open close up down click back resume stop next previous full screen new mute unmute
+    terminal tab mail zoho gmail volume scroll search video youtube chrome google sound music song fullscreen
+    skip forward rewind minimize maximize window the please ten twenty thirty forty fifty sixty seventy
+    eighty ninety hundred max one two three four five six seven eight nine""".split())
+
+
+def deva_english(text: str) -> "Translated | None":
+    """English command for a Devanagari line made only of English loanwords and digits ("वॉल्यूम 30" -> "volume 30",
+    "ओपन यूट्यूब" -> "open youtube"), or None. Unlike normalize it needs no Hindi verb. Pure, no I/O."""
+    if not text or isinstance(text, Translated) or len(text) > 120 or not DEVA.search(text):
+        return None
+    text = unicodedata.normalize("NFC", text).translate(_DIGITS)
+    text = re.sub(r"[\"“”‘’!?।|,;.]+", " ", text)
+
+    def one(m: re.Match) -> str:
+        dele, keep = _word_to_latin(m.group(0)), _word_to_latin(m.group(0), False)
+        return _EN_LOAN.get(dele) or _EN_LOAN.get(keep) or _LOAN.get(dele) or _LOAN.get(keep) or dele
+
+    out = re.sub(r"[ऀ-ॿ]+", one, text)
+    words = out.split()
+    if not words or not all(w.isdigit() or w in _EN_OK for w in words):
+        return None
+    if all(w.isdigit() or w in ("the", "please") for w in words):
+        return None
+    return Translated(" ".join(words))

@@ -218,9 +218,18 @@ def classify(text: str, *, check_instant: bool = True, quick_match=None) -> Deci
 
 
 # ---------------------------------------------------------------- picking the model for a decision
+def fast_model(cfg: dict, model: str) -> str:
+    """The configured cheap model ("" = off). A Claude model id is only used when the main model is a Claude too, so a
+    custom provider is never handed an id it cannot serve."""
+    fast = str(cfg.get("fast_model") or "").strip()
+    if fast.startswith("claude") and not str(model or "").startswith("claude"):
+        return ""
+    return fast
+
+
 def pick_model(decision: Decision, model: str, cfg: dict) -> str:
     """The model id this route should use. Without a configured fast model everything runs on the user's model."""
-    fast = str(cfg.get("fast_model") or "").strip()
+    fast = fast_model(cfg, model)
     if not fast or cfg.get("routing") is False:
         return model
     if decision.tier == FAST:
