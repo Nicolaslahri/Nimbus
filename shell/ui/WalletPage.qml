@@ -32,6 +32,12 @@ Item {
     // ---- out ----
     signal wallet(var msg)
 
+    // The settings window hands over the host after the page is built: load the embedded panels then too
+    // (their Component.onCompleted ran with no host, so they stayed empty).
+    onHostUiChanged: if (hostUi) {
+        if (!setupLoader.item) setupLoader.setSource("../wallet_setup.qml", { ui: hostUi })
+        if (!panelLoader.item) panelLoader.setSource("../wallet_panel.qml", { ui: hostUi })
+    }
     readonly property bool unlocked: walletState === "unlocked"
     readonly property bool uninit: walletState === "uninitialised"
     property bool inSetup: false           // the setup card stays until its last step is done, even once the vault exists

@@ -21,6 +21,8 @@ function attach(ui, p, Qt) {
     p.busy = Qt.binding(function () { return wh.busy })
     p.createFailed = Qt.binding(function () { return wh.createFailed })
 
+    wh.refresh()   // the real state (uninitialised / locked / unlocked) when the page opens, not the default
+
     p.wallet.connect(function (m) {
         switch (m.op) {
         case "refresh": wh.refresh(); break
