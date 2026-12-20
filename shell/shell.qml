@@ -16,6 +16,7 @@ import QtQuick.Shapes
 import QtQuick.Effects
 import "arc"
 import "bloom"
+import "bloom/PartialText.js" as PartialText
 import "bloom/cards_intent.js" as CardsIntent
 import "ui" as UI
 import "ui/OnboardingWizard" as OB
@@ -698,7 +699,7 @@ ShellRoot {
 
         if (o.level !== undefined) root.level = o.level
         if (o.listening !== undefined) { root.listening = o.listening; if (!o.listening) root.level = 0 }
-        if (o.partial !== undefined) root.partial = o.partial
+        if (o.partial !== undefined) root.partial = PartialText.clean(o.partial)   // a looping preview shows once
         if (o.mic_notice) root.status = o.mic_notice
         if (o.error) { root.transcribing = false; root.listening = false }   // the reducer shows it in plain words; the raw text stays in the log
         if (o.final !== undefined) {
