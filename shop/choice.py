@@ -103,6 +103,8 @@ _CANCEL = re.compile(r"^\W*(?:cancel|stop|never ?mind|forget it|leave it|no than
 _LEAD = re.compile(r"^\W*(?:no|nope|nah|nahi|actually|hmm+|um+|uh+|wait|instead|rather|nahin|arre|sorry|well|okay|ok|please|i\s+want|"
                    r"i'd\s+like|i\s+would\s+like|get\s+me|get|show\s+me|search\s+for|find\s+me|find|give\s+me|buy|order|add|"
                    r"let'?s\s+(?:get|do)|make\s+it|i\s+meant|i\s+mean|then|now|try|the)\b[\s,.:;-]*", re.I)
+_INTENT_LEAD = re.compile(r"^\W*(?:no|nope|nah|nahi|nahin|actually|instead|rather|i\s+want|i'd\s+like|i\s+would\s+like|get\s+me|get|"
+                          r"show\s+me|search\s+for|find\s+me|find|give\s+me|buy|order|add|make\s+it|i\s+meant|i\s+mean|try)\b", re.I)
 _SIZE_WORD = re.compile(r"\b(?:ml|l|ltr|ltrs|lt|litre|litres|liter|liters|millilitre|milliliter|g|gm|gms|gram|grams|kg|kgs|kilo|"
                         r"kilogram|pack|packs|pc|pcs|piece|pieces)\b", re.I)
 _STOP = {"the", "a", "an", "one", "wala", "wali", "wale", "please", "i", "want", "get", "take", "pick", "choose", "with", "of",
@@ -214,5 +216,12 @@ def interpret(text: str, options: Sequence[Option], base_query: str) -> Reading:
     i = _brand_pick(stripped if _words(stripped) else t, options)
     if i is not None and len(_words(stripped)) <= 4:
         return Reading("pick", i)
+    # A different product needs a sign that it is one (live 2026-12-21: "People are on stage." from a video playing nearby
+    # was taken as the answer and searched for): a lead like "no / actually / instead / get / order / find", a size or
+    # number, or a word shared with what was asked for or with the options. Anything else: keep waiting for the answer.
+    tl = t.lower()
+    shared = set(_words(base_query.lower()) + [w for o in options for w in _words((o.name + " " + o.size).lower())]) - _FILL
+    if not (_INTENT_LEAD.match(t) or _SIZE_WORD.search(tl) or re.search(r"\d", tl) or (set(_words(tl)) & shared)):
+        return Reading("unclear")
     q = new_query(t, base_query)
     return Reading("refine", query=q) if q else Reading("unclear")
