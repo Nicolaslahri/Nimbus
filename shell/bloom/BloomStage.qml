@@ -103,11 +103,21 @@ Item {
         function onPointerChanged() { d0.asleep = false }      // the pointer wakes the sleeping eyes
     }
 
+    // The Ask box shows only when the user opened it (click on the orb, the hotkey). Left empty for 10 s it closes.
+    // (live 2026-12-21: it sat open, idle, after requests from IPC, voice and other paths.)
+    Timer {
+        id: askIdle
+        interval: 10000
+        running: stage.beatId === "typing-a-request"
+        onTriggered: { if (pill.typed === "" && stage.ui.askWanted !== undefined) stage.ui.askWanted = false; else restart() }
+    }
+    Connections { target: pill; function onTypedChanged() { if (askIdle.running) askIdle.restart() } }
+
     BloomState {
         id: bstate
         ui: stage.ui
         now: stage.nowMs
-        ctx: ({ typing: stage.ui.expanded === true, panel: stage.panel, eyes: stage.eyesOn, notice: stage.notice, modes: modes.ctx, sys: scr.ctx, d0: d0.ctx, asleep: d0.asleep, deselected: stage.deselected, grantSel: stage.grantSel, addingFolder: stage.addingFolder, onb: onb.beat, care: stage.ui.card ? Care.fromCard(stage.ui.card, stage.nowMs) : null })
+        ctx: ({ typing: stage.ui.expanded === true && stage.ui.askWanted !== false, panel: stage.panel, eyes: stage.eyesOn, notice: stage.notice, modes: modes.ctx, sys: scr.ctx, d0: d0.ctx, asleep: d0.asleep, deselected: stage.deselected, grantSel: stage.grantSel, addingFolder: stage.addingFolder, onb: onb.beat, care: stage.ui.card ? Care.fromCard(stage.ui.card, stage.nowMs) : null })
     }
     // the design's Asleep, Waking, Looking, A choice, repeating task, goal, install plan, bank check, paying and Done pills (design0_beats.js)
     D0State { id: d0; ui: stage.ui; beat: stage.beat; onIntent: (kind, data) => stage.emit(kind, data) }
