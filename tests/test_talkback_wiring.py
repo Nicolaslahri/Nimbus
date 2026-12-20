@@ -666,3 +666,19 @@ class DaemonHooks(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class EchoWithSymbols(unittest.TestCase):
+    """Live 2026-12-20: Nimbus said 'drive mode + Quickshell GUI', heard 'Drive mode plus quick shell GUI.' and ran it."""
+
+    def test_plus_and_split_words_are_still_our_voice(self):
+        from voice.talkback.wiring import looks_like_echo
+        said = ['The open session is "Freefall for Linux: drive mode + Quickshell GUI".']
+        self.assertTrue(looks_like_echo("Drive mode plus quick shell GUI.", said))
+        self.assertTrue(looks_like_echo("The open session is free for...", said))
+
+    def test_unrelated_requests_are_not(self):
+        from voice.talkback.wiring import looks_like_echo
+        said = ['The open session is "Freefall for Linux: drive mode + Quickshell GUI".']
+        for h in ("open chrome", "what time is it", "pause the music", "turn the volume up"):
+            self.assertFalse(looks_like_echo(h, said), h)

@@ -173,7 +173,9 @@ VOICE_HELLO = {
 # ------------------------------------------------------------------------------------------- echo
 
 def _words(t: str) -> list:
-    return re.findall(r"[\w']+", str(t).lower())
+    # what speech-to-text writes for symbols Nimbus says out loud ("drive mode + Quickshell" comes back as "plus")
+    t = str(t).lower().replace("+", " plus ").replace("&", " and ").replace("@", " at ").replace("%", " percent ")
+    return re.findall(r"[\w']+", t)
 
 
 def looks_like_echo(heard: str, spoken: list) -> bool:
@@ -187,8 +189,16 @@ def looks_like_echo(heard: str, spoken: list) -> bool:
             continue
         if len(h.split()) >= 2 and h in sw:  # a fragment of it
             return True
+        hj, sj = h.replace(" ", ""), sw.replace(" ", "")   # "quick shell" heard for "Quickshell" said
+        if len(hj) >= 8 and hj in sj:
+            return True
         if difflib.SequenceMatcher(None, h, sw).ratio() >= 0.6:
             return True
+        # most of what was heard is a stretch of what was said (a fragment of a long sentence, a word or two off)
+        if len(h.split()) >= 3 and len(hj) >= 10:
+            m = difflib.SequenceMatcher(None, hj, sj).find_longest_match(0, len(hj), 0, len(sj))
+            if m.size >= 0.8 * len(hj):
+                return True
     return False
 
 
