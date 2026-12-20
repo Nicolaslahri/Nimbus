@@ -17,6 +17,7 @@ Item {
     signal setChord(string id, string combo)
     signal resetRequested(string id)
     signal announce(string text, bool urgent)
+    signal recordingChanged(bool on)
     implicitWidth: 560
     implicitHeight: grid.implicitHeight + Theme.sp.md * 2
 
@@ -57,6 +58,7 @@ Item {
                 onCommitted: function (c) { row.setChord(row.action.id, c) }
                 onCleared: row.setChord(row.action.id, "")
                 onAnnounce: function (t, u) { row.announce(t, u) }
+                onRecordingChanged: function (on) { row.recordingChanged(on) }
             }
             IconButton {
                 iconName: "restart_alt"

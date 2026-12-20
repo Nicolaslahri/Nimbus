@@ -60,12 +60,34 @@ def _broker():
     return router._env["broker"] or get_broker()
 
 
+# Features that run on a thread of their own: "running" means that thread is alive, not merely that a lease exists. A
+# lease with no thread behind it (a start that is stuck opening the camera, or died) is not running and shows no light
+# worth trusting; Settings used to say "Running" for it (round 20).
+THREADS = {"gesture-keys": "camera-gestures", "presence-pause": "camera-presence", "posture-coach": "camera-posture-coach"}
+
+
+def thread_alive(fid: str) -> bool:
+    name = THREADS.get(fid)
+    return bool(name) and any(t.name == name and t.is_alive() for t in threading.enumerate())
+
+
 def running(fid: str) -> bool:
-    """True while the feature holds the camera (the indicator is showing for it)."""
+    """True while the feature really runs: its own thread is alive (continuous features), or it holds the camera. Never
+    waits for the broker (a stuck open holds its lock): a busy broker means "not running"."""
+    if fid in THREADS:
+        return thread_alive(fid)
     try:
-        return any(l["feature_id"] == fid for l in _broker().active_leases())
+        return any(l["feature_id"] == fid for l in _broker().active_leases(block_s=0.25))
     except Exception:  # noqa: BLE001
         return False
+
+
+def _release_leases(fid: str) -> None:
+    """Whatever happened to the feature's own stop, make sure no lease of it is left holding the camera."""
+    try:
+        _broker().close_feature(fid)
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def _run_phrase(fid: str, phrase: str) -> tuple:
@@ -161,13 +183,18 @@ def start(fid: str) -> str:
 
 
 def stop(fid: str) -> str:
-    """Stop a running feature (its own stop phrase; stopping never needs consent). Returns "" or a sentence."""
+    """Stop a feature (its own stop phrase; stopping never needs consent). Always acts: the phrase is sent whether or not
+    the page thought it was running, and any lease left behind is closed. Returns "" or a sentence."""
     spec = feat.registry.get(fid)
+    if spec is None:
+        return "Unknown camera feature."
     row = TABLE.get(fid)
-    if spec is None or row is None or row[2] is None:
-        return "" if spec is not None else "Unknown camera feature."
-    ok, text = _run_phrase(fid, row[2])
-    return "" if ok else text
+    err = ""
+    if row is not None and row[2] is not None:
+        ok, text = _run_phrase(fid, row[2])
+        err = "" if ok else text
+    _release_leases(fid)
+    return err
 
 
 def on_grant(fid: str) -> str:
@@ -178,5 +205,5 @@ def on_grant(fid: str) -> str:
 def on_revoke(fid: str) -> None:
     """The user switched a feature off: it must not keep running. (Most loops stop on the consent event themselves; this
     is the second hand, for a loop that has not seen the event yet.)"""
-    if is_continuous(fid) and running(fid):
+    if is_continuous(fid):
         stop(fid)

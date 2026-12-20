@@ -553,6 +553,18 @@ def _key_path(path: str) -> str:
 
 
 
+def _under_test() -> bool:
+    """True only when a test runner is driving this process. `"unittest" in sys.modules` alone is NOT a test signal: a
+    third-party library on a user's machine can import unittest, which silently stopped the real log (round 20: no
+    "run" lines in nimbus.log). unittest counts only when the process was started by it (python -m unittest / pytest)."""
+    if os.environ.get("NIMBUS_TEST") == "1" or "pytest" in sys.modules:
+        return True
+    if "unittest" not in sys.modules:
+        return False
+    argv0 = os.path.basename(sys.argv[0]) if sys.argv else ""
+    return "unittest" in argv0 or argv0.startswith(("test", "pytest")) or any(a == "unittest" for a in sys.argv[:3])
+
+
 def log_line(line: str) -> None:
     """Append to the log (dated, so a report covers several days); rotate at 5 MB, keeping three old files."""
     if _wallet_events is not None:  # wallet hook
@@ -562,7 +574,7 @@ def log_line(line: str) -> None:
         line = pairing_logsafe.line_for_log(o.get("ev", "") if isinstance(o, dict) else "", line)
     except ValueError:
         line = pairing_logsafe.line_for_log("", line)
-    if LOG == LOG_DEFAULT and (os.environ.get("NIMBUS_TEST") == "1" or any(m in sys.modules for m in ("unittest", "pytest"))):
+    if LOG == LOG_DEFAULT and _under_test():
         return  # tests drive fake tasks: their steps must not land in the user's real log (a NIMBUS_LOG override is fine)
     reliability.append_log(LOG, guard.redact(line), opener=guard.private_opener)
 
@@ -11206,6 +11218,14 @@ class Daemon:
                 emit("ready", {**self.ready_payload(), "usage": self.meter.summary(), "onboarding": _onboarding_snapshot()})
                 emit("offline", self.net.snapshot())
                 emit("profile", PROFILES.payload())
+            elif cmd == "hotkeys_record":  # a key box is recording: Hyprland's binds step aside (Windows is answered in the bar)
+                def _rec(on=o.get("on") is True):
+                    try:
+                        import hotkeys
+                        hotkeys.make_backend().pause(on)
+                    except Exception:  # noqa: BLE001
+                        log_error("hotkeys record")
+                threading.Thread(target=_rec, daemon=True).start()
             elif cmd in ("hotkeys", "hotkeys_set", "hotkeys_apply"):  # settings: the Hotkeys page (hotkeys.py)
                 threading.Thread(target=self._hotkeys_cmd, args=(o,), daemon=True).start()
             elif cmd == "gallery" or cmd.startswith("gallery_"):  # settings > Gallery (see widget_gallery/)
@@ -11216,7 +11236,8 @@ class Daemon:
                         emit(ev, data)
                 threading.Thread(target=go_widgets, daemon=True).start()
             elif cmd == "camera" and camera_settings:  # settings: a camera toggle, "Camera off", ...
-                emit("camera_settings", camera_settings.handle(o))
+                # off the command loop: a start waits up to seconds for a picture, and a stuck camera must not freeze the bar
+                threading.Thread(target=lambda o=o: emit("camera_settings", camera_settings.handle(o)), name="camera-settings", daemon=True).start()
             elif isinstance(cmd, str) and cmd.startswith("checkout."):  # universal checkout: start/status/resume/answer/cancel (no pay op)
                 threading.Thread(target=self._checkout, args=(o,), daemon=True).start()
             elif onboarding.handles(cmd):  # setup detection and the onboarding parts' commands

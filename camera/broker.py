@@ -8,6 +8,7 @@ Frames live only in small in-memory rings and expire by age. They are never writ
 """
 import contextvars
 import hashlib
+import sys
 import threading
 import time
 from collections import deque
@@ -159,6 +160,10 @@ class CameraBroker:
         return devices.open_device(self._cfg.get("device"), w, h, fps)
 
     def _device_available(self) -> bool:
+        if self._injected_factory is None and sys.platform == "win32":
+            # list_devices() would open every index on Windows, with the broker lock held; a driver that hangs there
+            # stalled everything. open_device() reports a missing camera itself, under a timeout.
+            return devices._cv2() is not None
         return self._injected_factory is not None or bool(devices.list_devices())
 
     # ---------------------------------------------------------------- leasing
@@ -628,7 +633,25 @@ class CameraBroker:
                 t.join(timeout=1.0)
 
     # ---------------------------------------------------------------- introspection (counts only, no content)
-    def active_leases(self) -> list:
+    def close_feature(self, feature_id: str, wait_s: float = 1.0) -> int:
+        """Close every lease a feature still holds. Does not wait past wait_s for a broker that is busy opening a device."""
+        if not self._lock.acquire(timeout=wait_s):
+            return 0
+        try:
+            mine = [l for l in self._leases if l.feature_id == feature_id]
+        finally:
+            self._lock.release()
+        for l in mine:
+            l.close()
+        return len(mine)
+
+    def active_leases(self, block_s: float | None = None) -> list:
+        """The live leases. With block_s, give up after that long (a device that is stuck opening holds the lock) and
+        report none instead of freezing the caller."""
+        if block_s is not None and not self._lock.acquire(timeout=block_s):
+            return []
+        elif block_s is not None:
+            self._lock.release()
         with self._lock:
             rows = [{"feature_id": l.feature_id, "purpose": l.purpose, "fps": l.fps, "cloud": l.cloud} for l in self._leases]
             rows += [{"feature_id": l.feature_id, "purpose": src.purpose, "fps": 0, "cloud": l.cloud}

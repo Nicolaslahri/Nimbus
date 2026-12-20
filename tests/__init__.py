@@ -17,3 +17,4 @@ for _p in (_HERE, os.path.join(_ROOT, "voice"), os.path.join(_ROOT, "windows"), 
 from . import tmp_profile  # noqa: E402
 
 tmp_profile.install()
+os.environ.setdefault("NIMBUS_TEST", "1")   # the daemon's real log stays closed to tests (nimbusd._under_test)

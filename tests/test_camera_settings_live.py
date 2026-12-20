@@ -33,7 +33,8 @@ class Live(CamCase):
         mk("look-at-this", [r"what am i holding"])
         mk("sketch-to-ui", [r"turn this sketch"])
         self.broker = mock.Mock()
-        self.broker.active_leases = lambda: list(self.leases)
+        self.broker.active_leases = lambda block_s=None: list(self.leases)
+        p = mock.patch.object(live, "thread_alive", lambda fid: any(l["feature_id"] == fid for l in self.leases)); p.start(); self.addCleanup(p.stop)   # the fakes have no thread: a lease stands in for it
         router._env.update(emit=lambda ev, d: self.said.append((ev, d)), broker=self.broker, confirm=None, vision=None)
         for target, val in ((feat, "discover"), ):
             p = mock.patch.object(feat, "discover", return_value=[]); p.start(); self.addCleanup(p.stop)

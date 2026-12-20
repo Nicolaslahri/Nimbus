@@ -4,3 +4,5 @@
 # mediapipe has wheels for the Python 3.12 that uv puts in the venv (0.10.x: 3.9 to 3.12). It brings its own
 # opencv-contrib-python (cv2), so no second OpenCV is listed: two builds of cv2 in one venv overwrite each other.
 mediapipe>=0.10.14,<0.11
+# pygrabber lists the DirectShow camera names in index order, so auto-pick can skip virtual cameras (OBS Virtual Camera...)
+pygrabber>=0.2

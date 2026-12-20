@@ -258,6 +258,9 @@ class Backend:
     def note(self) -> str:
         return ""
 
+    def pause(self, on: bool) -> None:
+        """A key box is recording (on) or has finished (off). Backends whose binds would swallow the chord step aside."""
+
 
 class ManualBackend(Backend):
     """macOS and Linux desktops other than Hyprland: nothing is bound for you; the page shows the command per action."""
@@ -414,6 +417,17 @@ class HyprlandBackend(Backend):
     def note(self) -> str:
         return ("Keys are saved to " + self.path.replace(self.home, "~") + " and Hyprland picks them up on its own."
                 if self.path else "No Hyprland config found: bind each chord to the command shown.")
+
+    REC_SUBMAP = "nimbus_record"
+
+    def pause(self, on: bool) -> None:
+        """Hyprland takes a chord before any window sees it. A submap nothing is bound in turns every bind off until
+        `submap reset`, so the key box can record the chord."""
+        import subprocess  # noqa: PLC0415
+        try:
+            subprocess.run(["hyprctl", "dispatch", "submap", self.REC_SUBMAP if on else "reset"], capture_output=True, timeout=2, check=False)
+        except (OSError, subprocess.SubprocessError):
+            pass
 
     def apply(self, bindings: dict[str, str]) -> dict:
         if not self.path:

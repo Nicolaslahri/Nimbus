@@ -43,6 +43,15 @@ Item {
         root.camera({ op: "state" })
     }
 
+    // While the page is open the daemon's own view of what runs is asked for every few seconds: a feature that stopped (or
+    // never got going) must not keep showing "Running", and one that started late must show up. (round 20)
+    Timer {
+        interval: 3000
+        repeat: true
+        running: root.visible && !(typeof fixture !== "undefined" && fixture)
+        onTriggered: root.camera({ op: "state" })
+    }
+
     Flickable {
         id: flick
         anchors.fill: parent

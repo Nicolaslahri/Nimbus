@@ -674,12 +674,12 @@ class Bridge(QObject):
     @Slot(str)
     def send(self, line: str) -> None:
         # Shortcuts belong to this process (RegisterHotKey is per thread), so the wizard's hotkey commands end here.
-        if '"hotkey_probe"' in line or '"hotkeys_set"' in line:
+        if '"hotkey_probe"' in line or '"hotkeys_set"' in line or '"hotkeys_record"' in line:
             try:
                 msg = json.loads(line)
             except ValueError:
                 msg = {}
-            if msg.get("cmd") in ("hotkey_probe", "hotkeys_set") and self.handle_hotkey_cmd(msg):
+            if msg.get("cmd") in ("hotkey_probe", "hotkeys_set", "hotkeys_record") and self.handle_hotkey_cmd(msg):
                 return
         """Every command from bar.qml goes to nimbusd as it is (run, esc, stop, confirm, card, fix, undo, pause,
         resume, takeover, feedback ...). `feedback` is also remembered here so the overlay windows follow it."""
@@ -695,6 +695,10 @@ class Bridge(QObject):
     def handle_hotkey_cmd(self, msg: dict) -> bool:
         """hotkey_probe {combo} -> hotkey_result; hotkeys_set {id|action: toggle|talk, combo} rebinds, then is also
         passed to the daemon (returns False) so it stores the choice. True = answered here, do not forward."""
+        if msg.get("cmd") == "hotkeys_record":   # a key box is recording: let it see every chord (see pause_hotkeys)
+            if _hk_pause:
+                _hk_pause[0](msg.get("on") is True)
+            return True
         if self.user32 is None:
             return False
         combo = str(msg.get("combo") or "")
@@ -1311,6 +1315,7 @@ _PROFILE_HOTKEY = {"toggle_bar": "toggle", "push_to_talk": "talk", "stop": "stop
 _profile_off: list = []          # profile hotkey names the current mode frees
 _reapply_hotkeys: list = []      # [function] set once the Windows hotkeys are registered
 _hk_resume: list = []            # [function()]: register the hotkeys afresh (after sleep or a session unlock)
+_hk_pause: list = []             # [function(on)]: unregister every global hotkey while a key box records, register again after
 _hk_rebind: list = []            # [function(name, combo) -> hotkey_result]: the wizard moves a shortcut through the Hotkeys store
 
 
@@ -2055,7 +2060,12 @@ def main() -> int:
                 return hotkey_result(combo, False, alternative=next((x for x in ALTERNATIVES.get(name, []) if x != combo and probe_combo(bridge.user32, x)), None))
             return hotkey_result(combo, True)
 
+        paused = [False]
+
         def register() -> None:
+            if paused[0]:   # a key box is recording: resume_hotkeys registers everything afresh
+                applied.clear()
+                return
             freed = {_PROFILE_HOTKEY[n] for n in _profile_off if n in _PROFILE_HOTKEY}
             keys = {a: ("" if a in freed else c) for a, c in hotkeys.load().items()}   # a freed action registers no chord
             if applied and applied[0] == keys:  # the page was only opened: nothing changed
@@ -2072,10 +2082,32 @@ def main() -> int:
             last_failed[:] = list(r.get("failed") or [])
 
         register()
+        prompt_actions: dict = {}
+
+        def pause_hotkeys(on: bool) -> None:
+            """RegisterHotKey consumes its chord, so a key box recording Ctrl+Alt+S (a live Nimbus hotkey) never saw it. While
+            any box records, give every global hotkey back; register them all again when it is done, cancelled, closed or
+            after a minute (a page that vanished mid-recording must not leave Nimbus's keys dead)."""
+            if on == paused[0]:
+                if on:
+                    QTimer.singleShot(60000, lambda: paused[0] and pause_hotkeys(False))
+                return
+            paused[0] = on
+            if on:
+                backend.release()
+                for hid in list(prompt_actions):
+                    bridge.user32.UnregisterHotKey(None, hid)
+                prompt_actions.clear()
+                QTimer.singleShot(60000, lambda: paused[0] and pause_hotkeys(False))
+            else:
+                applied.clear()
+                register()
+                register_prompt_hotkeys(prompt_actions, prompt_key)
+
+        _hk_pause[:] = [pause_hotkeys]
         _reapply_hotkeys[:] = [register]
         _hk_resume[:] = [lambda: (applied.clear(), register())]
         _hk_rebind[:] = [rebind]
-        prompt_actions: dict = {}
         register_prompt_hotkeys(prompt_actions, prompt_key)  # config.json "prompt_hotkeys": one global key per saved prompt
         filt = HotkeyFilter(lambda: {**{hid: (lambda a=a: fire(a)) for hid, a in backend.ids.items()}, **prompt_actions}, on_system)
         app.installNativeEventFilter(filt)

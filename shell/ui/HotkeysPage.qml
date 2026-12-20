@@ -35,6 +35,7 @@ Item {
     signal copyText(string text)                // the Copy button next to the Hold to talk lines (the host puts it on the clipboard)
     signal dismissError()
     signal copied(string text)
+    signal hotkeysRecord(bool on)               // command hotkeys_record: a key box is recording, so Nimbus's global hotkeys step aside
 
     property bool allowWinKeys: false
     property var _last: ({ id: "", combo: "" })
@@ -52,6 +53,21 @@ Item {
     Component.onCompleted: {
         if (typeof fixture === "undefined" || !fixture) return
         for (var k in fixture) if (k in root) root[k] = fixture[k]
+    }
+
+    // Every key box that records reports here; the global hotkeys are given back while any of them does (RegisterHotKey eats
+    // the chord otherwise: recording Ctrl+Alt+S, the live Stop key, never showed it and the box sat on "Press keys").
+    property int recCount: 0
+    function boxRecording(on) {
+        var was = recCount > 0
+        recCount = Math.max(0, recCount + (on ? 1 : -1))
+        if ((recCount > 0) !== was) hotkeysRecord(recCount > 0)
+    }
+    onVisibleChanged: if (!visible && recCount > 0) { recCount = 0; hotkeysRecord(false) }
+    Component.onDestruction: if (recCount > 0) hotkeysRecord(false)
+    Timer {   // a recording left open must not leave the keys off
+        interval: 30000; running: root.recCount > 0; repeat: false
+        onTriggered: { root.recCount = 0; root.hotkeysRecord(false) }
     }
 
     function _set(id, combo, force) { _last = { id: id, combo: combo }; setHotkey(id, combo, force === true) }
@@ -167,6 +183,7 @@ Item {
                                 onSetChord: function (id, combo) { root._set(id, combo, false) }
                                 onResetRequested: function (id) { root.resetHotkey(id) }
                                 onAnnounce: function (t, u) { live.announce(t, u) }
+                                onRecordingChanged: function (on) { root.boxRecording(on) }
                             }
                         }
                         EmptyState {
@@ -211,6 +228,7 @@ Item {
                                 down: root.pttDown
                                 onCommitted: function (c) { if (c !== "") root.setPttKey(c) }
                                 onAnnounce: function (t, u) { live.announce(t, u) }
+                                onRecordingChanged: function (on) { root.boxRecording(on) }
                             }
                             Toggle {
                                 checked: root.pttOn

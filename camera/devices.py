@@ -102,8 +102,65 @@ def list_devices(sys_root: str | None = None, dev_root: str | None = None) -> li
 # own short-lived thread, so a driver that hangs costs one timeout and never blocks the caller (nor the UI).
 FRAME_TIMEOUT_S = 1.5
 SEARCH_BUDGET_S = 10.0
+OPEN_TIMEOUT_S = 6.0
+PROPS_TIMEOUT_S = 1.5
 WIN_INDEXES = 6
 _PROPS = (("CAP_PROP_FRAME_WIDTH", 0), ("CAP_PROP_FRAME_HEIGHT", 1), ("CAP_PROP_FPS", 2), ("CAP_PROP_BUFFERSIZE", 3))
+
+
+# ---------------------------------------------------------------- Windows: names, and which cameras are virtual
+# A virtual camera (OBS Virtual Camera and friends) opens fine and may even hang or stay black when nothing feeds it.
+# Auto-pick must never choose one; only the user may, by naming it (device_id given, or camera.json "device").
+_VIRTUAL_RE = re.compile(r"virtual|obs[\s_-]*(?:virtual[\s_-]*)?cam|snap\s*camera|manycam|xsplit|nvidia\s*broadcast|\bcamo\b|ivcam|"
+                         r"droidcam|epoccam|splitcam|youcam|vcam|webcamoid|streamlabs", re.I)
+_NAMES_TTL_S = 60.0
+_names_cache: tuple = (0.0, None)
+
+
+def is_virtual_name(name) -> bool:
+    return bool(name) and bool(_VIRTUAL_RE.search(str(name)))
+
+
+def _names_pygrabber() -> list | None:
+    try:
+        from pygrabber.dshow_graph import FilterGraph  # noqa: PLC0415
+        return [str(n) for n in FilterGraph().get_input_devices()]
+    except Exception:  # noqa: BLE001  (not installed, or COM not ready)
+        return None
+
+
+def _bounded(fn, timeout_s: float, default=None):
+    """fn() on a daemon thread; its result, or `default` if it has not finished in timeout_s (the thread is abandoned)."""
+    box: list = []
+
+    def run():
+        try:
+            box.append(fn())
+        except Exception:  # noqa: BLE001
+            pass
+
+    t = threading.Thread(target=run, name="camera-bounded", daemon=True)
+    t.start()
+    t.join(timeout_s)
+    return box[0] if box else default
+
+
+def windows_camera_names() -> list | None:
+    """Camera names in DirectShow index order (pygrabber), or None when they cannot be read. Cached for a minute and
+    bounded in time: a COM call that hangs must not hold up the camera."""
+    global _names_cache
+    at, val = _names_cache
+    if time.monotonic() - at < _NAMES_TTL_S and at:
+        return val
+    val = _bounded(_names_pygrabber, 3.0)
+    _names_cache = (time.monotonic(), val)
+    return val
+
+
+def _virtual_index_set(names) -> set:
+    """Indexes to skip when auto-picking: the ones whose name says virtual. Unknown names (no pygrabber) skip nothing;
+    the per-probe timeouts then keep a bad camera from blocking the rest."""
+    return {i for i, n in enumerate(names or []) if is_virtual_name(n)}
 
 
 def _is_frame(ok, frame) -> bool:
@@ -113,12 +170,21 @@ def _is_frame(ok, frame) -> bool:
     return bool(size)
 
 
-def _apply_props(cv2, cap, w, h, fps) -> None:
-    for (prop, _), val in zip(_PROPS, (w, h, fps, 1)):
-        try:
-            cap.set(getattr(cv2, prop), val)
-        except AttributeError:
-            pass
+def _apply_props(cv2, cap, w, h, fps, backend: str = "dshow") -> None:
+    """Ask for the size / rate / one-frame buffer. Never part of a probe: on some drivers cap.set() blocks for good
+    (py-spy 2026-12: camera-probe-msmf0 stuck here). Media Foundation is left at its defaults (the broker paces reads
+    anyway); for the others it runs on its own thread and is abandoned after PROPS_TIMEOUT_S."""
+    if backend == "msmf":
+        return
+
+    def apply():
+        for (prop, _), val in zip(_PROPS, (w, h, fps, 1)):
+            try:
+                cap.set(getattr(cv2, prop), val)
+            except AttributeError:
+                pass
+
+    _bounded(apply, PROPS_TIMEOUT_S)
 
 
 def _win_cap(cv2, backend: str, idx: int):
@@ -126,7 +192,9 @@ def _win_cap(cv2, backend: str, idx: int):
 
 
 def _try_candidate(cv2, backend: str, idx: int, w: int, h: int, fps: int, timeout_s: float):
-    """An opened capture that has returned a real frame, or None. Opening and the first read share one deadline."""
+    """(capture, hung): an opened capture that has returned a real frame or None, and whether the probe was still stuck
+    (open or read never came back) when the deadline passed. Opening and the first read share one deadline; no
+    property is set here (that is where a driver hung)."""
     box: dict = {}
     done = threading.Event()
     lock = threading.Lock()
@@ -137,7 +205,6 @@ def _try_candidate(cv2, backend: str, idx: int, w: int, h: int, fps: int, timeou
             cap = _win_cap(cv2, backend, idx)
             if not cap.isOpened():
                 return
-            _apply_props(cv2, cap, w, h, fps)
             end = time.monotonic() + timeout_s
             while time.monotonic() < end:
                 ok, frame = cap.read()
@@ -166,8 +233,8 @@ def _try_candidate(cv2, backend: str, idx: int, w: int, h: int, fps: int, timeou
     if not done.wait(timeout_s + 0.5):
         with lock:
             box["abandoned"] = True   # the worker releases the device itself if it ever wakes up
-            return box.pop("cap", None)
-    return box.get("cap")
+            return box.pop("cap", None), True
+    return box.get("cap"), False
 
 
 def _remember_auto(dev_id: str) -> None:
@@ -188,22 +255,43 @@ def _remembered_auto() -> str | None:
     return v if isinstance(v, str) and re.fullmatch(r"(msmf|dshow):\d+", v) else None
 
 
-def _pick_windows(cv2, w: int, h: int, fps: int):
-    """-> (Device, cv2.VideoCapture) for the first candidate that returns a real frame. Raises CameraError if none does."""
-    cands = []
+def _candidates(names) -> list:
+    """Auto-pick order: the remembered camera, then Media Foundation indexes, then DirectShow ones. Virtual cameras (by
+    name) are left out, the remembered one included: only an explicit choice may use them."""
+    skip = _virtual_index_set(names)
     mem = _remembered_auto()
-    if mem:
-        cands.append(mem)
-    cands += [f"{b}:{i}" for i in range(WIN_INDEXES) for b in ("msmf", "dshow") if f"{b}:{i}" != mem]
+    if mem and int(mem.split(":")[1]) in skip:
+        mem = None
+    cands = [mem] if mem else []
+    cands += [f"{b}:{i}" for b in ("msmf", "dshow") for i in range(WIN_INDEXES) if i not in skip and f"{b}:{i}" != mem]
+    return cands
+
+
+def _pick_windows(cv2, w: int, h: int, fps: int):
+    """-> (Device, cv2.VideoCapture) for the first candidate that returns a real frame. Raises CameraError if none does.
+    A probe that hangs is abandoned (its thread releases the device if it ever wakes) and the rest of that backend goes
+    to the back of the line, because a stuck Media Foundation call tends to stall the next one too."""
+    names = windows_camera_names()
+    cands = _candidates(names)
     deadline = time.monotonic() + SEARCH_BUDGET_S
-    for cid in cands:
+    deferred: list = []
+    i = 0
+    while i < len(cands):
         if time.monotonic() > deadline:
             break
+        cid = cands[i]
+        i += 1
         backend, idx = cid.split(":")
-        cap = _try_candidate(cv2, backend, int(idx), w, h, fps, FRAME_TIMEOUT_S)
+        cap, hung = _try_candidate(cv2, backend, int(idx), w, h, fps, FRAME_TIMEOUT_S)
         if cap is not None:
+            _apply_props(cv2, cap, w, h, fps, backend)
             _remember_auto(cid)
-            return Device(cid, f"Camera {idx}", backend, idx), cap
+            name = names[int(idx)] if names and int(idx) < len(names) else f"Camera {idx}"
+            return Device(cid, name, backend, idx), cap
+        if hung:
+            same = [c for c in cands[i:] if c.startswith(backend + ":")]
+            cands = [c for c in cands[i:] if c not in same] + same
+            i = 0
     raise CameraError("no camera returned a picture")
 
 
@@ -239,20 +327,21 @@ def open_device(device_id: str | None = None, w: int = 640, h: int = 480, fps: i
         dev = next((d for d in devs if d.id == device_id), None) if device_id else (devs[0] if devs else None)
     if dev is None:
         raise CameraError("no camera found" if not device_id else f"camera {device_id} not found")
-    if dev.backend == "v4l2":
-        cap = cv2.VideoCapture(dev.path, cv2.CAP_V4L2)
-    else:
-        cap = cv2.VideoCapture(int(dev.path), cv2.CAP_MSMF if dev.backend == "msmf" else cv2.CAP_DSHOW)
-        if not cap.isOpened() and dev.backend == "msmf":
-            cap.release()
-            cap = cv2.VideoCapture(int(dev.path), cv2.CAP_DSHOW)
+    def open_it():
+        if dev.backend == "v4l2":
+            c = cv2.VideoCapture(dev.path, cv2.CAP_V4L2)
+        else:
+            c = cv2.VideoCapture(int(dev.path), cv2.CAP_MSMF if dev.backend == "msmf" else cv2.CAP_DSHOW)
+            if not c.isOpened() and dev.backend == "msmf":
+                c.release()
+                c = cv2.VideoCapture(int(dev.path), cv2.CAP_DSHOW)
+        return c
+
+    cap = _bounded(open_it, OPEN_TIMEOUT_S)   # a driver that never answers must not hang the caller
+    if cap is None:
+        raise CameraError("the camera did not respond")
     if not cap.isOpened():
         cap.release()
         raise CameraError("could not open the camera")
-    for prop, val in (("CAP_PROP_FRAME_WIDTH", w), ("CAP_PROP_FRAME_HEIGHT", h), ("CAP_PROP_FPS", fps),
-                      ("CAP_PROP_BUFFERSIZE", 1)):
-        try:
-            cap.set(getattr(cv2, prop), val)
-        except AttributeError:
-            pass
+    _apply_props(cv2, cap, w, h, fps, dev.backend)
     return Capture(cap)

@@ -20,6 +20,7 @@ FocusScope {
     signal committed(string chord)
     signal cleared()
     signal announce(string text, bool urgent)
+    signal recordingChanged(bool on)      // the box starts / stops recording: the host frees Nimbus's own global hotkeys meanwhile
 
     readonly property var keys: chord === "" ? [] : chord.split("+")
     implicitWidth: 220
@@ -108,6 +109,8 @@ FocusScope {
         cleared()
     }
     onActiveFocusChanged: if (!activeFocus && capturing) cancel(false)
+    onCapturingChanged: recordingChanged(capturing)
+    Component.onDestruction: if (capturing) recordingChanged(false)
 
     Rectangle {
         id: box

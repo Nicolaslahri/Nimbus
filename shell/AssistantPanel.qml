@@ -9,6 +9,7 @@ Rectangle {
     required property var field
     property bool windows: false
     property string capturing: ""        // the hotkey action waiting for a key press
+    onCapturingChanged: ui.toClient({ cmd: "hotkeys_record", on: capturing !== "" })   // global hotkeys step aside while a box records
     property string forceAction: ""      // a chord another program has, offered with "Use anyway"
     property string forceChord: ""
     signal quitRequested()
