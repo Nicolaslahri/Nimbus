@@ -131,8 +131,14 @@ class MockBridge(QObject):
     def quit(self):
         pass
 
-    def feed(self, ev, data=None):
-        self.client.emit(json.dumps({"ev": ev, "data": data}))
+    def feed(self, ev, data=None, run=None):
+        """One daemon line. run: the run id the daemon stamps on it (feedback.py), at the top and inside a dict payload."""
+        o = {"ev": ev, "data": data}
+        if run is not None:
+            o["run"] = run
+            if isinstance(data, dict):
+                o["data"] = {**data, "run": run}
+        self.client.emit(json.dumps(o))
 
 
 class Host(unittest.TestCase):

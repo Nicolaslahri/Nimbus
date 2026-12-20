@@ -148,6 +148,7 @@ class Feedback:
         self.lock = threading.Lock()
         self._thread: threading.Thread | None = None
         self._last_beat = 0.0
+        self._tl = threading.local()  # the run a task thread speaks for (bind/unbind)
 
     @staticmethod
     def new_id() -> str:
@@ -169,6 +170,14 @@ class Feedback:
             if not run or run == self.run:
                 self.run = ""
 
+    def bind(self, run: str) -> None:
+        """This thread speaks for `run` from now on: what it says, shows or asks carries that id even after a newer request
+        began, so the bar can tell a late line of an older run from the newest command's own."""
+        self._tl.run = run or ""
+
+    def unbind(self) -> None:
+        self._tl.run = ""
+
     @property
     def live(self) -> bool:
         return bool(self.run)
@@ -180,7 +189,10 @@ class Feedback:
         with self.lock:
             self.seq += 1
             seq = self.seq
-            run = data.get("run") if isinstance(data, dict) and data.get("run") is not None else self.run
+            if isinstance(data, dict) and data.get("run") is not None:
+                run = data.get("run")
+            else:
+                run = getattr(self._tl, "run", "") or self.run   # a bound task thread keeps its own run; any other thread: the live one
         if isinstance(data, dict):
             data = {**data, "run": run, "seq": seq}
         return {"ev": ev, "data": data, "run": run, "seq": seq}
