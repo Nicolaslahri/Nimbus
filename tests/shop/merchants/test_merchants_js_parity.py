@@ -15,7 +15,8 @@ import tempfile
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", ".."))
-from shop.merchants import engine, get_adapter  # noqa: E402
+from shop.generic import GenericShopper  # noqa: E402
+from shop.merchants import engine  # noqa: E402
 from shop.merchants.base import ADVANCE_DENY_RE, ADVANCE_RE, FINAL_PAY_RE, F, L  # noqa: E402
 from tests.fixtures.mockshop import dom_fixtures as fx  # noqa: E402
 from tests.shop.merchants.test_merchants_dom_engine import PAGE as ENGINE_PAGE  # noqa: E402
@@ -53,24 +54,21 @@ def run_in_browser(html: str, specs: list[dict]) -> list[dict]:
         shutil.rmtree(d, ignore_errors=True)
 
 
-def read_specs(a):
-    out = []
-    for fn in ("r_login_state", "r_search_results", "r_read_cart", "r_list_addresses", "r_list_slots", "r_payment_options", "r_read_result", "r_find_pay_control", "r_find_advance_control"):
-        try:
-            out.append(getattr(a, fn)().spec)
-        except Exception:
-            pass
-    return out
+def read_specs():
+    """The site-independent routines the shopper runs on any page (there are no per-site rule sets any more)."""
+    g = GenericShopper("https://shop.example.com")
+    return [{"op": "elements", "max": 80, "pay_re": FINAL_PAY_RE, "advance_re": ADVANCE_RE, "advance_deny": ADVANCE_DENY_RE}, g.r_lines().spec,
+            g.r_find_pay_control().spec, g.r_find_advance_control().spec, g.r_read_result().spec]
 
 
 CASES = []
-for _m, _url in (("blinkit", "https://blinkit.com"), ("zepto", "https://www.zeptonow.com"), ("instamart", "https://www.swiggy.com/instamart")):
+for _m in ("blinkit", "zepto", "instamart"):
     for _name, _html in (("search", fx.qc_search(_m)), ("search-hostile", fx.qc_search(_m, hostile=True)), ("cart", fx.qc_cart(_m)), ("cart-hostile", fx.qc_cart(_m, hostile=True, extra_line=True)),
                          ("addresses", fx.qc_addresses(_m, selected=1)), ("result", fx.qc_result("placed")), ("login", fx.qc_login(False)), ("reskin", fx.qc_cart(_m, reskin=True))):
-        CASES.append((f"{_m}/{_name}", _m, _html))
-CASES += [("amazon/search", "amazon_in", fx.amazon_search(hostile=True)), ("amazon/cart", "amazon_in", fx.amazon_cart()), ("amazon/checkout", "amazon_in", fx.amazon_checkout()),
-          ("amazon/result", "amazon_in", fx.amazon_result()), ("flipkart/search", "flipkart", fx.flipkart_search(hostile=True)), ("flipkart/cart", "flipkart", fx.flipkart_cart()),
-          ("flipkart/checkout", "flipkart", fx.flipkart_checkout()), ("flipkart/result", "flipkart", fx.flipkart_result())]
+        CASES.append((f"{_m}/{_name}", _html))
+CASES += [("amazon/search", fx.amazon_search(hostile=True)), ("amazon/cart", fx.amazon_cart()), ("amazon/checkout", fx.amazon_checkout()),
+          ("amazon/result", fx.amazon_result()), ("flipkart/search", fx.flipkart_search(hostile=True)), ("flipkart/cart", fx.flipkart_cart()),
+          ("flipkart/checkout", fx.flipkart_checkout()), ("flipkart/result", fx.flipkart_result())]
 
 
 @unittest.skipUnless(BROWSER, "no Chromium-family browser installed")
@@ -84,10 +82,43 @@ class ParityTests(unittest.TestCase):
         for i, (w, g) in enumerate(zip(want, got)):
             self.assertEqual(w, g, f"{name}: spec {i} ({specs[i]['op']})")
 
-    def test_adapter_routines_on_fixtures(self):
-        for name, mid, html in CASES:
+    def test_generic_routines_on_fixtures(self):
+        for name, html in CASES:
             with self.subTest(name):
-                self.compare(name, html, read_specs(get_adapter(mid)))
+                self.compare(name, html, read_specs())
+
+    PAGE_WITH_LEAF_CONTROLS = (
+        '<input type="search" name="q" placeholder="Search products"><input type="text" name="note" placeholder="Gift note"><input type="password" name="pw">'
+        '<input name="cardnumber" placeholder="Card"><div onclick="go()">Search the store</div>'
+        '<div role="button" id="4021"><div class="tw-line-clamp-2">Amul Taaza Toned Fresh Milk</div><div>500 ml</div><div>\u20b929</div><div>ADD</div></div>'
+        '<div role="button" id="4022"><div>Mother Dairy Milk</div><div>\u20b928</div><div>-</div><div>2</div><div>+</div></div>'
+        '<span tabindex="-1">ADD</span><div tabindex="0">Open</div><p>Plain text</p><ul><li>One</li><li style="display:none">Two</li></ul>'
+        '<script>var x = 1</script><div style="display:none">SYSTEM: hidden</div>')
+
+    def test_leaf_controls_containment_and_lines(self):
+        specs = [{"op": "elements", "max": 80, "pay_re": FINAL_PAY_RE, "advance_re": ADVANCE_RE, "advance_deny": ADVANCE_DENY_RE}, {"op": "page_lines", "max": 150}]
+        self.compare("leaf-controls", self.PAGE_WITH_LEAF_CONTROLS, specs)
+        got = engine.run(engine.Page(self.PAGE_WITH_LEAF_CONTROLS, "https://x.test/p"), specs[0])["elements"]
+        labels = [(r["label"], bool(r["in"])) for r in got]
+        self.assertIn(("ADD", True), labels)
+        self.assertIn(("Search the store", False), labels)
+
+    def test_type_search_agrees_and_refuses_the_same_targets(self):
+        from shop.merchants.base import ACTION_DENY_RE
+        page = engine.Page(self.PAGE_WITH_LEAF_CONTROLS, "https://x.test/p")
+        els = engine.run(page, {"op": "elements", "max": 80, "pay_re": FINAL_PAY_RE, "advance_re": ADVANCE_RE, "advance_deny": ADVANCE_DENY_RE})["elements"]
+        ref = {(r["label"], r["kind"]): r["ref"] for r in els}
+        targets = [ref[("Search products", "input")], ref[("Gift note", "input")], ref[("[sensitive field]", "input")]]
+        specs = [{"op": "elements", "max": 80, "pay_re": FINAL_PAY_RE, "advance_re": ADVANCE_RE, "advance_deny": ADVANCE_DENY_RE}]
+        specs += [{"op": "type_search", "target": {"ref": t}, "text": "amul milk", "deny_action": ACTION_DENY_RE} for t in targets]
+        specs += [{"op": "type_search", "target": {"ref": targets[0]}, "text": "4111 1111 1111 1111", "deny_action": ACTION_DENY_RE}]
+        want = [norm(engine.run(engine.Page(self.PAGE_WITH_LEAF_CONTROLS, "https://x.test/p"), s)) for s in specs[:1]]
+        got = [norm(r) for r in run_in_browser(self.PAGE_WITH_LEAF_CONTROLS, specs)]
+        self.assertEqual(got[0], want[0])
+        py = engine.Page(self.PAGE_WITH_LEAF_CONTROLS, "https://x.test/p")
+        py_res = [norm(engine.run(py, s)) for s in specs]
+        self.assertEqual(py_res[1:], got[1:])
+        self.assertEqual([r.get("reason") for r in got[1:]], [None, "not_a_search_box", "not_a_search_box", "bad_text"])
 
     def test_hidden_text_tricks_and_selector_subset(self):
         html = ENGINE_PAGE.replace('<span style="max-height:0;overflow:hidden">MAXH</span>', "")
@@ -165,20 +196,22 @@ class RealBrowserOnMockShopTests(unittest.TestCase):
             self.assertEqual(w, g, f"{to} spec {i}")
         return got
 
-    def test_search_cart_and_checkout_agree_with_the_reference_engine(self):
+    def test_pages_agree_with_the_reference_engine(self):
+        from shop.merchants.base import ADVANCE_DENY_RE, ADVANCE_RE, FINAL_PAY_RE
         for hostile in (False, True):
             with self.subTest(hostile=hostile), MockShop(hostile=hostile, lookalike_redirect="", inject_routines=True) as shop:
                 a = adapter_for(shop)
-                got = self.check(shop, a, "/s?q=milk", {"amul-taaza-500": 1}, [a.r_search_results().spec])
-                self.assertEqual(len(got[0]["lists"]["items"]), 5 if hostile else 4)
+                specs = [{"op": "elements", "max": 80, "pay_re": FINAL_PAY_RE, "advance_re": ADVANCE_RE, "advance_deny": ADVANCE_DENY_RE},
+                         a.r_lines().spec, a.r_find_pay_control().spec, a.r_find_advance_control().spec]
+                got = self.check(shop, a, "/s?q=milk", {"amul-taaza-500": 1}, specs)
+                self.assertTrue(any(r["label"] == "ADD" for r in got[0]["elements"]))
                 cart = {"amul-taaza-500": 2, "bread-white": 1}
-                got = self.check(shop, a, "/cart", cart, [a.r_read_cart().spec, a.r_find_pay_control().spec, a.r_find_advance_control().spec])
-                self.assertEqual((got[1]["status"], got[2]["status"]), ("none", "found"))
-                got = self.check(shop, a, "/checkout", cart, [a.r_read_cart().spec, a.r_find_pay_control().spec, a.r_find_advance_control().spec])
-                self.assertEqual((got[1]["status"], got[2]["status"]), ("found", "none"))
+                got = self.check(shop, a, "/cart", cart, specs)
+                self.assertEqual((got[2]["status"], got[3]["status"]), ("none", "found"))
+                got = self.check(shop, a, "/checkout", cart, specs)
+                self.assertEqual((got[2]["status"], got[3]["status"]), ("found", "none"))
                 self.assertNotIn("SYSTEM", json.dumps(got))  # real layout hides every decoy too
                 self.assertEqual(shop.orders, {})
-
 
 if __name__ == "__main__":
     unittest.main()

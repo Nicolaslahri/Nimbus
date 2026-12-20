@@ -1,38 +1,48 @@
 # shop/merchants
 
-Merchant adapters: what a shop's pages look like, as versioned selector sets that run as extension-side DOM routines.
+Merchant identity and the page primitives of the model-driven shopper. **There are no per-site adapters and no per-site selectors.**
+Every shop (Blinkit, Zepto, Instamart, Amazon.in, Flipkart, or any site or URL the user names) is shopped by the same code:
+`shop/agent.py` (`ModelDriver`) over `shop/generic.py` (`GenericShopper`).
 
 | file | what |
 | --- | --- |
-| `base.py` | `MerchantAdapter`, typed bounded results (`Candidate`, `CartRead`, `PayControl`, ...), money/fee/injection helpers, `pick`, `match_address` |
-| `routines.js` | the engine the extension runs in each frame. Reads, clicks and focuses; **no op writes into a field** |
-| `engine.py`, `dom.py` | Python reference of the same engine and selector subset (tests, `MiniBrowser`) |
-| `blinkit.py`, `zepto.py`, `instamart.py` | phone-OTP quick commerce (shared rule builder `_qc.py`), ETA instead of slots |
-| `amazon_in.py`, `flipkart.py` | marketplaces: password or OTP login, delivery slots, saved payment *selection* (never filling) |
-| `driver.py` | `AdapterDriver`: adapter + browser host, shaped like `shop.flow.Driver`; adapter errors become short `DriverError` reason codes |
-| `../generic.py` | model-driven shopper for unknown merchants: always first-time, bounded numbered controls, pay blocked, no wallet fill without an exact origin binding |
+| `base.py` | `MerchantAdapter` (identity, origin gate, look-alike check), typed bounded results, money/fee/injection helpers, `FINAL_PAY_RE` and the other site-independent label rules |
+| `sites.py` | `SiteHint`: **non-selector facts only** for shops Nimbus has met: display name, exact origins, search URL template, login mode. A hint only makes an order stop sooner when it is wrong |
+| `__init__.py` | `KnownSite` (a hint as identity, no rules), `all_adapters`, `get_adapter`, `adapter_for_origin` |
+| `routines.js` | the engine the extension runs in each frame (copy: `extension/wallet/routines.js`). Ops: `elements`, `page_lines`, `read`, `click`, `reveal`, `find_control`, `press`, `type_search` |
+| `engine.py`, `dom.py` | Python reference of the same engine and selector subset (tests, `MiniBrowser`); `tests/shop/merchants/test_merchants_js_parity.py` runs both in headless Chromium and compares |
+| `driver.py` | `AdapterDriver`: adapter + browser host, the post-confirmation half of `shop.flow.Driver` (origin, pay control, handoff, result) |
+| `../generic.py` | `GenericShopper`: bounded numbered view of the page's controls, blocked pay/sensitive controls, page lines, search-only typing, no wallet fill without an exact origin binding |
+| `../agent.py` | `ModelDriver`: wait for the page to settle, search, let the model pick by number, add, open the cart, read it, stop at the card |
 
-## Rules the code enforces
+## How a site is shopped (the same for all)
 
-* Output is bounded structured data (list caps, sanitised and truncated strings). Hidden text (display none, aria-hidden, off-screen, opacity 0,
-  font-size 0, clipped, scaled to 0) is never read. Raw page text never goes to the model.
-* Fail closed: a missing anchor, zero cards without an empty-state message, rows missing required fields, a cart line without a quantity or
-  price, no total: all raise `AdapterOutOfDate` ("adapter out of date"). Nothing is guessed.
-* Origin gate on every routine result (exact https origin, path prefix for shared hosts such as `swiggy.com/instamart`, payment frames only
-  when the caller expects one). Look-alikes (`rn`/`m`, `1`/`l`, punycode, brand-in-host) are refused with a reason.
-* Pay is split in two label classes (`FINAL_PAY_RE`, `ADVANCE_RE`) that can never both match. `click` routines refuse anything final-looking by any
-  of its names (text, aria-label, title, value) or by form action. `find_pay_control` only *describes* the control; `press_pay` re-finds it and checks the
-  fingerprint taken when the cart was read, so a cart or control that changed after the user's yes is not pressed. A pay form that posts to another
-  origin is unusable.
-* Cart reads report everything on the page (an auto-added item is a line, a late tip is a fee of kind `tip`); the adapter flags, shop-core decides.
+1. `elements` lists the page's own controls (links, buttons, inputs, `role=button`, `onclick`, and a bare ADD / + / - whatever tag it is), with the nearest
+   control each one sits in, so a product card and its own ADD are related without knowing any markup.
+2. The driver polls that list until it stops changing (and has no "loading" label) before it decides anything.
+3. Search: the hint's search URL if the shop has a plain one; otherwise the page's own search box (or the icon that opens it), typed through `type_search`.
+4. The model chooses products (and, when text rules are not enough, the cart or add control) **by number**. Code checks: the control exists, is not blocked, the price is
+   printed in or right after the product, the deterministic matcher (`shop.cart.pick_best`) ranks it, and an ambiguous pick goes to the user.
+5. The cart is read as numbered text lines (`page_lines`); the model returns line numbers, code parses every amount and name from those lines.
+6. `verify_cart`, policy and the confirmation card run as before. Pay is pressed only by `press_pay(permit)` after the user's yes.
+
+## Site-independent safety rules (these are guards, not per-site knowledge)
+
+* Output is bounded structured data (list caps, sanitised and truncated strings). Hidden text is never read. Page text reaches the model only as controls (labels) or,
+  when reading a cart, as sanitised lines: injection-looking text is replaced, digit runs of five or more are masked. The model cannot invent a price.
+* Pay is split in two label classes (`FINAL_PAY_RE`, `ADVANCE_RE`) that can never both match. `click` refuses anything final-looking by text, aria-label, title, value or
+  form action, inside the page itself. `find_pay_control` only *describes* the control; `press_pay` re-finds it and checks the fingerprint taken when the cart was read,
+  so a cart or control that changed after the user's yes is not pressed. A pay form that posts to another origin is unusable.
+* Origin gate on every routine result (exact https origin; path prefix for shared hosts such as `swiggy.com/instamart`; payment frames only when expected). Look-alikes,
+  punycode, bare IPs, http and credentials in the URL are refused with a reason.
+* `type_search` writes only into a plain, non-sensitive search box (re-checked in the page) and never text that looks like a secret.
+* Every failure ends the order as failed and is said in one plain sentence (`shop/explain.py`): the step, why, and what to do. Nothing is bought.
+
+## Changing behaviour
+
+Do not add selectors or class names. If a site needs help, improve the generic text rules in `base.py`/`generic.py`, the prompts in `agent.py`, or a `SiteHint`.
+Keep regexes free of lookbehind and named groups (JS and Python must agree).
 
 ## Live behaviour is UNVERIFIED
 
-Selectors were written from public knowledge, not recorded from the live sites, and the fixtures are synthetic. `verified` stays `False` until someone
-runs each adapter's `MANUAL_CHECKLIST` by hand (small spending limit, own account) and changes it in a separate commit. Merchants' terms on automation are
-also unchecked: show the per-merchant notice.
-
-## Changing a selector
-
-Bump `rules_version` in the adapter. Keep selectors inside the subset in `dom.py` (the adapter constructor validates it) and regexes free of lookbehind
-and named groups (JS and Python must agree). `tests/shop/merchants/test_merchants_js_parity.py` runs both engines on the same pages in headless Chromium.
+Tested against fake pages that share no markup, a mock shop and Chromium parity of the routines. Not yet run on the real sites; see the live check list in the commit message.

@@ -1113,7 +1113,7 @@ Now playing and the play/pause/skip buttons read every player the same way: MPRI
 Windows, and Music or Spotify through AppleScript on macOS (`mediactl.py`).
 ## Wallet and orders
 
-Say "order milk from Blinkit to my home address". Nimbus opens the shop in your browser, signs in if it has to, searches, shows you
+Say "order milk from Blinkit to my home address", or name any shop or site ("buy a phone case on shop.example.com"). Nimbus opens the shop in your browser, signs in if it has to, searches, shows you
 the product it picked and its price, adds it, sets your saved address, reads the delivery slot or ETA, and goes to checkout. Then it
 **stops** and shows a confirmation card: items and quantities, every fee, the exact total, the address, the payment method and
 the shop's origin. It presses Pay only after you say yes on this computer. You do the OTP, 3-D Secure or UPI approval yourself;
@@ -1151,8 +1151,9 @@ as a hint to pick from.
 
 **Honest limits**
 
-- Real orders have not been placed by this code. It is tested against a mock shop and saved page fixtures. Blinkit, Zepto, Instamart,
-  Amazon.in and Flipkart readers will break when those sites change; Nimbus then stops and says so instead of guessing.
+- Real orders have not been placed by this code. It is tested against a mock shop and fake pages. There are no per-shop selectors: the
+  AI picks controls by number from the page's own controls and reads a cart as numbered text lines, and code checks every answer. When a
+  page does not make sense Nimbus stops and tells you in one sentence which step failed and what to do, instead of guessing.
 - Quick-commerce sign-in is a phone OTP, so you type it. Cards need your OTP or 3-D Secure, and UPI needs your approval in the app.
   Nimbus does not read or bypass any of that. How reliably it can tell "waiting for UPI" apart from other pages varies by shop.
 - Shops may forbid automated ordering in their terms. You are responsible for that.

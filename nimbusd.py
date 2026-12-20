@@ -1733,6 +1733,11 @@ SHOP_ORDER_RE = re.compile(r"^(?:please\s+)?(?:(?:can|could) you\s+)?(?:order|re
                            r")(\s+(?:to|for)\s+(?:my\s+)?\w+(?:\s+address)?)?(?:\s+please)?$")
 
 
+SHOP_SITE_RE = re.compile(r"^(?:please\s+)?(?:(?:can|could) you\s+)?(?:order|buy|get me)\s+(.+?)\s+(?:from|on|via|at)\s+"
+                          r"((?:https?://)?[a-z0-9][a-z0-9-]*(?:\.[a-z0-9-]+)*\.[a-z]{2,}(?::[0-9]{1,5})?(?:/\S*)?)"
+                          r"(\s+(?:to|for)\s+(?:my\s+)?\w+(?:\s+address)?)?(?:\s+please)?$")
+
+
 def fast_path(text: str, bridge: Bridge, *args, **kw) -> tuple[str, list[dict]] | None:
     """_fast_path, and when that has no answer, once more without spoken politeness: "close this window, please"."""
     text = fix_heard_tab(text)
@@ -2079,6 +2084,12 @@ def _fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str =
         return f"Starting an order for {m.group(1).strip()} on {shop}. It will stop at a confirmation card for you to approve.", [
             {"do": "shop_order", "text": f"order {m.group(1).strip()} from {shop}" + (f" {m.group(3).strip()}" if m.group(3) else "")}]
 
+    m = SHOP_SITE_RE.match(low)   # "buy a phone case on shop.example.com": any site, the same flow
+    if m and not re.search(r"\b(?:app|website|site|page|store|cart|orders|account)\b", m.group(1)):
+        site = re.sub(r"^https?://", "", m.group(2)).split("/")[0]
+        return f"Starting an order for {m.group(1).strip()} on {site}. It will stop at a confirmation card for you to approve.", [
+            {"do": "shop_order", "text": f"order {m.group(1).strip()} from {site}" + (f" {m.group(3).strip()}" if m.group(3) else "")}]
+
     m = re.match(r"^(?:google|search(?:\s+google)?(?:\s+for)?)\s+(.+)$", low)
     if m and "youtube" not in low:
         return f"Searching for {m.group(1)}", [
@@ -2297,7 +2308,7 @@ Desktop actions (coordinates are screenshot pixels, aim at the centre; always gi
   {{"do":"wallet_fill","handle":"login:blinkit","role":"username|password|totp|cc-number|cc-exp|cc-name|address-line1|upi-id|...","n":5}}   \
 the wallet types that saved value into element n of the page by itself: you never see the value, it only works on the \
 item's own site, and the user is asked the first time. Never type a password, card number, CVV or code yourself
-  {{"do":"shop_order","text":"order milk from Blinkit to my home address"}}   start an order for the user: the order flow \
+  {{"do":"shop_order","text":"order milk from Blinkit to my home address"}}  (any shop or website: "buy a phone case on shop.example.com")   start an order for the user: the order flow \
 searches, adds to cart, sets the saved address and stops at a confirmation card; only the user's tap on that card pays. \
 You cannot press Pay or Place order. {{"do":"shop_status"}} reads where the order is
   {{"do":"spotify","query":"blinding lights the weeknd"}}   play a song/album/playlist/artist in Spotify directly \
@@ -4584,8 +4595,8 @@ class _ShopUi:
     """The shop flow's ShopUi on the daemon: cards go out as events, answers come back through ShopLink.answer from
     the bar. A card is answered only by an answer carrying that card's id and cart hash."""
 
-    def __init__(self, link: "ShopLink", task_id: str, source: str) -> None:
-        self.link, self.task, self.source = link, task_id, source
+    def __init__(self, link: "ShopLink", task_id: str, source: str, merchant: str = "") -> None:
+        self.link, self.task, self.source, self.merchant = link, task_id, source, merchant
 
     def _say(self, state: str, message: str = "", **kw) -> None:
         emit("shop_state", {"task": self.task, "state": state, "message": str(message)[:200], "at": round(time.time(), 1), **kw})
@@ -4675,6 +4686,14 @@ class _ShopUi:
         self._say(res.status, res.reason, **({"total": res.total_paise / 100} if res.total_paise is not None else {}))
         if res.status == "placed":
             emit("say", f"Order placed{(' ' + res.order_id) if res.order_id else ''}{(', arriving ' + res.eta) if res.eta else ''}.")
+            return
+        try:   # a stopped order is always told, in one plain sentence: the step, why, and what to do
+            from shop.explain import sentence
+            said = sentence(res, getattr(self, "merchant", "") or "")
+        except Exception:  # noqa: BLE001
+            said = "The order stopped and nothing was bought. Check the shop in your browser."
+        if said:
+            emit("say", said)
 
 
 class ShopLink:
@@ -4730,12 +4749,33 @@ class ShopLink:
         return tuple(importlib.import_module(f"shop.{m}") for m in ("intent", "flow", "confirm", "policy", "history"))
 
     def _resolve_merchant(self, hint: str):
-        from shop.merchants import all_adapters
-        h = re.sub(r"[^a-z0-9]", "", str(hint).lower())
-        for ad in all_adapters():
-            if h and h in (re.sub(r"[^a-z0-9]", "", ad.id.lower()), re.sub(r"[^a-z0-9]", "", ad.name.lower())):
-                return ad
-        raise RuntimeError("which shop? say it like 'from Blinkit'" if not h else f"I don't know a shop called {str(hint)[:30]}")
+        """Any shop the user names -> the model-driven shopper for it. A name Nimbus has met ("Blinkit") brings its exact origins
+        and search URL as hints; a site or URL the user names gets its own origin, checked for look-alikes, bare IPs and
+        punycode; a bare name ("Nykaa") becomes https://www.<name>.com, which the merchant card shows before anything is done."""
+        from shop.generic import GenericShopper
+        from shop.merchants import OriginMismatch, all_adapters
+        from shop.merchants.sites import SITES
+        raw = str(hint or "").strip().lower()
+        h = re.sub(r"[^a-z0-9]", "", raw)
+        if not h:
+            raise RuntimeError("which shop or website? say it like 'from Blinkit' or 'on shop.example.com'")
+        for site in SITES:
+            names = {site.id, site.name, *site.aliases}
+            if h in {re.sub(r"[^a-z0-9]", "", n.lower()) for n in names}:
+                return GenericShopper(site.origins[0], hint=site)
+        if "://" in raw or "." in raw or raw == "localhost":      # a site or URL: its own origin, checked below
+            u = urllib.parse.urlsplit(raw if "://" in raw else "//" + raw)
+            if not u.netloc or not re.fullmatch(r"[a-z0-9@:.\[\]-]+", u.netloc):
+                raise RuntimeError(f"I don't know a shop called {raw[:30]}")
+            origin = f"{u.scheme or 'https'}://{u.netloc}"
+        elif re.fullmatch(r"[a-z][a-z0-9 &'-]{1,40}", raw):
+            origin = f"https://www.{h}.com"
+        else:
+            raise RuntimeError(f"I don't know a shop called {raw[:30]}")
+        try:
+            return GenericShopper(origin, extra_known_origins=[o for a in all_adapters() for o in a.origins])
+        except OriginMismatch as e:
+            raise RuntimeError(f"I will not shop on {origin.split('://', 1)[-1][:60]}: {e.why}") from None
 
     def _handles(self) -> list[dict]:
         return self.d.wallet.call("list_hints")
@@ -4775,16 +4815,19 @@ class ShopLink:
         addr = next((h for h in hints if h.get("handle") == f"addr:{slug}"), None)
         if addr is None:
             raise RuntimeError(f"no saved address called {slug}: add it in the wallet first")
-        login = next((h["handle"] for h in hints if str(h.get("handle", "")).startswith("login:") and adapter.id in str(h.get("handle", ""))), None)
+        brand = re.sub(r"[^a-z0-9]", "", (urllib.parse.urlsplit(adapter.origins[0]).hostname or "").lower().removeprefix("www.").split(".")[0])
+        login = next((h["handle"] for h in hints if str(h.get("handle", "")).startswith("login:")
+                      and (adapter.id in str(h.get("handle", "")) or (brand and brand in re.sub(r"[^a-z0-9]", "", str(h.get("handle", "")).lower())))), None)
         intent = si.build_intent(parsed, merchant_name=adapter.name, merchant_origin=adapter.origins[0], address_handle=addr["handle"],
                                  max_total_paise=int(round(st.per_order_limit * 100)), task_id=task_id, login_handle=login)
         frozen = si.freeze(intent)
-        ui = _ShopUi(self, task_id, source)
+        ui = _ShopUi(self, task_id, source, adapter.name)
         try:
             import importlib
             env = self.d.shop_env()
             driver = importlib.import_module("shop.driver").make_driver(adapter, env["bridge_call"], task_id, self.d.wallet,
-                                                                       mint_pay_token=env["mint_pay_token"], approve_item=ui.approve_item)
+                                                                       mint_pay_token=env["mint_pay_token"], approve_item=ui.approve_item,
+                                                                       decide=self.d.shop_decide, login_handle=login or "")
         except ImportError:
             raise RuntimeError(f"{adapter.name} is not supported yet (no browser driver installed)") from None
         audit = _ShopAudit(self.d.wallet)
@@ -9689,6 +9732,15 @@ class Daemon:
             old, self.spare_answer = getattr(self, "spare_answer", None), b
         if old:
             old.close()
+
+    def shop_decide(self, system: str, note: dict) -> dict:
+        """One question to the chosen AI for the shopper (which control, which product, which cart line): numbers in, numbers out.
+        The note is deep-scrubbed like every model prompt; the answer is validated by the caller."""
+        brain = make_brain(self.cfg, self.model, None, system)
+        try:
+            return brain.ask([{"type": "text", "text": model_json(note)}])
+        finally:
+            brain.close()
 
     def widget_llm(self, note: dict) -> dict:
         """One question to the chosen AI for the widget generator: its own system prompt, no screenshot."""

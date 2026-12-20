@@ -2,7 +2,8 @@
 """Python reference executor for DOM routines (the extension runs ``routines.js``; same spec, same semantics).
 
 A *routine* is a JSON-serialisable dict: ``{"op": ..., "rules_version": ..., ...}``. There is deliberately no
-``type``/``fill``/``set_value`` op: adapters can read, click and focus, never write into a field. Results are
+``type``/``fill``/``set_value`` op: routines can read, click and focus. The one exception is ``type_search``, which refuses
+anything but a plain, non-sensitive search box. Results are
 bounded structured data (capped lists, capped sanitised strings); raw page text is never returned.
 """
 from __future__ import annotations
@@ -10,7 +11,7 @@ from __future__ import annotations
 import re
 from urllib.parse import urljoin, urlsplit
 
-from .dom import Document, Node, is_visible, parse_html, select_all, visible_text
+from .dom import Document, Node, is_visible, matches, parse_html, parse_selector, select_all, visible_text
 
 MAX_LIST = 60
 MAX_TEXT = 160
@@ -51,6 +52,8 @@ class Page:
         self.on_click = on_click
         self.clicks: list[Node] = []
         self.focused: Node | None = None
+        self.typed: list = []
+        self.on_type = None
 
     def ref(self, node: Node) -> str:
         r = self._rev.get(id(node))
@@ -234,10 +237,30 @@ _SENSITIVE_NAME = re.compile(r"card|cvv|cvc|otp|pin\b|pass|upi|vpa|aadhaar|pan\b
 _SEARCHY = re.compile(r"search|query|^q$", re.I)
 
 
+_STRONG = "a[href], button, input, select, textarea, [role=button], [role=link], [onclick], [tabindex]"
+_STRONG_NO_TAB = "a[href], button, input, select, textarea, [role=button], [role=link], [onclick]"
+_WEAK = "div, span, p, li, label"
+_ACT_TEXT = re.compile(r"^(add( to (cart|bag|basket))?|\+|\u2212|\u2013|-|plus|minus)$", re.I)
+_SECRETISH = re.compile(r"[0-9][0-9 \-]{8,}[0-9]|\b(?:cvv|cvc|otp|pin|password|passwd)\b", re.I)
+_P_STRONG, _P_STRONG_NO_TAB = parse_selector(_STRONG), parse_selector(_STRONG_NO_TAB)
+
+
+def _own_text(n: Node) -> str:
+    return "".join(c.text for c in n.children if c.tag == "#text")
+
+
 def _elements(page: Page, spec: dict) -> dict:
     pay_re, adv_re = _re(spec["pay_re"]), _re(spec["advance_re"])
     rows = []
-    for n in select_all(page.doc.root, "a[href], button, input, select, textarea, [role=button], [role=link]"):
+    row_of: dict[int, str] = {}
+    for n in select_all(page.doc.root, _STRONG + ", " + _WEAK):
+        strong = matches(n, _P_STRONG)
+        if not strong:
+            full = _all_text(n)
+            if n.elements() or len(full) > 20 or not _ACT_TEXT.search(clean(full, 20)):
+                continue
+        elif n.attrs.get("tabindex") == "-1" and not matches(n, _P_STRONG_NO_TAB):
+            continue
         if not is_visible(page.doc, n):
             continue
         t = n.attrs.get("type", "").lower()
@@ -253,7 +276,7 @@ def _elements(page: Page, spec: dict) -> dict:
         else:
             kind = "link" if n.tag == "a" or n.attrs.get("role") == "link" else "button"
             label = _text_of(page, n)
-        label = clean(label, 80)
+        label = clean(label, 120)
         cls = None
         if kind == "button" or kind == "link":
             if pay_re.search(label):
@@ -262,7 +285,12 @@ def _elements(page: Page, spec: dict) -> dict:
                 cls = "advance"
         row = {"ref": page.ref(n), "tag": n.tag, "kind": kind, "label": label, "class": cls, "sensitive": sensitive,
                "search_box": bool(kind == "input" and not sensitive and (t == "search" or _SEARCHY.search(name + " " + n.attrs.get("placeholder", "") + " " + n.attrs.get("aria-label", "")))),
-               "disabled": _disabled(n)}
+               "disabled": _disabled(n), "in": ""}
+        for a in n.ancestors():
+            if id(a) in row_of:
+                row["in"] = row_of[id(a)]
+                break
+        row_of[id(n)] = row["ref"]
         if n.tag == "a":
             href = urljoin(page.url, n.attrs.get("href", ""))
             sp = urlsplit(href)
@@ -272,6 +300,64 @@ def _elements(page: Page, spec: dict) -> dict:
             break
     heads = [clean(_text_of(page, h), 80) for h in select_all(page.doc.root, "h1, h2, h3") if is_visible(page.doc, h)][:6]
     return {"elements": rows, "headings": heads}
+
+
+def _all_text(n: Node) -> str:
+    out = []
+    stack = [n]
+    while stack:
+        x = stack.pop()
+        for c in x.children:
+            if c.tag == "#text":
+                out.append(c.text)
+            else:
+                stack.append(c)
+    return "".join(out)
+
+
+def _lines(page: Page, spec: dict) -> dict:
+    mx = min(int(spec.get("max", 150)), 200)
+    out: list[str] = []
+    last = ""
+    body = next((d for d in page.doc.root.descendants() if d.tag == "body"), page.doc.root)
+    for el in body.descendants():
+        if el.tag in ("input", "textarea", "select", "option", "script", "style", "template", "noscript", "head", "title"):
+            continue
+        t = clean(" ".join(c.text for c in el.children if c.tag == "#text"), 100)
+        if not t or t == last or not is_visible(page.doc, el):
+            continue
+        out.append(t)
+        last = t
+        if len(out) >= mx:
+            break
+    return {"lines": out}
+
+
+def _type_search(page: Page, spec: dict, base: dict) -> dict:
+    nodes, err = _resolve(page, spec)
+    if err:
+        return {**base, "ok": False, "reason": err}
+    if len(nodes) != 1:
+        return {**base, "ok": False, "reason": "none" if not nodes else "ambiguous"}
+    n = nodes[0]
+    t = n.attrs.get("type", "").lower()
+    name = n.attrs.get("name", "") + " " + n.attrs.get("id", "")
+    sensitive = t == "password" or bool(_SENSITIVE_AC.search(n.attrs.get("autocomplete", ""))) or bool(_SENSITIVE_NAME.search(name))
+    searchy = t == "search" or bool(_SEARCHY.search(name + " " + n.attrs.get("placeholder", "") + " " + n.attrs.get("aria-label", "")))
+    if n.tag != "input" or sensitive or not searchy or t not in ("", "text", "search"):
+        return {**base, "ok": False, "reason": "not_a_search_box"}
+    text = clean(spec.get("text"), 80)
+    if not text or _SECRETISH.search(text):
+        return {**base, "ok": False, "reason": "bad_text"}
+    if _disabled(n) or "readonly" in n.attrs:
+        return {**base, "ok": False, "reason": "disabled"}
+    if _denied(page, n, spec):
+        return {**base, "ok": False, "reason": "pay_control_denied"}
+    page.focused = n
+    page.typed.append((n, text))
+    if page.on_type:
+        page.on_type(n, text)
+    return {**base, "ok": True, "typed": 1}
 
 
 def run(page: Page, spec: dict) -> dict:
@@ -292,6 +378,10 @@ def run(page: Page, spec: dict) -> dict:
         return {**base, "ok": True, "lists": lists, "scalars": scalars}
     if op == "elements":
         return {**base, "ok": True, **_elements(page, spec)}
+    if op == "page_lines":
+        return {**base, "ok": True, **_lines(page, spec)}
+    if op == "type_search":
+        return _type_search(page, spec, base)
     if op == "find_control":
         return {**base, "ok": True, **_find_control(page, spec)}
     if op in ("click", "reveal"):

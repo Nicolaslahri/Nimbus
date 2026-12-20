@@ -154,6 +154,7 @@ class ParsedRequest:
 
 
 _MERCHANT_RE = re.compile(r"\b(?:from|on|via|at|using)\s+([a-z][a-z0-9 .&'-]{1,30}?)(?=\s+(?:to|and|with|for|by|please|deliver)\b|[,.]|$)", re.I)
+_SITE_RE = re.compile(r"\b(?:from|on|via|at|using)\s+((?:https?://)?[a-z0-9][a-z0-9-]*(?:\.[a-z0-9-]+)*\.[a-z]{2,}(?::[0-9]{1,5})?(?:/[^\s,]*)?)(?=\s|,|$)", re.I)
 _ADDRESS_RE = re.compile(r"\b(?:to|at)\s+(?:my\s+|the\s+)?([a-z][a-z0-9 _-]{0,30}?)(?:\s+address|\s+place|\s+flat|\s+house)?(?=\s*(?:[,.]|$|\s+(?:and|with|from|on|using|please|by|pay)\b))", re.I)
 _LEAD_RE = re.compile(r"^\s*(?:please\s+)?(?:can you\s+)?(?:order|buy|get me|get|add|reorder)\s+", re.I)
 
@@ -164,10 +165,15 @@ def parse_order_text(text: str) -> ParsedRequest:
     s = clean_text(text, 400)
     merchant = ""
     address = ""
-    m = _MERCHANT_RE.search(s)
-    if m:
-        merchant = m.group(1).strip().lower()
+    m = _SITE_RE.search(s)       # a site or URL the user named: its host is the merchant hint
+    if m and "." in m.group(1):
+        merchant = re.sub(r"^https?://", "", m.group(1).lower()).split("/")[0]
         s = (s[: m.start()] + " " + s[m.end():]).strip()
+    else:
+        m = _MERCHANT_RE.search(s)
+        if m:
+            merchant = m.group(1).strip().lower()
+            s = (s[: m.start()] + " " + s[m.end():]).strip()
     m = _ADDRESS_RE.search(s)
     if m:
         address = re.sub(r"\s+", "-", m.group(1).strip().lower())

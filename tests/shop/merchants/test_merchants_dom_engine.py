@@ -188,7 +188,12 @@ class RoutineTests(unittest.TestCase):
             self.assertEqual(engine.run(p, {"op": op, "target": {"loc": L("input")}, "text": "x"})["reason"], "unknown_op")
         js = open(os.path.join(os.path.dirname(engine.__file__), "routines.js"), encoding="utf-8").read()
         import re
+        # the only code that may write into a field is typeSearch (search boxes only); nothing else in the file does
+        a, b = js.index("  function typeSearch("), js.index("  function run(spec, doc)")
+        outside = js[:a] + js[b:]
         for bad in (r"\.value\s*=", r"dispatchEvent", r"execCommand", r"innerHTML", r"eval\(", r"new Function", r"XMLHttpRequest", r"fetch\(", r"postMessage"):
+            self.assertIsNone(re.search(bad, outside), bad)
+        for bad in (r"execCommand", r"innerHTML", r"eval\(", r"new Function", r"XMLHttpRequest", r"fetch\(", r"postMessage"):
             self.assertIsNone(re.search(bad, js), bad)
 
     def test_elements_op_masks_sensitive_and_classifies(self):
@@ -207,28 +212,30 @@ class RoutineTests(unittest.TestCase):
 
 class AdapterRuleLintTests(unittest.TestCase):
     def test_every_selector_and_regex_is_in_the_shared_subset(self):
-        # Adapter construction validates; re-check with the walker so a new adapter cannot slip in an unsupported selector.
+        # The only rule set left is the site-independent text rules of the generic shopper; they must stay in the subset both engines share.
+        from shop.generic import GenericShopper
         from shop.merchants.base import _walk_regexes, _walk_selectors
         import re
-        for a in all_adapters():
-            sels = list(_walk_selectors(a.rules))
-            self.assertTrue(sels, a.id)
-            for s in sels:
-                parse_selector(s)
-            for rx in _walk_regexes(a.rules):
-                re.compile(rx)
-                self.assertNotIn("(?<", rx)
-                self.assertNotIn("(?P", rx)
+        g = GenericShopper("https://shop.example.com")
+        sels = list(_walk_selectors(g.rules))
+        self.assertTrue(sels)
+        for s in sels:
+            parse_selector(s)
+        for rx in _walk_regexes(g.rules):
+            re.compile(rx)
+            self.assertNotIn("(?<", rx)
+            self.assertNotIn("(?P", rx)
 
-    def test_every_adapter_is_versioned_and_unverified_by_default(self):
+    def test_named_shops_carry_no_rules_at_all(self):
         for a in all_adapters():
-            self.assertTrue(a.rules_version.startswith(a.id), a.id)
-            self.assertFalse(a.verified, f"{a.id}: set verified only after the manual checklist, in a separate change")
+            self.assertEqual(a.rules, {}, a.id)
+            self.assertFalse(a.verified, a.id)
 
-    def test_adapter_origin_lists_are_exact_https(self):
+    def test_site_hints_are_exact_https_origins(self):
         for a in all_adapters():
             for o in a.origins + a.payment_iframe_origins:
                 self.assertRegex(o, r"^https://[a-z0-9.\-]+(:[0-9]+)?$")
+            self.assertTrue(a.search_url_tpl.startswith("https://") and "{q}" in a.search_url_tpl, a.id)
 
 
 if __name__ == "__main__":

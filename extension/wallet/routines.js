@@ -2,7 +2,7 @@
 // Extension-side DOM routine engine for Nimbus merchant adapters.
 //
 // Same spec and same semantics as shop/merchants/engine.py (the Python reference used by the tests).
-// It reads and clicks; there is deliberately no op that writes into a field. Results are bounded structured data:
+// It reads and clicks; the only op that writes into a field is type_search, which refuses anything but a plain search box. Results are bounded structured data:
 // capped lists, sanitised and truncated strings. Raw page text is never returned.
 //
 // Load as a content script in every frame the extension may run routines in (top frame and payment iframes), then
@@ -207,12 +207,21 @@
     return [locate(doc, t.loc), null];
   }
   const SENS_AC = /cc-|one-time-code|password|cardnumber/i, SENS_NAME = /card|cvv|cvc|otp|pin\b|pass|upi|vpa|aadhaar|pan\b/i, SEARCHY = /search|query|^q$/i;
+  const STRONG = "a[href], button, input, select, textarea, [role=button], [role=link], [onclick], [tabindex]";
+  const WEAK = "div, span, p, li, label";
+  // A bare "ADD", "+" or "-" is a control whatever tag the site gave it (many shops use a plain div with a click handler).
+  const ACT_TEXT = /^(add( to (cart|bag|basket))?|\+|\u2212|\u2013|-|plus|minus)$/i;
+  const SECRETISH = /[0-9][0-9 \-]{8,}[0-9]|\b(?:cvv|cvc|otp|pin|password|passwd)\b/i;
   function elementsOp(doc, spec) {
     const payRe = re(spec.pay_re), advRe = re(spec.advance_re), advDeny = re(spec.advance_deny);
-    const rows = [];
-    for (const n of doc.querySelectorAll("a[href], button, input, select, textarea, [role=button], [role=link]")) {
-      if (!visible(n)) continue;
+    const rows = [], rowOf = new Map();
+    for (const n of doc.querySelectorAll(STRONG + ", " + WEAK)) {
       const tag = n.tagName.toLowerCase();
+      const strong = n.matches(STRONG);
+      if (!strong) {
+        if (n.children.length || n.textContent.length > 20 || !ACT_TEXT.test(clean(n.textContent, 20))) continue;
+      } else if (n.getAttribute("tabindex") === "-1" && !n.matches("a[href], button, input, select, textarea, [role=button], [role=link], [onclick]")) continue;
+      if (!visible(n)) continue;
       const t = (n.getAttribute("type") || "").toLowerCase();
       if (tag === "input" && (t === "hidden" || t === "image")) continue;
       const ac = n.getAttribute("autocomplete") || "", name = (n.getAttribute("name") || "") + " " + (n.getAttribute("id") || "");
@@ -226,7 +235,7 @@
         kind = (tag === "a" || n.getAttribute("role") === "link") ? "link" : "button";
         label = textOf(n);
       }
-      label = clean(label, 80);
+      label = clean(label, 120);
       let cls = null;
       if (kind === "button" || kind === "link") {
         if (payRe.test(label)) cls = "pay";
@@ -234,7 +243,9 @@
       }
       const row = { ref: refOf(n), tag, kind, label, class: cls, sensitive,
         search_box: kind === "input" && !sensitive && (t === "search" || SEARCHY.test(name + " " + (n.getAttribute("placeholder") || "") + " " + (n.getAttribute("aria-label") || ""))),
-        disabled: disabled(n) };
+        disabled: disabled(n), in: "" };
+      for (let a = n.parentElement; a; a = a.parentElement) if (rowOf.has(a)) { row.in = rowOf.get(a); break; }
+      rowOf.set(n, row.ref);
       if (tag === "a") {
         let o = ""; try { const u = new URL(n.getAttribute("href") || "", doc.location.href); if (u.protocol === "http:" || u.protocol === "https:") o = u.origin.toLowerCase(); } catch (e) {}
         row.href_origin = o;
@@ -245,6 +256,48 @@
     const heads = [];
     for (const h of doc.querySelectorAll("h1, h2, h3")) { if (visible(h)) heads.push(clean(textOf(h), 80)); if (heads.length >= 6) break; }
     return { elements: rows, headings: heads };
+  }
+  // The visible text of the page as short lines (own text of each element, in document order). Input values are never read.
+  function linesOp(doc, spec) {
+    const max = Math.min(spec.max === undefined ? 150 : spec.max, 200), out = [];
+    let last = "";
+    for (const el of (doc.body || doc.documentElement).querySelectorAll("*")) {
+      if (NEVER.has(el.tagName.toLowerCase()) || /^(input|textarea|select|option)$/i.test(el.tagName)) continue;
+      let own = "";
+      for (const c of el.childNodes) if (c.nodeType === 3) own += c.data + " ";
+      const t = clean(own, 100);
+      if (!t || t === last || !visible(el)) continue;
+      out.push(t); last = t;
+      if (out.length >= max) break;
+    }
+    return { lines: out };
+  }
+  function typeSearch(doc, spec, base) {
+    const [nodes, err] = resolve(doc, spec);
+    if (err) return Object.assign(base, { ok: false, reason: err });
+    if (nodes.length !== 1) return Object.assign(base, { ok: false, reason: nodes.length ? "ambiguous" : "none" });
+    const n = nodes[0], tag = n.tagName.toLowerCase(), t = (n.getAttribute("type") || "").toLowerCase();
+    const name = (n.getAttribute("name") || "") + " " + (n.getAttribute("id") || "");
+    const sensitive = t === "password" || SENS_AC.test(n.getAttribute("autocomplete") || "") || SENS_NAME.test(name);
+    const searchy = t === "search" || SEARCHY.test(name + " " + (n.getAttribute("placeholder") || "") + " " + (n.getAttribute("aria-label") || ""));
+    if (tag !== "input" || sensitive || !searchy || !(t === "" || t === "text" || t === "search")) return Object.assign(base, { ok: false, reason: "not_a_search_box" });
+    const text = clean(spec.text, 80);
+    if (!text || SECRETISH.test(text)) return Object.assign(base, { ok: false, reason: "bad_text" });
+    if (disabled(n) || n.readOnly) return Object.assign(base, { ok: false, reason: "disabled" });
+    if (n.form && denied(n, spec)) return Object.assign(base, { ok: false, reason: "pay_control_denied" });
+    n.scrollIntoView({ block: "center" });
+    n.focus({ preventScroll: true });
+    const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(n), "value");
+    if (setter && setter.set) setter.set.call(n, text); else n.value = text;
+    n.dispatchEvent(new Event("input", { bubbles: true }));
+    n.dispatchEvent(new Event("change", { bubbles: true }));
+    const key = { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true, cancelable: true };
+    const kd = new KeyboardEvent("keydown", key);
+    n.dispatchEvent(kd);
+    n.dispatchEvent(new KeyboardEvent("keypress", key));
+    n.dispatchEvent(new KeyboardEvent("keyup", key));
+    if (!kd.defaultPrevented && n.form && typeof n.form.requestSubmit === "function") n.form.requestSubmit();
+    return Object.assign(base, { ok: true, typed: 1 });
   }
   function run(spec, doc) {
     doc = doc || document;
@@ -263,6 +316,8 @@
       return Object.assign(base, { ok: true, lists, scalars });
     }
     if (op === "elements") return Object.assign(base, { ok: true }, elementsOp(doc, spec));
+    if (op === "page_lines") return Object.assign(base, { ok: true }, linesOp(doc, spec));
+    if (op === "type_search") return typeSearch(doc, spec, base);
     if (op === "find_control") return Object.assign(base, { ok: true }, findControl(doc, spec));
     if (op === "click" || op === "reveal") {
       const [nodes, err] = resolve(doc, spec);
