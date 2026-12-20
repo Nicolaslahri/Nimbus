@@ -504,6 +504,13 @@ def _assign_lines(intent: OrderIntent, snap: CartSnapshot, picks: Mapping[int, P
     """Which intent item each cart line belongs to: (line, item index or None, "ok" | "substituted" | "extra")."""
     by_id = {p.product_id: i for i, p in picks.items() if p.product_id}
     out: list[tuple[LineItem, Optional[int], str]] = []
+    # Picks that are in the cart as themselves. A similar line beside the exact product is something else already in the
+    # cart (left from before), not a swap (live 2026-12-21: Charcoal picked, Taupe from an earlier run -> 'substituted').
+    present = set()
+    for line in snap.items:
+        for i, p in picks.items():
+            if (line.product_id and p.product_id and line.product_id == p.product_id) or titles_equivalent(line.name, p.title):
+                present.add(i)
     for line in snap.items:
         idx: Optional[int] = None
         if line.product_id and line.product_id in by_id:
@@ -515,7 +522,7 @@ def _assign_lines(intent: OrderIntent, snap: CartSnapshot, picks: Mapping[int, P
                     break
         if idx is None:
             fuzzy = [i for i, it in enumerate(intent.items) if line_matches_item(it, line.name)]
-            if fuzzy and picks and fuzzy[0] in picks:
+            if fuzzy and picks and fuzzy[0] in picks and fuzzy[0] not in present:
                 out.append((line, None, "substituted"))
                 continue
             if fuzzy and not picks:
