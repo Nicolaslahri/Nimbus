@@ -45,12 +45,12 @@ Item {
         switch (chip.st) {
         case "hearing": return "#83e4fa"
         case "thinking": case "working": return "#bdaaff"
-        case "followup": return "#8df0b4"
-        case "speaking": return "#ffd479"
+        case "followup": return "#83e4fa"
+        case "speaking": return "#ffca89"
         case "muted": case "privacy": case "call": case "paused": return "#ff899c"
-        case "recovering": case "loading": case "enrolling": return "#ffd479"
+        case "recovering": case "loading": case "enrolling": return "#ffca89"
         case "ptt": return "#b0b4ce"
-        default: return "#5fb8cc"
+        default: return "#b0b4ce"
         }
     }
 
@@ -65,7 +65,7 @@ Item {
     Rectangle {
         id: pill
         width: label.implicitWidth + 28; height: 26; radius: 13
-        color: "#e61b1d30"; border.color: "#24ffffff"; border.width: 1
+        color: "#f51b1d30"; border.color: "#24ffffff"; border.width: 1
         Rectangle {
             id: dot
             x: 10; anchors.verticalCenter: parent.verticalCenter

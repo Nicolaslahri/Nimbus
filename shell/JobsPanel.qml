@@ -202,7 +202,7 @@ Rectangle {
                         Component.onCompleted: whenField.forceActiveFocus()
                         Rectangle {
                             Layout.fillWidth: true; Layout.fillHeight: true; radius: 9
-                            color: "#10121e"; border.color: whenField.activeFocus ? panel.ui.cyan : panel.ui.hairline
+                            color: "#101220"; border.color: whenField.activeFocus ? panel.ui.cyan : panel.ui.hairline
                             Controls.TextField {
                                 id: whenField
                                 objectName: "whenField"

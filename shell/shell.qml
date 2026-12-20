@@ -1326,7 +1326,7 @@ ShellRoot {
     readonly property color wash: Qt.rgba(1, 1, 1, 0.06)
     readonly property color washLine: Qt.rgba(1, 1, 1, 0.08)
     readonly property color tickOff: Qt.rgba(1, 1, 1, 0.25)
-    readonly property color warn: "#ffc986"
+    readonly property color warn: "#ffca89"
 
     // Steps and replies fade away a few seconds after a task ends; the bar folds back to the orb when idle.
     property bool trayShown: true

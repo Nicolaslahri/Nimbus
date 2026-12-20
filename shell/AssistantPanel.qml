@@ -158,19 +158,29 @@ Rectangle {
     property var pending: ({ action: "", chord: "" })
     RowLayout {
         x: 16; y: 14; width: parent.width - 32; spacing: 6
-        Repeater {
-            model: ["Settings", "Models", "Quick", "Review", "Widgets", "Gallery", "Look", "History", "Tools", "Hotkeys", "APIs", "Learned", "Camera"]
-            Action {
-                required property int index
-                required property string modelData
-                text: modelData
-                visible: !(panel.full && modelData === "Look")
-                selected: panel.ui.page === index
-                accent: panel.ui.violet
-                onClicked: panel.ui.page = index
+        // 13 tabs are wider than the 640 px panel: they scroll sideways and the close button stays put.
+        Flickable {
+            id: tabScroll
+            Layout.fillWidth: true; Layout.preferredHeight: tabRow.implicitHeight
+            contentWidth: tabRow.implicitWidth; contentHeight: tabRow.implicitHeight
+            clip: true; boundsBehavior: Flickable.StopAtBounds; flickableDirection: Flickable.HorizontalFlick
+            Row {
+                id: tabRow
+                spacing: 6
+                Repeater {
+                    model: ["Settings", "Models", "Quick", "Review", "Widgets", "Gallery", "Look", "History", "Tools", "Hotkeys", "APIs", "Learned", "Camera"]
+                    Action {
+                        required property int index
+                        required property string modelData
+                        text: modelData
+                        visible: !(panel.full && modelData === "Look")
+                        selected: panel.ui.page === index
+                        accent: panel.ui.violet
+                        onClicked: panel.ui.page = index
+                    }
+                }
             }
         }
-        Item { Layout.fillWidth: true }
         Action { symbol: "close"; fallback: "×"; hint: "Close panel"; onClicked: panel.close() }
     }
     ColumnLayout {
@@ -1156,7 +1166,7 @@ Rectangle {
                 model: panel.ui.learnedItems
                 ScrollBar.vertical: ScrollBar {}
                 delegate: Rectangle {
-                    id: row
+                    id: lrow
                     required property var modelData
                     readonly property bool off: modelData.status === "disabled"
                     readonly property bool unsure: modelData.status === "candidate" || modelData.status === "probation" || modelData.status === "suspect"
@@ -1169,29 +1179,29 @@ Rectangle {
                         ColumnLayout {
                             Layout.fillWidth: true; spacing: 1
                             Caption {
-                                Layout.fillWidth: true; text: row.modelData.text; font.pixelSize: 13
+                                Layout.fillWidth: true; text: lrow.modelData.text; font.pixelSize: 13
                                 wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
                             }
                             Caption {
                                 font.pixelSize: 11; color: panel.ui.dim
-                                text: row.modelData.kind + " · " + (row.modelData.trust >= 4 ? "you told me" : row.modelData.trust === 3 ? "you showed me" : row.modelData.trust === 2 ? "you confirmed" : "I worked it out")
-                                      + (row.unsure ? " · " + row.modelData.status : "") + (row.off ? " · off" : "")
+                                text: lrow.modelData.kind + " · " + (lrow.modelData.trust >= 4 ? "you told me" : lrow.modelData.trust === 3 ? "you showed me" : lrow.modelData.trust === 2 ? "you confirmed" : "I worked it out")
+                                      + (lrow.unsure ? " · " + lrow.modelData.status : "") + (lrow.off ? " · off" : "")
                             }
                         }
                         Action {
-                            visible: row.unsure; text: "Keep"; implicitHeight: 30; implicitWidth: 56
+                            visible: lrow.unsure; text: "Keep"; implicitHeight: 30; implicitWidth: 56
                             hint: "Keep this: it will run without asking after a few good runs"
-                            onClicked: panel.ui.toClient({cmd: "learn", op: "confirm", id: row.modelData.id})
+                            onClicked: panel.ui.toClient({cmd: "learn", op: "confirm", id: lrow.modelData.id})
                         }
                         Action {
-                            text: row.off ? "On" : "Off"; implicitHeight: 30; implicitWidth: 48
-                            hint: row.off ? "Turn this back on" : "Stop using this without forgetting it"
-                            onClicked: panel.ui.toClient({cmd: "learn", op: row.off ? "enable" : "disable", id: row.modelData.id})
+                            text: lrow.off ? "On" : "Off"; implicitHeight: 30; implicitWidth: 48
+                            hint: lrow.off ? "Turn this back on" : "Stop using this without forgetting it"
+                            onClicked: panel.ui.toClient({cmd: "learn", op: lrow.off ? "enable" : "disable", id: lrow.modelData.id})
                         }
                         Action {
                             text: "Forget"; implicitHeight: 30; implicitWidth: 62
                             hint: "Forget this (you can undo it)"
-                            onClicked: panel.ui.toClient({cmd: "learn", op: "forget", id: row.modelData.id})
+                            onClicked: panel.ui.toClient({cmd: "learn", op: "forget", id: lrow.modelData.id})
                         }
                     }
                 }

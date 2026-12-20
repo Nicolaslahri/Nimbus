@@ -41,7 +41,7 @@ Rectangle {
                 required property int index
                 readonly property bool on: index === panel.pal.index
                 width: list.width; height: panel.rowH; radius: 14
-                color: on ? Qt.alpha(panel.ui.violet, 0.16) : hit.containsMouse ? "#12ffffff" : "transparent"
+                color: on ? Qt.alpha(panel.ui.violet, 0.16) : hit.containsMouse ? "#19ffffff" : "transparent"
                 border.color: on ? Qt.alpha(panel.ui.violet, 0.45) : "transparent"
                 Behavior on color { ColorAnimation { duration: 90 } }
                 Accessible.role: Accessible.ListItem

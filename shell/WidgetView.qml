@@ -179,7 +179,7 @@ Item {
         anchors.fill: parent
         radius: card.radius
         visible: view.asking
-        color: "#e61b1d30"
+        color: "#f51b1d30"
         border.color: view.ui.cyan
         ColumnLayout {
             anchors { fill: parent; margins: 14 }
