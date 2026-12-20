@@ -159,6 +159,31 @@ def _default_analyzer(vision):
     return analyze
 
 
+# The 30-minute gap between nudges survives a restart (live 2026-12-21: nudges every ~13 min because each daemon
+# restart started a fresh engine). Only the wall time of the last nudge is kept, nothing about the person.
+def _gap_path() -> str:
+    return os.path.join(paths.config_dir(), "posture_last_nudge.json")
+
+
+def _load_last_nudge_wall():
+    try:
+        with open(_gap_path(), encoding="utf-8") as f:
+            v = float(json.load(f).get("at", 0))
+        return v if v > 0 else None
+    except (OSError, ValueError, TypeError, AttributeError):
+        return None
+
+
+def _save_last_nudge_wall(at: float) -> None:
+    try:
+        tmp = _gap_path() + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"at": at}, f)
+        os.replace(tmp, _gap_path())
+    except OSError:
+        pass
+
+
 # --------------------------------------------------------------------------- one running session
 class Coach:
     def __init__(self, ctx, analyze=None, clock=None, today=None, sleep=None, threaded=True) -> None:
@@ -191,6 +216,9 @@ class Coach:
             self._last_seq = None
             self._fails = 0
             self.engine = Engine(now, _mem.baseline)
+            last = _load_last_nudge_wall()
+            if last is not None and 0 <= time.time() - last < MIN_GAP_S:
+                self.engine.last_nudge = now - (time.time() - last)   # carry the gap across a restart
             self.running = True
         self._pill(True)
         if self._threaded:
@@ -275,6 +303,7 @@ class Coach:
             self._nudge(kind)
 
     def _nudge(self, kind: str) -> None:
+        _save_last_nudge_wall(time.time())
         _mem.nudges += 1
         self.ctx.card({"type": "break", "icon": "self_improvement", "title": TITLE, "text": COPY[kind], "buttons": BUTTONS,
                        "posture": kind})

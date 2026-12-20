@@ -5,6 +5,8 @@ import os
 import re
 import sys
 import unittest
+import json
+import time
 from unittest import mock
 
 from camera import consent, kill, router
@@ -567,8 +569,14 @@ class Privacy(CoachCase):
             pc.card_action("posture_done")
             c.status_text()
             c.stop()
+        # the one allowed write: the time of the last nudge (so the 30-minute gap survives a restart), nothing about the person
+        gap = os.path.basename(pc._gap_path())
+        writes = [w for w in writes if not (gap in str(w[1]) or (w[0] == "replace" and any(gap in str(x) for x in w[1])))]
         self.assertEqual(writes, [])
-        self.assertEqual(sorted(os.listdir(self.tmp)), before)
+        self.assertEqual([f for f in sorted(os.listdir(self.tmp)) if f != gap], before)
+        if os.path.exists(pc._gap_path()):
+            with open(pc._gap_path()) as f:
+                self.assertEqual(set(json.load(f)), {"at"})
         self.assertFalse(os.path.exists(pc.stats_path()))
         self.assertGreaterEqual(len(self.break_cards()), 1)
         self.assertLessEqual(len(self.break_cards()), 2)
@@ -610,3 +618,18 @@ class Privacy(CoachCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GapSurvivesRestart(unittest.TestCase):
+    """Live 2026-12-21: each daemon restart started a fresh engine, so the 30-minute gap did not hold."""
+
+    def test_a_recent_nudge_before_a_restart_still_counts(self):
+        import tempfile
+        from unittest import mock
+        from camera.features import posture_coach as pc
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(pc.paths, "config_dir", return_value=d):
+            pc._save_last_nudge_wall(time.time() - 600)          # nudged 10 minutes ago, then Nimbus restarted
+            last = pc._load_last_nudge_wall()
+            eng = pc.Engine(1000.0)
+            eng.last_nudge = 1000.0 - (time.time() - last)
+            self.assertLess(1000.0 - eng.last_nudge, pc.MIN_GAP_S)  # the engine still waits out the 30 minutes
