@@ -1278,6 +1278,9 @@ _MEDIA_VERBS = r"(?:play|watch|put on|start|open|click(?: on)?|select|choose)"
 _DEICTIC_CMD = re.compile(rf"^(?:please\s+)?({_MEDIA_VERBS}|google|search(?:\s+google)?(?:\s+for)?|look up|find|youtube)\s+(.+)$")
 
 
+_POLITE_TAIL = re.compile(r"(?:\s*,?\s+(?:please|plz|pls|yaar|na|ji|for me))+$")
+
+
 def is_deictic(group: str) -> bool:
     """Does this phrase point at something on the screen ("this video", "the second one") instead of naming it?"""
     g = re.sub(r"\s+(?:on|in)\s+(?:the\s+)?(?:youtube|screen|page|tab|here)$", "", group.strip().lower())
@@ -1301,7 +1304,7 @@ def deictic_media(low: str, ctx: "ScreenCtx | None"):
     """"play this video on youtube", "play the second one", "play next", "google this": the words point at the screen,
     so never build a search URL from them. False: not a deictic request. None: the model plans from a screenshot.
     Otherwise (say, actions) for what the open page can do by itself."""
-    m = _DEICTIC_CMD.match(low)
+    m = _DEICTIC_CMD.match(_POLITE_TAIL.sub("", low))
     if not m or not is_deictic(m.group(2)):
         return False
     verb, arg = m.group(1), m.group(2)

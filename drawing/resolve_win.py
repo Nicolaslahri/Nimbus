@@ -5,6 +5,7 @@ windows in physical pixels, which `from_win32` converts with the monitor's dpr."
 from __future__ import annotations
 
 from .geometry import Box, Monitor, monitor_for
+from .resolve_ocr import label_core
 
 
 def _box(c: dict, screen: str, stamp: float = 0.0) -> Box:
@@ -46,8 +47,13 @@ class WinResolver:
         w = which.lower()
         if not w:
             return None
-        hits = [c for c in self.clients if w in str(c.get("class", "")).lower() or w in str(c.get("title", "")).lower()]
+        hits = self._hits(w)
+        if not hits and label_core(which).lower() != w:
+            hits = self._hits(label_core(which).lower())
         return min(hits, key=lambda c: c.get("focusHistoryID", 99)) if hits else None
+
+    def _hits(self, w: str) -> list[dict]:
+        return [c for c in self.clients if w in str(c.get("class", "")).lower() or w in str(c.get("title", "")).lower()]
 
     def box(self, which: str, stamp: float = 0.0) -> Box | None:
         c = self.find(which)
