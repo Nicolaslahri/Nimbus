@@ -316,6 +316,10 @@ def boot() -> list:
     if not any(v["enabled"] for v in consent.all_features().values()):
         return []
     feat.discover()
+    try:
+        consent.migrate_defaults()   # once per nimbus_defaults.VERSION: features that were already on get the cloud-frames default
+    except Exception:  # noqa: BLE001  (a settings file that cannot be written must not stop the camera coming back)
+        pass
     if kill.is_tripped():
         return []
     want = [f for f in wanted.ids() if live.is_continuous(f) and f in feat.registry and consent.is_granted(f) and live.has_start(f)]

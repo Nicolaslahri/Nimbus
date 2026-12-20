@@ -5,6 +5,11 @@ the local vision model by default. A cloud model is used only when the user turn
 feature; then the feature's lease flips to cloud (the indicator turns amber) and a status line names the model and
 host on every call.
 
+Cloud route: the model is the brain Nimbus already uses for screen questions (config "model": Claude through the claude
+CLI, a plan CLI, or a vision-capable API provider), reached through nimbusd.make_brain with the frame as an image, the
+same path "what's on my screen" takes. A cloud HTTP provider from the provider list is the fallback when there is no such
+brain. With cloud allowed but no cloud model reachable, the local model answers and the status line says so.
+
 Model config is not duplicated here: the endpoints come from nimbusd's own provider list (the same one the
 screenshot path uses), found through sys.modules so nothing is imported twice.
 """
@@ -41,9 +46,14 @@ class Endpoint:
     url: str
     key: str = ""
     cloud: bool = False
+    brain: bool = False   # reached through nimbusd.make_brain (the configured main model), not an OpenAI-style URL
+    via: str = ""         # where a brain runs, in words ("Claude", "your Codex plan", an API host)
+    label: str = ""       # the model as a person says it ("Sonnet 5.5")
 
     @property
     def host(self) -> str:
+        if self.brain:
+            return self.via or "your assistant's model"
         return urllib.parse.urlparse(self.url).hostname or self.url
 
 
@@ -91,11 +101,73 @@ def _daemon():
     return None
 
 
+def brain_endpoint():
+    """The configured main brain as a cloud endpoint, or None when it is not a cloud model that can look at a picture
+    (no daemon, no model, a local server, a provider that cannot see)."""
+    d = _daemon()
+    if d is None or not hasattr(d, "make_brain"):
+        return None
+    try:
+        cfg = d.load_config()
+        model = str(cfg.get("model") or "").strip()
+        if not model:
+            return None
+        name, via = "", "Claude"
+        if model.startswith("cli:"):
+            via = "your " + model[4:].partition("#")[0] + " plan"
+        else:
+            prov = next((p for p in d.providers(cfg) if p.get("id") == model), None)
+            if prov is not None:
+                host = urllib.parse.urlparse(prov.get("url") or "").hostname or ""
+                if not prov.get("vision", True) or _is_local_host(host):
+                    return None
+                name, via = prov.get("name", ""), host
+        try:
+            import feedback  # noqa: PLC0415
+            label = feedback.model_label(model, name)
+        except Exception:  # noqa: BLE001
+            label = name or model
+        return Endpoint(model, "", "", cloud=True, brain=True, via=via, label=label)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def brain_client(jpeg: bytes, prompt: str, system: str | None, ep: Endpoint) -> str:
+    """Ask the main brain about one frame: the image goes in the same message shape a screenshot does, one turn, and the
+    frame is not kept (the brain is closed afterwards)."""
+    import base64  # noqa: PLC0415
+    d = _daemon()
+    if d is None:
+        raise CameraError("the assistant's model is not available")
+    sysmsg = ((system or DEFAULT_SYSTEM) + ' You cannot act here. Reply with ONE JSON object and nothing else: {"say": "<your answer>"}')
+    try:
+        brain = d.make_brain(d.load_config(), ep.model, None, sysmsg)
+        try:
+            reply = brain.ask([{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": base64.b64encode(jpeg).decode()}},
+                               {"type": "text", "text": prompt}])
+        finally:
+            try:
+                brain.close()
+            except Exception:  # noqa: BLE001
+                pass
+    except Exception as e:  # noqa: BLE001
+        raise CameraError(f"the assistant's model did not answer: {e}") from e
+    text = str((reply or {}).get("say") or (reply or {}).get("answer") or (reply or {}).get("text") or "").strip() if isinstance(reply, dict) else str(reply or "").strip()
+    if not text:
+        raise CameraError("the assistant's model gave no answer")
+    return re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip()
+
+
 def default_endpoints(cloud: bool):
-    """The first vision-capable provider from nimbusd's list: a local server, or (cloud=True) one that is not."""
+    """The first vision-capable provider from nimbusd's list: a local server, or (cloud=True) the configured main brain,
+    else a provider that is not local."""
     d = _daemon()
     if d is None:
         return None
+    if cloud:
+        ep = brain_endpoint()
+        if ep is not None:
+            return ep
     try:
         for p in d.providers(d.load_config()):
             if not p.get("vision", True) or not p.get("url") or not p.get("model"):
@@ -110,7 +182,9 @@ def default_endpoints(cloud: bool):
 
 def default_client(jpeg: bytes, prompt: str, system: str | None, ep: Endpoint) -> str:
     """One non-streaming OpenAI-compatible chat call carrying the frame as a data URI (the same message shape
-    nimbusd's ApiBrain sends a screenshot in)."""
+    nimbusd's ApiBrain sends a screenshot in). A brain endpoint goes through the daemon's own brain instead."""
+    if ep.brain:
+        return brain_client(jpeg, prompt, system, ep)
     import base64  # noqa: PLC0415
     body = {"model": ep.model, "temperature": 0.2, "max_tokens": 600, "stream": False,
             "messages": [{"role": "system", "content": system or DEFAULT_SYSTEM},
@@ -146,15 +220,30 @@ class Vision:
     def ask(self, image_bgr, prompt: str, system: str | None = None, *, feature_id: str) -> str:
         want_cloud = self._consent.cloud_allowed(feature_id)
         ep = self._endpoints(want_cloud)
-        if ep is None:
-            raise CameraError("no cloud vision model is set up" if want_cloud else "no local vision model is running")
+        if want_cloud and ep is None:   # no cloud brain here: the local model answers, and the user is told
+            ep = self._endpoints(False)
+            if ep is None:
+                raise CameraError("no cloud vision model is set up and no local vision model is running")
+            want_cloud = False
+            self._status(f"No cloud model is set up, so {ep.label or ep.model} on this computer is looking at this frame")
+        elif ep is None:
+            raise CameraError("no local vision model is running")
         if bool(ep.cloud) != want_cloud:
             raise CameraError("vision endpoint does not match the consent")  # never cloud without the flag
         jpeg = encode_jpeg(image_bgr)
-        if want_cloud:
-            self._get_broker().mark_cloud(feature_id, True)   # the indicator turns amber before the frame leaves
-            self._status(f"Sending this frame to {ep.model} on {ep.host}")
-        return self._client(jpeg, prompt, system, ep)
+        if not want_cloud:
+            return self._client(jpeg, prompt, system, ep)
+        self._get_broker().mark_cloud(feature_id, True)   # the indicator turns amber before the frame leaves
+        self._status(f"Sending this frame to {ep.label or ep.model} on {ep.host}")
+        try:
+            return self._client(jpeg, prompt, system, ep)
+        except CameraError as e:
+            local = self._endpoints(False)
+            if local is None:
+                raise
+            self._get_broker().mark_cloud(feature_id, False)   # the frame now stays on this computer
+            self._status(f"{ep.label or ep.model} did not answer ({e}); {local.label or local.model} on this computer is looking instead")
+            return self._client(jpeg, prompt, system, local)
 
     def ocr(self, image_bgr, *, feature_id: str = "ocr") -> str:
         """Tesseract when it is installed (fully local), else the vision model with an OCR prompt."""

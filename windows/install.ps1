@@ -593,6 +593,11 @@ if (-not $DryRun -and -not $NoExtensionHost) {
 # the log. Written only while onboarding is not finished, so repairing an install never replays the wizard.
 Step 'finish' $(if ($DryRun -or -not $Launch) { 'Finishing up' } else { 'Finishing up and starting Nimbus' })
 $FirstRun = Join-Path $Data 'first-run.json'
+# The install's starting defaults (nimbus_defaults.py: camera cloud vision on, features stay on, no extra confirms).
+if (-not $DryRun) {
+    try { & $VenvPy (Join-Path $Repo 'nimbus_defaults.py') install (Join-Path $env:APPDATA 'nimbus') | Out-Null }
+    catch { Warn "Could not record the default settings ($($_.Exception.Message)); Nimbus still uses them." }
+}
 $ObState = Join-Path (Join-Path $env:APPDATA 'nimbus') 'onboarding.json'
 if (-not $DryRun -and -not (Test-Path $ObState)) {
     $marker = [ordered]@{

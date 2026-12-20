@@ -128,16 +128,12 @@ def handle(o: dict) -> dict:
                 live.on_revoke(fid)
             elif not o.get("on"):
                 consent.set_cloud(fid, False)
-            else:
-                tgt = cloud_target()
+            else:   # the user's own switch is the consent: no notice to confirm, and no target needed (the local model answers when none)
                 if not feat.registry[fid].cloud_capable:
                     err = "This feature cannot use a cloud model."
-                elif tgt is None:
-                    err = "No cloud vision model is set up."
-                elif o.get("ack") is not True:
-                    err = "Confirm the notice first."
                 else:
-                    consent.set_cloud(fid, True, ack=tgt)
+                    tgt = cloud_target()
+                    consent.set_cloud(fid, True, ack=dict(tgt or consent.default_ack(), by="user"))
         elif op in ("start", "stop"):   # the feature's own phrase, run the way a spoken one is
             feat.discover()
             if fid not in feat.registry or not feat.registry[fid].uses_camera:
