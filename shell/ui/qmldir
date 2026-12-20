@@ -10,6 +10,7 @@ OnboardingWizard 1.0 OnboardingWizard.qml
 SetupPage 1.0 SetupPage.qml
 DiscoverPage 1.0 DiscoverPage.qml
 AnswerCards 1.0 AnswerCards.qml
+AccountsPage 1.0 AccountsPage.qml
 AppearancePage 1.0 AppearancePage.qml
 AudioPage 1.0 AudioPage.qml
 BarShell 1.0 BarShell.qml
