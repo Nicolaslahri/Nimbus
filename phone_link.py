@@ -58,6 +58,39 @@ def setup_hint() -> str:
     return SETUP["win" if WIN else "mac" if MAC else "linux"]
 
 
+UNLINKED = "Your phone isn't linked. Pair it in Settings > Phone."
+
+# Nimbus's own phone link (the phone/ package). The daemon sets own_online to a callable returning the ids of the phones
+# connected right now; without it only "paired" is known.
+own_online = None
+
+
+def own_devices() -> list[dict]:
+    """Phones paired with Nimbus's own link (devices.json, public keys only). Empty when none or unreadable."""
+    try:
+        from phone import devices as _devs
+        return _devs.DeviceRegistry().list()
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def own_connected(devs: list[dict]) -> list[dict]:
+    try:
+        live = set(own_online() or ()) if own_online else set()
+    except Exception:  # noqa: BLE001
+        live = set()
+    return [d for d in devs if d["id"] in live]
+
+
+def no_phone_hint() -> str:
+    """What to tell the user when no KDE Connect style backend exists: the own link is preferred."""
+    devs = own_devices()
+    if devs:
+        return (f"{devs[0]['name']} is linked to Nimbus, but Nimbus's own phone link can't do that yet. "
+                + setup_hint())
+    return UNLINKED
+
+
 # ================================================================ settings and process helpers
 
 def cfg_path() -> str:
@@ -366,7 +399,7 @@ def backends() -> list:
 def pick(cap: str, bks: list | None = None):
     bks = backends() if bks is None else bks
     if not bks:
-        raise PhoneError(setup_hint())
+        raise PhoneError(no_phone_hint())
     for b in bks:
         if cap in b.caps:
             return b
@@ -388,7 +421,7 @@ def device_for(b, wanted: str = "") -> dict:
         return live[0]
     if devs:
         raise PhoneError(f"{devs[0]['name']} is not reachable. Is it on the same Wi-Fi with KDE Connect open?")
-    raise PhoneError("No paired phone found. " + setup_hint())
+    raise PhoneError("No paired phone found. Pair it in KDE Connect, or link it to Nimbus in Settings > Phone.")
 
 
 # ================================================================ jobs
@@ -399,6 +432,27 @@ def find_phone() -> dict:
     b.ring(dev)
     return {"say": f"Ringing {dev['name']}", "card": {"type": "info", "icon": "phonelink_ring", "title": f"Ringing {dev['name']}",
                                                        "text": "Press a button on the phone to stop it"}}
+
+
+def status_card() -> dict:
+    """"Is my phone connected": Nimbus's own link first, then KDE Connect / GSConnect / Phone Link."""
+    own = own_devices()
+    if own:
+        live = own_connected(own)
+        if live:
+            say = f"Yes, {live[0]['name']} is connected."
+        else:
+            say = f"{own[0]['name']} is paired but not connected right now. Open Nimbus on the phone."
+        return {"say": say, "card": {"type": "info", "icon": "smartphone", "title": "Phone", "text": say}}
+    bks = backends()
+    if not bks:
+        raise PhoneError(UNLINKED)
+    devs = [d for b in bks for d in b.devices() if d["paired"]]
+    if not devs:
+        raise PhoneError(UNLINKED)
+    live = [d for d in devs if d["reachable"]]
+    say = f"Yes, {live[0]['name']} is connected." if live else f"{devs[0]['name']} is paired but not reachable. Is it on the same Wi-Fi?"
+    return {"say": say, "card": {"type": "info", "icon": "smartphone", "title": "Phone", "text": say}}
 
 
 def battery_card() -> dict:
@@ -622,7 +676,7 @@ def set_mirror(on: bool) -> dict:
 
 # ================================================================ the words
 
-_PH = r"(?:my |the )?(?:phone|mobile|cell(?: ?phone)?|android)"
+_PH = r"(?:my |the )?(?:phone|mobile|cell(?: ?phone)?|android|iphone)"
 _PATTERNS: list[tuple[re.Pattern, callable]] = []
 
 
@@ -638,10 +692,26 @@ def _find(m):
     return {"do": "phone_find"}
 
 
-@_p(rf"^(?:what(?:'s| is) )?(?:the )?{_PH}(?:'s)? battery(?: level| percentage| left)?$|^how much (?:battery|charge) (?:does|is) {_PH} (?:have|left|got)$"
-    rf"|^how much battery is left on {_PH}$|^battery (?:on|of) {_PH}$")
+@_p(rf"^(?:(?:what(?:'s| is)|whats) )?(?:the )?{_PH}(?:'s)? battery(?: level| percentage| left| life| charge)?(?: is)?(?: at| now| right now)?$"
+    rf"|^how much (?:battery|charge) (?:does|is) {_PH} (?:have|left|got)(?: left)?$"
+    rf"|^how much battery is left on {_PH}$|^battery (?:on|of) {_PH}$|^how (?:charged|full) is {_PH}(?: battery)?$"
+    rf"|^is {_PH}(?: battery)? (?:charging|charged|low|dying|dead|full|plugged in)$|^is {_PH} (?:battery )?(?:low|running low) on (?:battery|charge)$"
+    rf"|^(?:can you |could you )?(?:check|tell me|show me|what(?:'s| is)) (?:the )?(?:battery (?:on|of) {_PH}|{_PH}(?:'s)? battery)(?: level)?$")
 def _battery(m):
     return {"do": "phone_battery"}
+
+
+_LINKED = r"(?:connected|linked|paired|online|reachable|on|hooked up|synced|syncing|working|there)"
+_TAIL = (r"(?: (?:right now|now|currently|at the moment))?"
+         r"(?: (?:to|with) (?:nimbus|the pc|my pc|the computer|my computer|this pc|the laptop|my laptop|kde ?connect|the wi-?fi|wi-?fi|the network|my network))?"
+         r"(?: (?:right now|now|currently|at the moment))?")
+@_p(rf"^(?:(?:can|could) you )?(?:(?:check|tell me|see|confirm|verify) )?(?:if |whether )?(?:is|are) {_PH}(?: and (?:the |my )?(?:pc|computer|laptop))? {_LINKED}(?: up)?{_TAIL}$"
+    rf"|^(?:(?:can|could) you )?(?:(?:check|tell me|see|confirm|verify) )?(?:if |whether )?{_PH} (?:is )?{_LINKED}(?: up)?{_TAIL}$"
+    rf"|^(?:(?:can|could) you )?(?:(?:check|tell me|see|confirm|verify) )?(?:if |whether )?(?:is|are) (?:nimbus|the pc|my pc|my computer|the computer) (?:connected|linked|paired)(?: up)? (?:to|with) {_PH}$"
+    rf"|^(?:did|does|has) {_PH} (?:connect|pair|link)(?:ed)?(?: (?:to|with) (?:nimbus|the pc|my pc|the computer))?$"
+    rf"|^(?:check|show|what(?:'s| is)) {_PH}(?:'s)? (?:status|connection)$|^{_PH} (?:status|connection)$|^{_PH} (?:connection )?status$")
+def _status(m):
+    return {"do": "phone_status"}
 
 
 @_p(rf"^(?:send|share|push|beam) (?:my |the )?clipboard to {_PH}$|^(?:send|share) (?:this|that|it) to {_PH}$")
@@ -698,7 +768,7 @@ def parse(text: str) -> dict | None:
     return None
 
 
-LABELS = {"phone_find": "Find my phone", "phone_battery": "Phone battery", "phone_clipboard": "To phone",
+LABELS = {"phone_status": "Phone", "phone_find": "Find my phone", "phone_battery": "Phone battery", "phone_clipboard": "To phone",
           "phone_texts": "Texts", "phone_notifs": "Phone", "phone_draft": "Draft text", "phone_send": "Sending text",
           "phone_cancel": "Draft", "phone_mirror": "Phone"}
 
@@ -710,6 +780,8 @@ def run_args(a: dict, clipboard=lambda: "") -> dict:
         return find_phone()
     if do == "phone_battery":
         return battery_card()
+    if do == "phone_status":
+        return status_card()
     if do == "phone_clipboard":
         return send_clipboard(clipboard())
     if do == "phone_texts":
