@@ -5,3 +5,4 @@ extension/dist/
 dist/
 extension/nimbus-secret.json
 windows/fonts/
+.ptest/

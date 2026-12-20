@@ -14,7 +14,9 @@ Item {
     readonly property var protoBeats: Proto.beats
     readonly property int count: Proto.beats.length
     property var cur: null
-    readonly property alias stage: stage
+    readonly property string hitRectsJson: stage.hitRects
+    readonly property string beatNow: stage.beatId
+    readonly property var beatIds: stage.snapshotBeats()
     function slug(n) { return n.toLowerCase().replace(/[’':]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") }
     function map(b) {
         const steps = b.steps ? b.steps.map((t, i) => ({ text: t[0], state: i === 0 ? "now" : "todo" })) : null

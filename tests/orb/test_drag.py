@@ -3,8 +3,7 @@ does not count the drop as a click, and the drop is saved. Offscreen and softwar
 
   python3 tests/orb/test_drag.py            (or python3 -m pytest tests/orb/test_drag.py)
 
-Part 1 drives HeroOrb alone with QTest mouse events. Part 2 drives the real shell/shell.qml through tests/morph's
-Quickshell stand-ins (the full bar window, the pointer window with the live copy, settings persistence).
+Part 1 drives HeroOrb alone with QTest mouse events. The shell-level drag now belongs to the bloom stage: tests/test_bloom_shell.py.
 """
 import json, os, sys, tempfile, unittest
 
@@ -165,98 +164,6 @@ class Logic(unittest.TestCase):
         self.assertEqual(r[0], {"x": 980, "y": 664})
         self.assertEqual(r[1], {"x": 320, "y": 68})
         self.assertEqual(r[2]["x"], 380 if 380 >= 320 else 320)
-
-
-@unittest.skipUnless(HAVE, "PySide6 not installed")
-class ShellDrag(unittest.TestCase):
-    """The real shell.qml: bar window and pointer window as the compositor would hold them."""
-    def setUp(self):
-        import shell_harness as H
-        self.H = H
-        self.h = H.Harness()
-        self.h.pump(300)
-        self.orb0 = self.h.orb_centre()
-
-    def tearDown(self):
-        self.h.close()
-
-    def mouse(self, kind, x, y):
-        from PySide6.QtTest import QTest
-        from PySide6.QtCore import Qt, QPoint
-        {"press": QTest.mousePress, "release": QTest.mouseRelease}[kind](self.h.view, Qt.LeftButton, Qt.NoModifier, QPoint(int(x), int(y)))
-        self.h.pump(30)
-
-    def move(self, x, y):
-        from PySide6.QtCore import Qt, QPoint, QEvent
-        from PySide6.QtGui import QMouseEvent, QGuiApplication
-        e = QMouseEvent(QEvent.MouseMove, QPoint(int(x), int(y)), self.h.view.mapToGlobal(QPoint(int(x), int(y))), Qt.NoButton, Qt.LeftButton, Qt.NoModifier)
-        QGuiApplication.sendEvent(self.h.view, e); self.h.pump(20)
-
-    WIN = (580, 364)     # bar window origin on the stub 1920x1080 screen; the stub reports orb coordinates in view space
-
-    def land(self, vx, vy):
-        """Where a drop at view point (vx, vy) lands: window origin added, clamped to the screen (HeroLogic.clampOrbCenter)."""
-        x, y = vx + self.WIN[0], vy + self.WIN[1]
-        return min(max(x, 320), 1920 - 320), min(max(y, 56 + 12), 1080 - 56 - 12)
-
-    def win_geom(self): return self.h.q("barWin", "[o.x, o.y, o.width, o.height]")
-
-    def test_live_drag_then_drop_persists(self):
-        h = self.h
-        ox, oy = self.orb0
-        before = self.win_geom()
-        self.mouse("press", ox + 15, oy - 12)
-        h.pump(60)
-        pos = []
-        for i in range(1, 9):
-            self.move(ox + 15 - i * 50, oy - 12 - i * 60)
-            pos.append((h.run("root.ghostX"), h.run("root.ghostY"), self.win_geom(), h.run("root.dragGhost")))
-        self.assertTrue(all(p[3] for p in pos))
-        # the live copy follows the pointer, keeping the grab offset
-        lx, ly = self.land(ox - 400, oy - 480)
-        self.assertAlmostEqual(pos[-1][0], lx, delta=1); self.assertAlmostEqual(pos[-1][1], ly, delta=1)
-        # the bar window never moved or resized mid-grab
-        self.assertTrue(all(p[2] == before for p in pos), pos)
-        # the pointer window is mapped and shows the copy
-        self.assertTrue(h.q("pointerWin", "o.visible"))
-        self.assertEqual(h.run("root.orbCX"), -1)          # not committed before the drop
-        self.mouse("release", ox + 15 - 400, oy - 12 - 480)
-        h.pump(300)
-        self.assertFalse(h.run("root.dragGhost"))
-        self.assertAlmostEqual(h.run("root.orbCX"), lx, delta=1)
-        self.assertAlmostEqual(h.run("root.orbCY"), ly, delta=1)
-        saved = json.loads(h.q("settingsFile", "o.stored"))
-        self.assertAlmostEqual(saved["orbCX"], lx, delta=1)
-        self.assertAlmostEqual(saved["orbCY"], ly, delta=1)
-        self.assertFalse(h.run("root.expanded"), "the drop must not open the bar")
-        c = h.orb_centre()                               # the real orb is now where it was dropped
-        self.assertAlmostEqual(c[0], lx, delta=1); self.assertAlmostEqual(c[1], ly, delta=1)
-
-    def test_copy_is_clamped_live_like_the_drop(self):
-        h = self.h
-        ox, oy = self.orb0
-        self.mouse("press", ox, oy)
-        self.move(ox - 300, oy); self.move(-570, -360)
-        self.assertEqual((h.run("root.ghostX"), h.run("root.ghostY")), (320, 68))
-        self.mouse("release", -570, -360); h.pump(100)
-        self.assertEqual((h.run("root.orbCX"), h.run("root.orbCY")), (320, 68))
-
-    def test_hovering_maps_the_pointer_window_before_any_press(self):
-        h = self.h
-        self.assertFalse(h.q("pointerWin", "o.visible"))
-        h.set("orbHovered", True); h.pump(50)
-        self.assertTrue(h.q("pointerWin", "o.visible"), "must be mapped before the button goes down")
-
-    def test_cancel_mid_drag_commits(self):
-        h = self.h
-        ox, oy = self.orb0
-        self.mouse("press", ox, oy); self.move(ox + 100, oy - 100); self.move(ox + 200, oy - 150)
-        h.q("heroOrb", "(function(){ o.visible = false; return 1 })()")   # the grab is lost (see the HeroOrb test for the mechanism)
-        h.pump(100)
-        self.assertFalse(h.run("root.dragGhost"))
-        lx, ly = self.land(ox + 200, oy - 150)
-        self.assertAlmostEqual(h.run("root.orbCX"), lx, delta=1)
-        self.assertAlmostEqual(h.run("root.orbCY"), ly, delta=1)
 
 
 if __name__ == "__main__":

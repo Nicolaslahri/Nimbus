@@ -218,7 +218,7 @@ function compute(ui, ctx) {
     // 3. something that needs an answer
     var cf = ui.confirm
     if (cf) {
-        var total = Math.max(1, num(cf.countdown || cf.timeout_s, 60))
+        var total = Math.max(1, num(cf.countdown || cf.countdown_s || cf.timeout_s, 60))
         var acts2 = [act("Deny", "confirm", { id: cf.id, ok: false, always: false })]
         acts2.push(act("Always allow", "confirm", { id: cf.id, ok: true, always: true }))
         acts2.push(act("Allow once", "confirm", { id: cf.id, ok: true, always: false }))

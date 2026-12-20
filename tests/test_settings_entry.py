@@ -170,7 +170,7 @@ class SlidersButton(unittest.TestCase):
 
     def test_shell_wires_the_button_to_settings_app_open(self):
         src = (SHELL / "shell.qml").read_text(encoding="utf-8")
-        self.assertRegex(src, r"function openFullSettings\(\)\s*\{\s*settingsApp\.open\(\"\"\)\s*\}")
+        self.assertRegex(src, r"function openFullSettings\(section\)\s*\{\s*settingsApp\.open\(section \|\| \"\"\)\s*\}")
         self.assertIn("readonly property bool hasSettingsApp: true", src)
         self.assertIn("ui.hasSettingsApp === true ? ui.openFullSettings()", (SHELL / "CommandBar.qml").read_text(encoding="utf-8"))
         win = (ROOT / "windows" / "bar.qml").read_text(encoding="utf-8")
@@ -346,14 +346,13 @@ class MovedIntoTheWindow(unittest.TestCase):
         self.assertIn('source: "CameraPage.qml"', body)
         self.assertIn('if (id === "camera")', body)
 
-    def test_orb_and_bar_controls_exist_and_report(self):
-        s = Scene(PAGE, page="AppearancePage", props='heroOrb: true; orbSize: 120', conn='onLook: function (k, v) { parent.got = parent.got.concat([[k, v]]) }')
-        for name in ("lookHero", "lookBar", "lookShade", "orbSizeSlider", "orbSizeLabel", "barSize", "barCompact", "barPosition"):
+    def test_orb_controls_exist_and_the_old_look_rows_are_gone(self):
+        s = Scene(PAGE, page="AppearancePage", props='orbSize: 120', conn='onLook: function (k, v) { parent.got = parent.got.concat([[k, v]]) }')
+        for name in ("orbSizeSlider", "orbSizeLabel"):
             self.assertIsNotNone(s.find(name), name)
+        for name in ("lookHero", "lookBar", "lookShade", "barSize", "barCompact", "barPosition"):
+            self.assertIsNone(s.find(name), name)
         self.assertEqual(s.find("orbSizeLabel").property("text"), "120 px")
-        QMetaObject.invokeMethod(s.find("lookBar"), "click")
-        pump(0.05)
-        self.assertEqual(self.got(s), [["alwaysShowBar", True]])
 
     def test_settings_body_is_shareable(self):
         body = (SHELL / "SettingsAppBody.qml").read_text()

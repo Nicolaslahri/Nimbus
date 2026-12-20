@@ -260,7 +260,7 @@ class ShellWiring(unittest.TestCase):
         self.assertIn("ArcDemo { id: arcDemo; base: arc; ui: root }", src)
         self.assertRegex(src, r"function demo\(scene: string\): string \{ return arcDemo\.show\(scene\) \}")
         self.assertIn('o.ev === "demo"', src)
-        self.assertEqual(len(re.findall(r"arc: arcDemo", src)), 2)       # the orb and its drag ghost both read the demo proxy
+        self.assertIn("readonly property var arcCtl: arcDemo", src)      # the bloom stage reads the demo proxy through ui.arcCtl
 
     def test_readmes_document_the_states_and_the_demo(self):
         top = (ROOT / "README.md").read_text(encoding="utf-8")
