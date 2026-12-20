@@ -16,6 +16,7 @@ import QtQuick.Shapes
 import QtQuick.Effects
 import "arc"
 import "bloom"
+import "bloom/cards_intent.js" as CardsIntent
 import "ui" as UI
 import "ui/OnboardingWizard" as OB
 import "HeroLogic.js" as HL
@@ -556,6 +557,7 @@ ShellRoot {
         case "mute": root.voiceMuteToggle(); break
         case "phone": if (d.what === "dismiss") phoneDismissPair(); else phoneCmd(d.what, d.extra); break
         case "fix": root.noticeFix(d.id); break
+        case "cards": CardsIntent.run(root, d); break      // the Cards group (bloom/cards_beats.js)
         }
     }
     function hotkeyAction(a) {
@@ -873,15 +875,15 @@ ShellRoot {
     }
     function findStep(cid) { for (let i = 0; i < steps.count; i++) if (steps.get(i).cid === cid) return i; return -1 }
 
+    signal daemonEvent(string ev, var data)   // every daemon event, for the bloom stage's Modes and Notices (shell/bloom/modes-notices)
     function onClient(line) {
         let o
         try { o = JSON.parse(line) } catch (e) { return }
+        if (o.ev) root.daemonEvent(o.ev, o.data)
         feedback.onClient(line)   // the reducer sees every line first (heard, thinking, waits, failures, conn, bg...)
-    signal daemonEvent(string ev, var data)   // every daemon event, for the bloom stage's Modes and Notices (shell/bloom/modes-notices)
         const d = o.data
         if (repoStack.handle(o.ev, d)) return   // repo setup: questions, installed apps
         onboard.event(o.ev, d)
-        if (o.ev) root.daemonEvent(o.ev, o.data)
         if (walletHostObj.handles(o.ev)) { walletHostObj.onEvent(o.ev, d); return }
         if (premiereHostObj.handles(o.ev)) { premiereHostObj.onEvent(o.ev, d); return }   // Premiere companion panel
         if (o.ev === "status") {
@@ -1536,6 +1538,20 @@ ShellRoot {
     property var card: null      // result card from an instant command (ResultCard.qml)
     // Running things (timers, reminders, now playing) move from the centre into the island after a moment.
     ListModel { id: live }
+    // what the orb's satellites show: the timers and music set aside, as plain objects (bloom/cards_Layer.qml reads this when liveRev moves)
+    function liveItems() {
+        const out = []
+        for (let i = 0; i < live.count; i++) { const it = live.get(i); try { out.push({ key: it.key, kind: it.kind, d: JSON.parse(it.json) }) } catch (e) {} }
+        return out
+    }
+    // a satellite was clicked: bring that card (or the job list) back
+    function satelliteOpen(id) {
+        if (id.indexOf("live:") === 0) {
+            const key = id.slice(5)
+            for (let i = 0; i < live.count; i++) if (live.get(i).key === key) { root.card = JSON.parse(live.get(i).json); liveRemove(key); return }
+        } else jobCmd("list", "")
+    }
+    readonly property var premiereUi: premiereHostObj.model   // the Premiere companion's last snapshot (bloom/cards_beats.js)
     property var bgJobs: []      // [bg-ui] the jobs of the latest `bg` event
     property int liveRev: 0
     function liveHas(key) { for (let i = 0; i < live.count; i++) if (live.get(i).key === key) return true; return false }
@@ -1640,6 +1656,8 @@ ShellRoot {
             Region { item: bloomHost.hitItems.length > 3 ? bloomHost.hitItems[3] : null }
             Region { item: bloomHost.hitItems.length > 4 ? bloomHost.hitItems[4] : null }
             Region { item: bloomHost.hitItems.length > 5 ? bloomHost.hitItems[5] : null }
+            Region { item: bloomHost.hitItems.length > 6 ? bloomHost.hitItems[6] : null }
+            Region { item: bloomHost.hitItems.length > 7 ? bloomHost.hitItems[7] : null }
         }
         BloomStage {
             id: bloomStage
@@ -1709,12 +1727,13 @@ ShellRoot {
             GrantsCard {
                 id: grantsCard
                 ui: root
+                visible: false      // drawn by the orb's pill now (bloom/cards_beats.js "folder-access")
             }
 
             ColumnLayout {  // the "test my setup" result (the first-run checklist is now the onboarding wizard)
                 id: diagnoseBox
                 Layout.fillWidth: true; spacing: 10
-                visible: diagnoseCard.visible
+                visible: false      // drawn by the orb's pill now (bloom/cards_beats.js "diagnose")
                 DiagnoseCard { id: diagnoseCard; ui: root }
             }
 
@@ -1734,6 +1753,7 @@ ShellRoot {
             ProfileChip {
                 id: profileChip
                 ui: root
+                visible: false      // the switch is a toast now (bloom/cards_Layer.qml); Settings > Profiles picks one
             }
 
             RepoStack {
@@ -1758,7 +1778,6 @@ ShellRoot {
                 suppress: root.busy || root.confirm !== null || root.showSettings
                 // leave room for a result card or the task tray when a sample command runs inside the wizard
                 maxCardHeight: 430
-                visible: false      // the switch is a toast now (bloom/cards_Layer.qml); Settings > Profiles picks one
                 onSend: (cmd, payload) => onboard.send(cmd, payload)
                 onOpenSettings: id => settingsApp.open(id)      // the tour's "Set up"
             }
@@ -1795,7 +1814,7 @@ ShellRoot {
             Item {
                 id: receiptSlot
                 visible: root.showResults && !root.busy && root.card === null && root.failData === null
-                         && receiptCard.relevant && root.rawChange !== null
+                         && receiptCard.relevant && root.rawChange !== null && !root.rawChange.undo_id   // an undoable change is the orb's Undo toast (bloom/modes-notices)
                 Layout.fillWidth: true
                 implicitHeight: receiptCard.implicitHeight
                 ChangeReceipt {
@@ -1816,7 +1835,7 @@ ShellRoot {
                 ui: root
                 conn: feedback.conn
                 lost: feedback.restartLost
-                backOnline: feedback.connBackOnline
+                backOnline: false       // "Back online" is the orb's toast now (bloom/modes-notices)
                 daemonNote: feedback.daemonNote
                 voiceNote: root.voiceNote
                 busyNote: root.busyNote

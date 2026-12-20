@@ -1,6 +1,15 @@
 // node tests/morph/bloom_beats.test.js : ui state -> beat, the rules of docs/bloom-port.md section 2
 const fs = require("fs"), assert = require("assert")
-const src = fs.readFileSync(__dirname + "/../../shell/bloom/BloomBeats.js", "utf8").replace(".pragma library", "")
+// BloomBeats.js `.import`s other library files (a QML library import: `.import "x.js" as NAME`): give node the same thing,
+// each one a local object NAME with that file's top-level functions.
+const dir = __dirname + "/../../shell/bloom/"
+const lib = (f) => fs.readFileSync(dir + f, "utf8").replace(".pragma library", "").replace(/^\.import .*$/gm, "")
+let imports = ""
+for (const m of fs.readFileSync(dir + "BloomBeats.js", "utf8").matchAll(/^\.import "([^"]+)" as (\w+)/gm)) {
+    const code = lib(m[1]), names = [...code.matchAll(/^function (\w+)/gm)].map(x => x[1])
+    imports += "var " + m[2] + " = (function () {" + code + ";return { " + names.join(", ") + " } })();\n"
+}
+const src = imports + lib("BloomBeats.js")
 const B = new Function(src + ";return { compute, BEAT_IDS, hitList, weatherGlyph }")()
 const ui = (o) => Object.assign({ orbSize: 112, trayShown: true, stepsModel: { count: 0 } }, o || {})
 const id = (o, ctx) => B.compute(ui(o), ctx).id

@@ -1,4 +1,5 @@
 .pragma library
+.import "cards_beats.js" as CW
 .import "modes_Beats.js" as MB
 // BloomBeats: turns the host's `ui` state (and a little local UI state) into ONE "beat": what the orb and its pill show right now.
 // Pure logic, no drawing, no Quickshell: node-testable (tests/morph/bloom_beats.test.js) and QML-importable.
@@ -110,6 +111,8 @@ function listRows(items, max) {
 function fromCard(d, ui) {
     var mine = MB.card(d, ui)           // Modes and Notices: meeting, focus, the notification digest (modes_Beats.js)
     if (mine) return mine
+    var own = CW.fromCard(d, ui)        // the Cards group: cards_beats.js
+    if (own) return own
     var t = str(d.type)
     var id = str(d.id)
     var copy = function (text) { return act("Copy", "copy", { text: str(text) }) }
@@ -329,7 +332,10 @@ function computeBeat(ui, ctx) {
             sub: Math.round(num(td.tokens) / 1000) + "k tokens  ·  " + money(mo.cost) + " this month", dismissable: true })
     }
     // 5. a result card
-    if (ui.card && ui.showResults !== false) return ctx.care || fromCard(ui.card, ui)     // ctx.care: the eye / stretch / water / break reminders (onboarding-care/care_beats.js)
+    if (ui.card && ui.showResults !== false && !ctx.care) { var cb = fromCard(ui.card, ui); if (!cb.skip) return cb }
+    if (ui.card && ui.showResults !== false && ctx.care) return ctx.care     // ctx.care: the eye / stretch / water / break reminders (onboarding-care/care_beats.js)
+    var own2 = CW.fromUi(ui, ctx)       // folder access, setup test, Premiere, a cart warning: cards_beats.js
+    if (own2) return own2
     // 6. work in progress
     var sm = ui.stepsModel
     var nsteps = sm ? (typeof sm.count === "number" ? sm.count : (sm.length || 0)) : 0
@@ -357,13 +363,13 @@ function computeBeat(ui, ctx) {
         return mk("listening", GROUPS.talking, { scene: "listening", label: "Listening", text: str(ui.partial) || "Go ahead, I’m listening." })
     // 9. the user typing
     if (ctx.typing === true) return mk("typing-a-request", GROUPS.talking, { scene: "ready", input: true, label: "Ask", hint: "Ask Nimbus anything…", wantsKeys: true })
+    var ib = MB.idleMode(ui, ctx)       // a meeting recording, a focus session, released, a repair offer, a tip (modes_Beats.js)
+    if (ib) return ib
     // 10. system moments
     if (ui.lstate === "loading" || ui.loadingModel === true) return mk("starting-up", GROUPS.talking, { scene: "ignition", label: "Starting", text: "Getting ready…" })
     if (ui.updating === true) return mk("updating", GROUPS.system, { scene: "ota", label: "Updating", text: "Installing the update", sub: "it restarts by itself" })
     if (ctx.notice === "muted" && (ui.lstate === "muted" || ui.lstate === "privacy"))
         return mk("microphone-off", GROUPS.system, { scene: "muted", label: "Microphone off", text: "I’m not listening.", acts: [act("Resume listening", "mute", { on: false })], dismissable: true })
-    var ib = MB.idleMode(ui, ctx)       // a meeting recording, a focus session, released, a repair offer, a tip (modes_Beats.js)
-    if (ib) return ib
     if (ui.lstate === "paused" || ui.idleDim === true && ctx.asleep === true) return mk("asleep", GROUPS.talking, { scene: "dormant" })
     if (ctx.eyes === true) return mk("idle-the-eyes", GROUPS.talking, { scene: "ready", eyes: true })
     return mk("resting", GROUPS.talking, { scene: "" })

@@ -125,9 +125,9 @@ Item {
         if (!beat) return ""
         if (beat.figure) return beat.figure
         if (beat.job) return Math.min(99, Math.round(beat.job.pct)) + "%"
+        if (beat.elapsed) return MB.clockText(nowMs / 1000 - beat.elapsed.t0)
         if (beat.timer) return Math.floor(timerLeft / 60) + ":" + String(timerLeft % 60).padStart(2, "0")
         return ""
-        if (beat.elapsed) return MB.clockText(nowMs / 1000 - beat.elapsed.t0)
     }
     readonly property real mediaProgress: {
         const m = beat ? beat.media : null
@@ -140,10 +140,10 @@ Item {
     function emit(kind, data) { intent(kind, data); host.intent(kind, data) }
     function runAct(a) {
         if (!a) return
-        if (a.k === "copy") { host.copyText(a.d && a.d.text !== undefined ? a.d.text : ""); return }
-        if (a.k === "pick" && a.d && a.d.via === "model") panel = ""
         if (a.k === "modes") { modes.act(a.d); return }
         if (a.k === "onb") { onb.act(a.d || {}); return }
+        if (a.k === "copy") { host.copyText(a.d && a.d.text !== undefined ? a.d.text : ""); return }
+        if (a.k === "pick" && a.d && a.d.via === "model") panel = ""
         emit(a.k, a.d || {})
     }
     function actByName(name) { for (const a of (beat.acts || [])) if (a.t === name) return a; return null }
@@ -198,9 +198,6 @@ Item {
         }
     }
 
-    // ---- the orb: the arc engine's globe, or beads forming a figure / eyes / a code / a record
-    readonly property var arc: ui.arcCtl || null
-    readonly property bool sim: beatOverride !== null || arc === null
     // ---- Modes and Notices (shell/bloom/modes-notices): the take-over ring, the notice toast, the state behind both
     MN.ModesState { id: modes; ui: stage.ui; panelOpen: stage.panel === "notices" }
     Connections { target: modes; function onHistoryRequested() { stage.panel = "notices" } }
@@ -224,6 +221,9 @@ Item {
         onOpened: { modes.historyRequested(); modes.advance() }
     }
 
+    // ---- the orb: the arc engine's globe, or beads forming a figure / eyes / a code / a record
+    readonly property var arc: ui.arcCtl || null
+    readonly property bool sim: beatOverride !== null || arc === null
     Arc.ArcView {
         id: orb
         x: stage.orbCenter.x - width / 2; y: stage.orbCenter.y - height / 2
@@ -352,6 +352,9 @@ Item {
         fraction: stage.beat.timer ? Math.max(0, Math.min(1, stage.timerLeft / stage.beat.timer.total)) : stage.beat.job ? Math.min(0.99, stage.beat.job.pct / 100) : -1
     }
 
+    // ---- the Cards group: the profile notice, what keeps running beside the orb, the ring for a beat that needs your eye
+    Cards.Layer { id: cardsLayer; stage: stage; anchors.fill: parent; tint: stage.ui.hc ? stage.ui.cyan : orb.accent }
+
     // ---- the orb's menu
     MouseArea { id: catcher; anchors.fill: parent; enabled: stage._menuOpen; z: -1; onClicked: stage._menuOpen = false }     // click away
     OrbMenu {
@@ -362,8 +365,10 @@ Item {
         wa: stage.wa
         hc: stage.ui.hc === true
         open: stage._menuOpen
+        widgetsHidden: stage.ui.widgetLayerVisible === false
         onChosen: id => {
             stage._menuOpen = false
+            if (id === "widgets") { stage.emit("cards", { op: "widgets_toggle" }); return }
             if (id === "settings") { stage.settingsRequested(""); stage.host.openSettings(""); stage.emit("menu", { id: "settings" }) }
             else { stage.panel = id; stage.emit("menu", { id: id }) }
         }
@@ -435,6 +440,8 @@ Item {
         else {
             const o = BL.orbHit(orbCenter.x, orbCenter.y, orbD); l.push(o)
             if (pill.hitBox.width > 0) l.push([pill.hitBox.x, pill.hitBox.y, pill.hitBox.width, pill.hitBox.height])
+            if (toast.hitBox.width > 0) l.push([toast.hitBox.x, toast.hitBox.y, toast.hitBox.width, toast.hitBox.height])
+            for (const r of cardsLayer.hitRects()) l.push(r)
         }
         return JSON.stringify(BB.hitList(l))
     }
@@ -443,11 +450,9 @@ Item {
 
     Keys.onReleased: e => { if (onb.keyUp(e)) e.accepted = true }
     Keys.onPressed: e => {
-        if (e.key === Qt.Key_Escape) { closeAll(); e.accepted = true }
-        else if (e.key === Qt.Key_Comma && (e.modifiers & Qt.ControlModifier)) { openMenu(true); e.accepted = true }
-            if (toast.hitBox.width > 0) l.push([toast.hitBox.x, toast.hitBox.y, toast.hitBox.width, toast.hitBox.height])
-            for (const r of cardsLayer.hitRects()) l.push(r)
-    }
-}
         if (onb.keyDown(e)) { e.accepted = true; return }
         if (beatId === "your-turn" && modes.key(e.key, beat.stepId)) { e.accepted = true; return }
+        if (e.key === Qt.Key_Escape) { closeAll(); e.accepted = true }
+        else if (e.key === Qt.Key_Comma && (e.modifiers & Qt.ControlModifier)) { openMenu(true); e.accepted = true }
+    }
+}

@@ -11,6 +11,7 @@ import QtQuick.Layouts
 import QtQuick.Window
 import "../shell/arc"
 import "bloom"
+import "bloom/cards_intent.js" as CardsIntent
 import "../shell/HeroLogic.js" as HL
 import "ui" as UI
 import "ui/OnboardingWizard" as OB
@@ -661,6 +662,19 @@ Item {
     // ---------------------------------------------------------------- events from nimbusd.py
     // Same wiring as shell/shell.qml: the reducer sees every event first, then the bar keeps what only the bar owns
     // (step rows, cards, pills, the consent prompt, settings).
+    // what the orb's satellites show (bloom/cards-widgets): the timers and music set aside, and a click on one brings its card back
+    function liveItems() {
+        const out = []
+        for (let i = 0; i < live.count; i++) { const it = live.get(i); try { out.push({ key: it.key, kind: it.kind, d: JSON.parse(it.json) }) } catch (e) {} }
+        return out
+    }
+    function satelliteOpen(id) {
+        if (id.indexOf("live:") === 0) {
+            const key = id.slice(5)
+            for (let i = 0; i < live.count; i++) if (live.get(i).key === key) { root.card = JSON.parse(live.get(i).json); liveRemove(key); return }
+        } else jobCmd("list", "")
+    }
+    readonly property var premiereUi: premiereHostObj.model   // the Premiere companion's last snapshot (bloom/cards_beats.js)
     function liveHas(key) { for (let i = 0; i < live.count; i++) if (live.get(i).key === key) return true; return false }
     function liveUpsert(d) {
         const j = JSON.stringify(d), key = d.id, kind = d.type || "job"
@@ -1360,6 +1374,7 @@ Item {
         case "mute": root.voiceMuteToggle(); break
         case "phone": if (d.what === "dismiss") phoneDismissPair(); else phoneCmd(d.what, d.extra); break
         case "fix": root.noticeFix(d.id); break
+        case "cards": CardsIntent.run(root, d); break      // the Cards group (bloom/cards_beats.js)
         }
     }
 
@@ -1476,7 +1491,7 @@ Item {
             Item {
                 id: receiptSlot
                 visible: root.showResults && !root.busy && root.card === null && root.failData === null
-                         && receiptCard.relevant && root.rawChange !== null
+                         && receiptCard.relevant && root.rawChange !== null && !root.rawChange.undo_id   // an undoable change is the orb's Undo toast (bloom/modes-notices)
                 Layout.fillWidth: true
                 implicitHeight: receiptCard.implicitHeight
                 ChangeReceipt {
@@ -1495,7 +1510,7 @@ Item {
                 ui: root
                 conn: feedback.conn
                 lost: feedback.restartLost
-                backOnline: feedback.connBackOnline
+                backOnline: false       // "Back online" is the orb's toast now (bloom/modes-notices)
                 daemonNote: feedback.daemonNote
                 voiceNote: root.voiceNote
                 busyNote: root.busyNote
