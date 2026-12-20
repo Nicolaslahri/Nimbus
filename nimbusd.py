@@ -6118,9 +6118,16 @@ class Task:
         if do == "web_click_text":  # instant_more: press the one element with that visible text, else hand to the model
             if not br.up:
                 raise RuntimeError("no browser bridge")
-            st = br.call("state", timeout=2.5, max=150) or {}
+            st = br.state(max=150, timeout=2.5) or {}   # the cached-snapshot read: a raw "state" call may answer "unchanged"
+            st = st.get("page") if isinstance(st.get("page"), dict) and "elements" in st.get("page") and "elements" not in st else st
             el = instant_more.find_element(st.get("elements") or [], str(a.get("text", "")))
             if not el:
+                want = instant_more._norm(str(a.get("text", "")))
+                near = [{k: e.get(k) for k in ("n", "role", "name", "href", "hidden", "disabled") if k in e}
+                        for e in (st.get("elements") or []) if want and want in instant_more._norm(e.get("name") or e.get("text") or "")][:6]
+                pg = st.get("page") if isinstance(st.get("page"), dict) else {}
+                log_line(f"web_click_text miss {want!r}: {len(st.get('elements') or [])} elements"
+                         + (f", page blocked: {pg.get('code')}" if pg.get("restricted") else ""))
                 raise RuntimeError(f"no single control called {a.get('text')!r} on the page")
             self.page = st
             return self.act({"do": "web_click", "n": el["n"]}, windows)
