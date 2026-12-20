@@ -14,8 +14,9 @@ from PySide6.QtQuick import QQuickItem                                          
 import test_windows_hero as H                                                        # noqa: E402
 from test_windows_hero import ROOT, spin                                              # noqa: E402
 
-SECTIONS = ["General", "Models and keys", "Voice", "Audio", "Hotkeys", "Integrations", "Learned", "Widgets",
-            "Profiles", "Appearance", "Privacy", "History", "Usage", "System"]
+SECTIONS = ["General", "Models and keys", "Voice", "Audio", "Hotkeys", "Behaviour", "Integrations", "Accounts", "Phone",
+            "Wallet", "Meetings", "Routines", "Learned", "Widgets", "Profiles", "Appearance", "Privacy", "Camera",
+            "History", "Usage", "Discover", "Setup", "System"]
 
 
 class Quiet(H.Host):

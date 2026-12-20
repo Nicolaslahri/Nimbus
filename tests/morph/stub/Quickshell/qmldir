@@ -5,3 +5,5 @@ singleton ExclusionMode 1.0 ExclusionMode.qml
 ShellRoot 1.0 ShellRoot.qml
 PanelWindow 1.0 PanelWindow.qml
 Region 1.0 Region.qml
+Variants 1.0 Variants.qml
+Scope 1.0 Scope.qml
