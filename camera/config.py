@@ -8,7 +8,8 @@ import os
 from . import paths
 
 DEFAULTS = {"device": None, "width": 640, "height": 480, "max_fps": 15, "ttl_s": 2.0, "hotkey": None, "ledger_persist": False,
-            "device_auto": None}   # device_auto: the Windows camera that last returned a picture (set by camera.devices, not by the user)
+            "device_auto": None,
+            "posture_gap_min": 30, "posture_persist_min": 3, "posture_eye_min": 20, "posture_eye_on": True}   # device_auto: the Windows camera that last returned a picture (set by camera.devices, not by the user)
 
 
 def load() -> dict:
@@ -25,7 +26,10 @@ def load() -> dict:
                 cfg[k] = v
             elif k == "ttl_s" and isinstance(v, (int, float)) and not isinstance(v, bool) and 0 < v <= 10:
                 cfg[k] = float(v)
-            elif k == "ledger_persist" and isinstance(v, bool):
+            elif k in ("posture_gap_min", "posture_persist_min", "posture_eye_min") and isinstance(v, (int, float)) \
+                    and not isinstance(v, bool):
+                cfg[k] = v   # validated (range, whole minutes) by camera.features.posture_coach.get_settings
+            elif k in ("ledger_persist", "posture_eye_on") and isinstance(v, bool):
                 cfg[k] = v
             elif k in ("device", "hotkey", "device_auto") and isinstance(v, str) and v:
                 cfg[k] = v

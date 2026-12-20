@@ -2679,6 +2679,68 @@ var pages = [
     "v": 1
    },
    {
+    "t": "Posture coach",
+    "d": "Suggests a break when you lean or sit close for a while. Frames stay on this computer.",
+    "k": "switch",
+    "v": 0
+   },
+   {
+    "t": "Posture coach: remind me at most every",
+    "d": "Recommended: 30 min",
+    "k": "choice",
+    "o": [
+     "15 min",
+     "20 min",
+     "30 min (recommended)",
+     "45 min",
+     "60 min",
+     "90 min",
+     "120 min"
+    ],
+    "v": 2
+   },
+   {
+    "t": "Posture coach: leaning or too close for",
+    "d": "Recommended: 3 min",
+    "k": "choice",
+    "o": [
+     "1 min",
+     "2 min",
+     "3 min (recommended)",
+     "5 min",
+     "10 min",
+     "15 min"
+    ],
+    "v": 2
+   },
+   {
+    "t": "Posture coach: eye break",
+    "d": "Recommended: every 20 min",
+    "k": "switch",
+    "v": 1
+   },
+   {
+    "t": "Posture coach: eye break every",
+    "d": "Recommended: 20 min",
+    "k": "choice",
+    "o": [
+     "15 min",
+     "20 min (recommended)",
+     "30 min",
+     "45 min",
+     "60 min",
+     "90 min",
+     "120 min"
+    ],
+    "v": 1
+   },
+   {
+    "t": "Reset to recommended",
+    "d": "Puts the posture coach timing back to 30 min, 3 min and 20 min.",
+    "k": "button",
+    "b": "Reset to recommended"
+   },
+   {
     "t": "Send frames to a cloud model",
     "d": "Frames stay on this computer",
     "k": "switch",

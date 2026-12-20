@@ -8,8 +8,8 @@ import "GeneralPage"
 // Settings > Camera. One switch per camera feature, all off by default: nothing here is granted by a feature itself.
 // Instant apply: each change goes to the daemon ({cmd:"camera", op, ...}) and it answers with camera_settings,
 // which the host binds back into `st`.
-// Out: camera({op:"grant"|"revoke"|"cloud"|"ledger_persist"|"ledger_clear"|"forget_face"|"kill"|"clear"|"state"|"start"|"stop"|"install_deps"|"download_models", ...}).
-// start/stop: {op, feature}. install_deps: {op:"install_deps"}.
+// Out: camera({op:"grant"|"revoke"|"cloud"|"ledger_persist"|"ledger_clear"|"posture_set"|"posture_reset"|"forget_face"|"kill"|"clear"|"state"|"start"|"stop"|"install_deps"|"download_models", ...}).
+// posture_set: {op, key:"posture_gap_min"|"posture_persist_min"|"posture_eye_min"|"posture_eye_on", value}. start/stop: {op, feature}. install_deps: {op:"install_deps"}.
 Item {
     id: root
 
@@ -28,6 +28,17 @@ Item {
     readonly property bool depsMissing: !!(deps.missing && deps.missing.length > 0)
     readonly property bool installing: deps.installing === true
     readonly property var modelsMissing: deps.models_missing || []
+    readonly property var posture: (st && st.posture) || ({ values: {}, recommended: { posture_gap_min: 30, posture_persist_min: 3, posture_eye_min: 20, posture_eye_on: true },
+        choices: { posture_gap_min: [15, 20, 30, 45, 60, 90, 120], posture_persist_min: [1, 2, 3, 5, 10, 15], posture_eye_min: [15, 20, 30, 45, 60, 90, 120] } })
+    // choices for one posture setting: the preset list plus a stored value that is not on it; the recommended one says so
+    function _pOpts(key) {
+        var rec = Number(posture.recommended[key]), cur = Number(posture.values[key])
+        var v = (posture.choices[key] || []).slice()
+        if (cur > 0 && v.indexOf(cur) < 0) { v.push(cur); v.sort(function (a, b) { return a - b }) }
+        return v.map(function (m) { return { value: m, label: m === rec ? qsTr("%1 min (recommended)").arg(m) : qsTr("%1 min").arg(m) } })
+    }
+    function _pIndex(opts, cur) { for (var i = 0; i < opts.length; ++i) if (opts[i].value === Number(cur)) return i; return -1 }
+    function _pSet(key, value) { root.camera({ op: "posture_set", key: key, value: value }) }
     readonly property bool noCamera: !!st && st.deps !== undefined && !depsMissing && deps.cameras === 0
     readonly property var target: (st && st.cloud_target) || null
     implicitWidth: 640
@@ -210,6 +221,83 @@ Item {
                                 onClicked: root.camera({ op: "stop", feature: feat.modelData.id })
                             }
                             Item { Layout.fillWidth: true }
+                        }
+                        ColumnLayout {
+                            id: pc
+                            objectName: "postureSettings"
+                            visible: feat.modelData.id === "posture-coach" && feat.modelData.enabled === true
+                            Layout.fillWidth: true
+                            Layout.leftMargin: Theme.sp.xl
+                            spacing: 0
+                            enabled: !root.st.killed
+                            readonly property var gapOpts: root._pOpts("posture_gap_min")
+                            readonly property var persistOpts: root._pOpts("posture_persist_min")
+                            readonly property var eyeOpts: root._pOpts("posture_eye_min")
+                            SettingRow {
+                                Layout.fillWidth: true
+                                wide: true
+                                title: qsTr("Remind me at most every")
+                                description: qsTr("Recommended: %1 min. Never more than one reminder in this time.").arg(root.posture.recommended.posture_gap_min)
+                                Select {
+                                    objectName: "postureGap"
+                                    implicitWidth: 220
+                                    label: qsTr("Posture reminder: at most every")
+                                    model: pc.gapOpts
+                                    Binding on currentIndex { value: root._pIndex(pc.gapOpts, root.posture.values.posture_gap_min) }
+                                    onActivated: function (i) { root._pSet("posture_gap_min", pc.gapOpts[i].value) }
+                                }
+                            }
+                            SettingRow {
+                                Layout.fillWidth: true
+                                wide: true
+                                title: qsTr("Leaning or too close for")
+                                description: qsTr("Recommended: %1 min. How long it must last before a reminder.").arg(root.posture.recommended.posture_persist_min)
+                                Select {
+                                    objectName: "posturePersist"
+                                    implicitWidth: 220
+                                    label: qsTr("Leaning or too close for")
+                                    model: pc.persistOpts
+                                    Binding on currentIndex { value: root._pIndex(pc.persistOpts, root.posture.values.posture_persist_min) }
+                                    onActivated: function (i) { root._pSet("posture_persist_min", pc.persistOpts[i].value) }
+                                }
+                            }
+                            SettingRow {
+                                Layout.fillWidth: true
+                                wide: true
+                                title: qsTr("Eye break")
+                                description: qsTr("Recommended: every %1 min. Look at something far away for 20 seconds.").arg(root.posture.recommended.posture_eye_min)
+                                RowLayout {
+                                    spacing: Theme.sp.xl
+                                    Toggle {
+                                        objectName: "postureEyeOn"
+                                        implicitWidth: 40
+                                        Binding on checked { value: root.posture.values.posture_eye_on !== false }
+                                        Accessible.name: qsTr("Eye break")
+                                        onToggled: root._pSet("posture_eye_on", checked)
+                                    }
+                                    Select {
+                                        objectName: "postureEye"
+                                        implicitWidth: 220
+                                        label: qsTr("Eye break: every")
+                                        enabled: root.posture.values.posture_eye_on !== false
+                                        model: pc.eyeOpts
+                                        Binding on currentIndex { value: root._pIndex(pc.eyeOpts, root.posture.values.posture_eye_min) }
+                                        onActivated: function (i) { root._pSet("posture_eye_min", pc.eyeOpts[i].value) }
+                                    }
+                                }
+                            }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Layout.bottomMargin: Theme.sp.sm
+                                Button {
+                                    objectName: "postureReset"
+                                    text: qsTr("Reset to recommended")
+                                    iconName: "restart_alt"
+                                    variant: "secondary"
+                                    onClicked: root.camera({ op: "posture_reset" })
+                                }
+                                Item { Layout.fillWidth: true }
+                            }
                         }
                         SettingRow {
                             visible: feat.modelData.enabled === true && feat.modelData.cloud_capable === true

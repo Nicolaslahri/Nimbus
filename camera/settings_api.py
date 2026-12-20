@@ -100,6 +100,11 @@ def _feature_row(s, have: dict, d: dict, killed: bool) -> dict:
             "can_start": bool(on and not run and not killed and live.has_start(s.id) and d["cv2"])}
 
 
+def _posture_view() -> dict:
+    from .features import posture_coach  # noqa: PLC0415
+    return posture_coach.settings_view()
+
+
 def state(error: str = "") -> dict:
     feat.discover()
     have = consent.all_features()
@@ -107,7 +112,7 @@ def state(error: str = "") -> dict:
     return {"killed": killed, "paused": live.paused_ids(), "cloud_target": cloud_target(), "error": error or _last_error,
             "features": [_feature_row(s, have, d, killed) for s in feat.registry.values() if s.uses_camera],
             "deps": d,
-            "ledger": {"persist": ledger.get_ledger().persist}}
+            "ledger": {"persist": ledger.get_ledger().persist}, "posture": _posture_view()}
 
 
 def handle(o: dict) -> dict:
@@ -170,6 +175,12 @@ def handle(o: dict) -> dict:
             on = o.get("on") is True
             ledger.get_ledger().set_persist(on)
             config.set_option("ledger_persist", on)
+        elif op in ("posture_set", "posture_reset"):   # Settings, Camera: how often the posture coach speaks up
+            from .features import posture_coach  # noqa: PLC0415
+            if op == "posture_reset":
+                posture_coach.reset_settings()
+            else:
+                posture_coach.set_setting(str(o.get("key", "")), o.get("value"))
         elif op == "ledger_clear":
             ledger.get_ledger().clear()
         elif op == "forget_face":

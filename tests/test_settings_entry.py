@@ -280,6 +280,27 @@ class MovedIntoTheWindow(unittest.TestCase):
         pump(0.05)
         self.assertIn({"op": "kill", "source": "camera-page"}, self.got(s))
 
+    def test_camera_page_posture_coach_timing(self):
+        s = Scene(PAGE, page="CameraPage",
+                  props='st: ({killed: false, error: "", cloud_target: null, ledger: {persist: false}, '
+                        'features: [{id: "posture-coach", title: "Posture coach", description: "d", enabled: true}], '
+                        'posture: {values: {posture_gap_min: 45, posture_persist_min: 3, posture_eye_min: 20, posture_eye_on: true}, '
+                        'recommended: {posture_gap_min: 30, posture_persist_min: 3, posture_eye_min: 20, posture_eye_on: true}, '
+                        'choices: {posture_gap_min: [15, 20, 30, 45, 60, 90, 120], posture_persist_min: [1, 2, 3, 5, 10, 15], '
+                        'posture_eye_min: [15, 20, 30, 45, 60, 90, 120]}}})',
+                  conn='onCamera: function (m) { parent.got = parent.got.concat([m]) }')
+        pump(0.05)
+        gap = s.find("postureGap")
+        self.assertIsNotNone(gap)
+        self.assertEqual(gap.property("currentIndex"), 3)                 # 45 min is shown
+        self.assertIn("recommended", gap.property("model")[2]["label"])    # the 30 min entry says so
+        QMetaObject.invokeMethod(s.find("postureEyeOn"), "toggle")
+        QMetaObject.invokeMethod(s.find("postureEyeOn"), "toggled")
+        QMetaObject.invokeMethod(s.find("postureReset"), "click")
+        pump(0.05)
+        self.assertIn({"op": "posture_set", "key": "posture_eye_on", "value": False}, self.got(s))
+        self.assertIn({"op": "posture_reset"}, self.got(s))
+
     def test_camera_off_ignores_a_click_right_after_it_appears_and_the_enter_key(self):
         from PySide6.QtTest import QTest
         s = Scene(PAGE, page="CameraPage",
