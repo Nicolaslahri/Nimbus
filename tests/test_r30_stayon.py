@@ -30,7 +30,8 @@ class StayOn(CamCase):
                                               needs_vision=False, cloud_capable=False, run=self._runner(fid), description="d"))
         for target in (mock.patch.object(feat, "discover", return_value=[]),
                        mock.patch.object(live, "thread_alive", lambda fid: fid in self.leases),   # the fakes have no thread: a lease stands in
-                       mock.patch.object(live, "START_WAIT_S", 3.0)):
+                       mock.patch.object(live, "START_WAIT_S", 3.0),
+                       mock.patch.object(live, "LEASE_END_GRACE_S", 0.05)):
             target.start(); self.addCleanup(target.stop)
         self.new_session()
 
@@ -121,10 +122,19 @@ class StayOn(CamCase):
         consent.grant("posture-coach"); consent.grant("gesture-keys")
         self.say("start posture coach"); self.say("enable gestures")
         self.leases.pop("posture-coach").close()   # the 2 h limit (or a crash): the feature closes its own lease
+        threading.Event().wait(0.4)
         self.assertEqual(wanted.ids(), ["gesture-keys"])
         self.assertEqual(self.restart(), ["gesture-keys"])
         self.settle()
         self.assertEqual(self.ran, [("gesture-keys", "enable gestures")])
+
+    def test_a_lease_let_go_while_the_feature_keeps_running_stays_wanted(self):
+        consent.grant("presence-pause")
+        self.say("pause when I leave")
+        self.leases["presence-pause"].close()   # a call starts: presence pause lets go of the camera, its loop keeps running
+        threading.Event().wait(0.4)
+        self.assertEqual(wanted.ids(), ["presence-pause"])
+        self.assertEqual(self.restart(), ["presence-pause"])
 
     def test_shutdown_does_not_clear_the_set(self):
         consent.grant("gesture-keys")

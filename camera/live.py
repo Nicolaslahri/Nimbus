@@ -94,13 +94,32 @@ def sync_wanted(fid: str) -> None:
         _unwant(fid)
 
 
+LEASE_END_GRACE_S = 2.0
+_starting: set = set()   # features whose _start is in flight (their thread may not exist yet)
+
+
+def _unwant_if_gone(fid: str) -> None:
+    if fid in _starting or thread_alive(fid):
+        return
+    _unwant(fid)
+
+
 def _on_lease_event(ev: dict) -> None:
     """Broker observer (called under the broker lock: quick, never calls back into the broker). A continuous feature whose
-    lease ended for any reason but the daemon shutting down is no longer wanted: the user stopped it, took the permission
-    back, switched the camera off, or it stopped itself (posture coach 2 h limit, a crash, a lost camera). Only the
-    user's intent is kept. A shutdown (SIGTERM, restart, update) ends leases with reason "shutdown" and keeps the set."""
-    if ev.get("event") == "close" and ev.get("reason") != "shutdown" and is_continuous(str(ev.get("feature_id"))):
-        _unwant(str(ev.get("feature_id")))
+    lease ended for any reason but the daemon shutting down is no longer wanted when it is really gone: the user took the
+    permission back or switched the camera off ("no consent", "killed": at once), or it stopped (the user's stop, the
+    posture coach 2 h limit, a crash, a lost camera: checked LEASE_END_GRACE_S later, once its loop has had time to end).
+    A lease that closes while the feature keeps running (presence pause lets go of the camera during a call and takes it
+    again) leaves it wanted. A shutdown (SIGTERM, restart, update) ends leases with reason "shutdown" and keeps the set."""
+    fid = str(ev.get("feature_id"))
+    if ev.get("event") != "close" or ev.get("reason") == "shutdown" or not is_continuous(fid):
+        return
+    if ev.get("reason") in ("killed", "no consent"):
+        _unwant(fid)
+        return
+    t = threading.Timer(LEASE_END_GRACE_S, _unwant_if_gone, args=(fid,))
+    t.daemon = True
+    t.start()
 
 
 def watch_leases() -> None:
@@ -243,6 +262,14 @@ def _tell(fid: str, res: tuple) -> None:
 
 
 def _start(fid: str) -> tuple:
+    _starting.add(fid)
+    try:
+        return _start_inner(fid)
+    finally:
+        _starting.discard(fid)
+
+
+def _start_inner(fid: str) -> tuple:
     """-> (ok, text, spoken). ok is True / False / None (still starting). spoken: the feature already said `text`."""
     feat.discover()
     spec = feat.registry.get(fid)
