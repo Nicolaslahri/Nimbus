@@ -69,6 +69,7 @@ WAKE_TEXT_MIN = 0.7
 CMD_MIN = 0.5
 HALL_MAX_FOR_ACT = 0.5
 ALONE_ACT = 0.45           # when nothing else is talking, a likely command acts instead of asking back
+ALONE_ACT_HEADSET = 0.33
 TTS_ECHO_MIN = 0.7
 PLAY_CORR_MIN = 0.75
 SPK_LOW = 0.40
@@ -484,10 +485,13 @@ class Addressee(StageBase):
         # 3/4. fusion + thresholds ------------------------------------
         act, ask = self.thresholds(ev.mode, fo)
         if self._alone(feats, ev) and (feats.get("lex.cmd") or 0.0) >= 0.5 and (feats.get("lex.question") or 0.0) < 0.5 \
-                and (feats.get("lex.continuation") or 0.0) < 0.3 \
+                and not ((feats.get("lex.continuation") or 0.0) >= 0.3
+                         and _words(text or "")[:1] in (["and"], ["but"], ["or"], ["so"], ["then"], ["also"], ["plus"])) \
                 and (feats.get("lex.incomplete") or 0.0) < 0.7 and not (feats.get("spk.sim") is not None and
                                                                       feats.get("spk.sim") < SPK_LOW):
-            act = min(act, ALONE_ACT)   # a clear command with nothing else talking acts; chatter keeps the normal bar
+            # a clear command with nothing else talking acts; chatter keeps the normal bar. A headset mic hears only the
+            # wearer, so the bar drops further there.
+            act = min(act, ALONE_ACT_HEADSET if (feats.get("ctx.headset") or 0.0) >= 0.5 else ALONE_ACT)
         if p >= act:
             verdict = Verdict.ACT
         elif p >= ask:

@@ -122,3 +122,12 @@ class VoiceControlPhrases(unittest.TestCase):
             f = L.analyze(t)
             self.assertGreaterEqual(f["lex.cmd"], 0.9, t)
             self.assertEqual(f["lex.incomplete"], 0.0, t)
+
+
+class AgainStillActs(unittest.TestCase):
+    def test_open_youtube_again_alone_acts(self):
+        from voice.listening.core import Verdict
+        from tests import test_listening_addressee as TA
+        d, _ = TA.run("Open YouTube again", {"lex.cmd": 0.5, "lex.other_addressee": 0.35, "lex.continuation": 0.39,
+                                              "asr.avg_logprob": -0.1, "hall.p": 0.12, "ctx.headset": 1.0})
+        self.assertEqual(d.verdict, Verdict.ACT)
