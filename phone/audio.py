@@ -100,8 +100,78 @@ def _load_model():
         return model
 
 
-def whisper_transcribe(path: str, language: str = "") -> str:
-    """Default transcriber: file path in, plain text out."""
+def voice_python() -> str | None:
+    """The python of the voice environment (same search as the bar uses for voice/listen.py), when it is not this one."""
+    for d in (os.environ.get("NIMBUS_VENV", ""), os.path.expanduser("~/.local/share/nimbus/venv"),
+              os.path.expanduser("~/AI/caller/.venv")):
+        exe = os.path.join(d, "Scripts" if os.name == "nt" else "bin", "python.exe" if os.name == "nt" else "python")
+        if d and os.path.isfile(exe) and os.path.realpath(exe) != os.path.realpath(sys.executable):
+            return exe
+    return None
+
+
+class _VenvASR:
+    """One long-lived phone/asr_worker.py in the voice venv: the model loads once, each clip is one line each way."""
+
+    def __init__(self, exe: str) -> None:
+        self.exe, self.p = exe, None
+        self.lock = threading.Lock()
+
+    def _start(self) -> None:
+        worker = os.path.join(os.path.dirname(os.path.abspath(__file__)), "asr_worker.py")
+        self.p = subprocess.Popen([self.exe, worker], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                  stderr=subprocess.DEVNULL, text=True, bufsize=1,
+                                  cwd=os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+
+    def transcribe(self, path: str, language: str = "", timeout: float = 90.0) -> str:
+        import json  # noqa: PLC0415
+        with self.lock:
+            for attempt in (1, 2):   # a worker that died (crash, CUDA reset) is started again once
+                if self.p is None or self.p.poll() is not None:
+                    self._start()
+                try:
+                    self.p.stdin.write(json.dumps({"path": path, "language": language}) + "\n")
+                    self.p.stdin.flush()
+                    box: dict = {}
+                    t = threading.Thread(target=lambda: box.__setitem__("line", self.p.stdout.readline()), daemon=True)
+                    t.start()
+                    t.join(timeout)
+                    line = box.get("line") or ""
+                    if not line:
+                        raise OSError("no answer")
+                    ans = json.loads(line)
+                except (OSError, ValueError):
+                    try:
+                        self.p.kill()
+                    except Exception:  # noqa: BLE001
+                        pass
+                    self.p = None
+                    if attempt == 2:
+                        raise AudioError("Speech model failed, try again") from None
+                    continue
+                if "error" in ans:
+                    raise AudioError(str(ans["error"]))
+                return str(ans.get("text") or "")
+        return ""
+
+
+_venv_asr: _VenvASR | None = None
+
+
+def whisper_transcribe(path: str, language: str = "", local: bool = False) -> str:
+    """Default transcriber: file path in, plain text out. Where this interpreter has no faster-whisper (the Linux
+    daemon on the system python), the clip goes to the voice venv's worker instead of failing every time."""
+    global _venv_asr
+    if not local:
+        try:
+            import faster_whisper  # noqa: F401, PLC0415
+        except ImportError:
+            exe = voice_python()
+            if not exe:
+                raise AudioError("The speech engine is not installed: run the Nimbus installer with voice on") from None
+            if _venv_asr is None or _venv_asr.exe != exe:
+                _venv_asr = _VenvASR(exe)
+            return _venv_asr.transcribe(path, language)
     import numpy as np
     audio = np.frombuffer(decode_to_pcm(path), dtype=np.float32)
     if audio.size < 1600:  # under 0.1 s
