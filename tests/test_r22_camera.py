@@ -190,6 +190,10 @@ class VoiceCameraSwitch(CamCase):
             self.assertTrue(router.route("switch the camera to kreo", sync=True))
         self.assertEqual(self.said(), ["I cannot see any cameras on this computer."] * 2)
 
+    def test_no_cameras_does_not_swallow_other_use_the_camera_requests(self):
+        with mock.patch.object(camdevice, "entries", return_value=[]):
+            self.assertFalse(router.route("use the camera to scan this", sync=True))
+
     def test_two_close_names_ask_which(self):
         two = [("v4l2:0", "Logitech C920"), ("v4l2:1", "Logitech C922")]
         with mock.patch.object(camdevice, "entries", return_value=two):

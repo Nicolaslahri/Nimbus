@@ -84,7 +84,7 @@ def switch_to(query: str, explicit: bool = True):
     ents = entries()
     hits, _ = best_match(q, ents)
     if not hits:
-        if ents and (not explicit or len(q.split()) > 3):
+        if not explicit or (ents and len(q.split()) > 3):
             return None
         if not ents:
             return "I cannot see any cameras on this computer."
