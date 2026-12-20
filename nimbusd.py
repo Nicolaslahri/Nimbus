@@ -341,6 +341,29 @@ class TellUser(RuntimeError):
         self.say = say
 
 
+class CannotDo(RuntimeError):
+    """An action that cannot succeed for a plain reason (nothing by that name to open, the wallet is locked). Unlike TellUser
+    it is a FAILURE, never "done": the step fails with `say`, the task ends failed with `say`, and no model retry guesses
+    another name for it."""
+
+    def __init__(self, say: str, raw: str = "") -> None:
+        super().__init__(raw or say)
+        self.say = say
+
+
+def shop_plain(e: BaseException) -> str:
+    """The plain words for why an order could not start (the raw text is 'wallet: locked', never said to the user)."""
+    t = str(e).strip()
+    low = t.lower()
+    if "locked" in low:
+        return "Your wallet is locked, so I cannot start the order. Unlock it in Nimbus, then ask again."
+    if "not running" in low:
+        return "The wallet is not running right now, so I cannot start the order. Try again in a moment."
+    if low.startswith("wallet:"):
+        return "I could not reach the wallet, so I cannot start the order."
+    return (t[:1].upper() + t[1:]).rstrip(".") + "." if t else "I could not start the order."
+
+
 class NothingPlaying(TellUser):
     """pause/play/next with no media player at all (the model would go pressing Premiere's play button)."""
 
@@ -1611,6 +1634,13 @@ def collapse_repeat_lead(text: str) -> str:
     return text
 
 
+SHOP_NAMES = {"blinkit": "Blinkit", "zepto": "Zepto", "instamart": "Instamart", "swiggy instamart": "Instamart",
+              "amazon": "Amazon.in", "amazon.in": "Amazon.in", "flipkart": "Flipkart"}
+SHOP_ORDER_RE = re.compile(r"^(?:please\s+)?(?:(?:can|could) you\s+)?(?:order|reorder|buy|get me|get|open|add)\s+(.+?)\s+"
+                           r"(?:from|on|via|at|using)\s+(" + "|".join(sorted((re.escape(k) for k in SHOP_NAMES), key=len, reverse=True)) +
+                           r")(\s+(?:to|for)\s+(?:my\s+)?\w+(?:\s+address)?)?(?:\s+please)?$")
+
+
 def fast_path(text: str, bridge: Bridge, *args, **kw) -> tuple[str, list[dict]] | None:
     """_fast_path, and when that has no answer, once more without spoken politeness: "close this window, please"."""
     text = fix_heard_tab(text)
@@ -1944,6 +1974,12 @@ def _fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str =
             {"do": "web_go", "url": f"https://www.youtube.com/results?search_query={q(m.group(1))}", "new_tab": bool(NEW_TAB_ASKED.search(text))},
             yt_first(m.group(1))]
 
+    m = SHOP_ORDER_RE.match(low)
+    if m and m.group(2).lower() in SHOP_NAMES and not re.search(r"\b(?:app|website|site|page|store|cart|orders|account)\b", m.group(1)):
+        shop = SHOP_NAMES[m.group(2).lower()]   # one flow for "order/open/buy X from Blinkit": it stops at the confirmation card
+        return f"Starting a {shop} {m.group(1).strip()} order. It will stop at a confirmation card for you to approve.", [
+            {"do": "shop_order", "text": f"order {m.group(1).strip()} from {shop}" + (f" {m.group(3).strip()}" if m.group(3) else "")}]
+
     m = re.match(r"^(?:google|search(?:\s+google)?(?:\s+for)?)\s+(.+)$", low)
     if m and "youtube" not in low:
         return f"Searching for {m.group(1)}", [
@@ -1977,6 +2013,9 @@ def _fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str =
             open_command(m.group(1))
             return f"Opening {m.group(1)}", [{"do": "open", "target": m.group(1)}]
         except ValueError:
+            if len(m.group(1).strip()) < 3 or m.group(1).strip().lower() in desktop._NOT_AN_APP:
+                # "Start us": a pronoun or a scrap, not a program. Run the open so it FAILS with its reason (never "Opening us")
+                return f"Opening {m.group(1)}", [{"do": "open", "target": m.group(1)}]
             # speed-live: a plain program name that is nowhere on this machine: say so now, the model would only search
             # "show my orders", "show my saved cards": the user's things, not a program that is missing
             if not re.match(r"^show\b|^\w+\s+my\b", low) and not is_deictic(m.group(1)) and not site_url(low) \
@@ -5651,7 +5690,10 @@ class Task:
             raise ValueError("shop_order needs the user's order request in text")
         if self.dry:
             return "would start an order (dry run)"
-        return json.dumps(self.d.shop.start(text, f"o{time.time_ns()}", getattr(self, "source", "local")), ensure_ascii=False)[:600]
+        try:
+            return json.dumps(self.d.shop.start(text, f"o{time.time_ns()}", getattr(self, "source", "local")), ensure_ascii=False)[:600]
+        except RuntimeError as e:   # wallet locked, no saved address, unknown shop: the reason, not "the last step failed"
+            raise CannotDo(shop_plain(e), str(e)) from None
 
     def shop_status(self, a: dict) -> str:
         return json.dumps(self.d.shop.status(), ensure_ascii=False)[:600]
@@ -5766,6 +5808,8 @@ class Task:
             return f"Open {a.get('target', '')}"
         if do == "open_tui":
             return f"Open {a.get('app', '')}"
+        if do == "shop_order":
+            return "Start an order (stops at a confirmation card)"
         if do == "web_go":
             return f"Open {re.sub(r'^https?://(www\\.)?', '', a.get('url', ''))[:60]}"
         if do == "wheel":
@@ -6588,7 +6632,10 @@ class Task:
                     return f"BLOCKED, not opened ({uv.reason})"
                 if uv.level == "confirm" and not self.confirm(f"Open this link? ({uv.reason})\n{target[:200]}"):
                     raise PermissionError("you said no")
-            cmd = open_command(target)
+            try:
+                cmd = open_command(target)
+            except ValueError as e:   # nothing by that name: never "Opening us" and a tick
+                raise CannotDo(f"I could not find an app, file, folder or site called {target.strip()[:40]!r}.", str(e)) from None
             if cmd.startswith("xdg-open 'http") and ((br.up and br.has_window) or not NEW_TAB_ASKED.search(self.text)):
                 url = re.search(r"'(.+)'", cmd).group(1)
                 return self.act({"do": "web_go", "url": url, "new_tab": bool(NEW_TAB_ASKED.search(self.text))}, windows)
@@ -7509,6 +7556,12 @@ class Task:
                 self.close_step(sid, "fail", "There was nothing to point at: say which thing to draw on.", raw=str(e))
                 self.hard_fail = "I could not tell what to draw on. Tell me which thing, or point at it."
                 results.append(f"{label}: FAILED {e}")
+                break
+            except CannotDo as e:   # nothing by that name, wallet locked: a real failure with its reason, no retry
+                lh.observe(self.lctx, self.seen_action(a), str(e), False)
+                self.close_step(sid, "fail", e.say, raw=str(e))
+                self.hard_fail = e.say
+                results.append(f"{label}: FAILED {e.say}")
                 break
             except TellUser as e:   # nothing playing, wallet locked: say so now (was a 4-7 s model detour)
                 lh.observe(self.lctx, self.seen_action(a), str(e), False)
