@@ -1031,6 +1031,17 @@ def quick(what: str, arg: str = "") -> str:
     if what == "undo":
         call("undo")
         return "Undone"
+    if what == "length":
+        st = call("getProjectState", timeout=10)
+        seqs, i = st.get("sequences") or [], st.get("activeSequenceIndex")
+        seq = next((q for q in seqs if q.get("index") == i), None)
+        if seq is None:
+            raise PremiereError("no sequence is open")
+        d = float(seq.get("durationSeconds") or 0)
+        fps = float(seq.get("fps") or 0)
+        h, m, sec = int(d // 3600), int(d % 3600 // 60), int(d % 60)
+        tc = f"{h:02d}:{m:02d}:{sec:02d}" + (f":{int(round((d - int(d)) * fps)):02d}" if fps else "")
+        return f"{seq.get('name') or 'The sequence'} is {d:g} s long ({tc})"
     if what == "goto":
         s = _seconds(arg)
         if s is None:
@@ -1042,6 +1053,8 @@ def quick(what: str, arg: str = "") -> str:
 
 QUICK = [
     (re.compile(r"^(?:add|drop|put|place|set)\s+(?:a\s+)?marker(?:\s+here)?(?:\s+(?:called|named|saying)\s+(.+))?$"), "marker"),
+    # "how long is this sequence": the bridge knows the active sequence's length; a screenshot guess named the wrong sequence
+    (re.compile(r"^(?:how long is|what(?:'s| is) the (?:length|duration) of|(?:tell me |show )?(?:the )?(?:length|duration) of) (?:this|the|my)(?: current| active)? (?:sequence|timeline|edit)$"), "length"),
     (re.compile(r"^(?:cut|split|razor|slice)(?:\s+(?:it|this|everything|all tracks))?\s+(?:here|at the playhead|now)$"), "cut"),
     (re.compile(r"^(?:add an edit|add edit)(?:\s+here)?$"), "cut"),
     (re.compile(r"^save(?:\s+(?:the|my|this))?\s+project$"), "save"),

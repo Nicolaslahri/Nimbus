@@ -596,7 +596,7 @@ function _nimbusPrDerive(rows) {
     var qeOn = _nimbusPrOk(rows, "qe_enable"), qeSeq = _nimbusPrOk(rows, "qe_sequence");
     var qeCap = (qeOn === false || qeSeq === false) ? false : (qeOk ? true : null);
     caps.qe = qeCap;
-    rungs.qe = { native: qeCap };
+    rungs.qe = { "native": qeCap };
     var rt = _nimbusPrOk(rows, "razor_timecode"), rk = _nimbusPrOk(rows, "razor_ticks");
     rungs.razor_form = { timecode: rt, ticks: rk, clone_trim: null };
     caps.razor_form = (rt === true) ? "timecode" : ((rk === true) ? "ticks" : null);
@@ -607,7 +607,7 @@ function _nimbusPrDerive(rows) {
     for (var i = 0; i < simple.length; i++) {
         var v = _nimbusPrOk(rows, simple[i][0]);
         caps[simple[i][1]] = v;
-        rungs[simple[i][1]] = { native: v };
+        rungs[simple[i][1]] = { "native": v };
     }
     var tvRow = _nimbusPrRow(rows, "time_varying_first");
     caps.keys_time_base = (tvRow && tvRow.detail) ? tvRow.detail : null;
@@ -628,7 +628,7 @@ function _nimbusPrDerive(rows) {
     var eb = _nimbusPrOk(rows, "encoder_batch"), ee = _nimbusPrOk(rows, "encoder_encode");
     var enc = (eb === true && ee === true) ? true : ((eb === false || ee === false) ? false : null);
     caps.encoder_batch = enc;
-    rungs.encoder_batch = { native: enc };
+    rungs.encoder_batch = { "native": enc };
     var lt = _nimbusPrOk(rows, "lut_recipe");
     caps.lut_recipe = (lt === true) ? "path_index" : null;
     rungs.lut_recipe = { path_index: lt };

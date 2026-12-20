@@ -5865,7 +5865,7 @@ class Task:
         if do == "premiere_quick":
             return {"marker": "Add a marker", "cut": "Cut all tracks at the playhead", "save": "Save the project",
                     "health": "Check Premiere connection", "navigate": "Move Premiere playhead", "proxy_status": "Check proxy links",
-                    "proxy": "Turn proxy playback " + a.get("arg",""), "undo": "Undo", "goto": f"Go to {a.get('arg', '')}"}.get(a.get("what"), "Premiere")
+                    "proxy": "Turn proxy playback " + a.get("arg",""), "undo": "Undo", "length": "Sequence length", "goto": f"Go to {a.get('arg', '')}"}.get(a.get("what"), "Premiere")
         if do == "open_chat":
             return f"Open “{a.get('name', '')}” in {a.get('app', '')}"
         if do == "discord":
