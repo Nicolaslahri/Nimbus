@@ -4680,7 +4680,11 @@ class ShopLink:
             for frame in self._cvv_frames(req["host"]):
                 nonce = w.call("authorize_typed_cvv", _as="ui", handle=req["handle"], tab=req["tab"], frame=frame, task=key,
                                value=digits)["nonce"]
-                if self._fill_nonce(nonce, req["tab"], frame):
+                try:
+                    ok = self._fill_nonce(nonce, req["tab"], frame)
+                except Exception:  # noqa: BLE001  (bridge down or timed out: the page did not take it)
+                    ok = False
+                if ok:
                     self._cvv_update(key, req["merchant"], "Your CVV was filled in. Check the page, then press Continue.")
                     return {"filled": True}
                 try:
@@ -4688,7 +4692,7 @@ class ShopLink:
                 except RuntimeError:
                     pass
             raise RuntimeError("the page did not take the CVV: type it on the page yourself")
-        except RuntimeError as e:
+        except Exception as e:  # noqa: BLE001  (any failure re-arms the field, so the user is never stuck)
             with self.cv:
                 req["done"] = False
             if "the page did not take" in str(e):
