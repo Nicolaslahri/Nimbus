@@ -8,6 +8,7 @@ import sys
 import tempfile
 import threading
 import types
+import time
 import unittest
 from tests.winpaths import file_url, assert_mode
 from contextlib import redirect_stdout
@@ -140,7 +141,7 @@ class Engine(unittest.TestCase):
             return fake_model_reply("en", "सुप्रभात")
         translate.set_backend(backend)
         r = translate.translate("good morning")
-        self.assertEqual((r["src"], r["dst"], r["text"], r["via"]), ("en", "hi", "सुप्रभात", "claude"))
+        self.assertEqual((r["src"], r["dst"], r["text"], r["via"]), ("en", "hi", "सुप्रभात", "brain"))
         self.assertIn("Hindi", seen["user"]["instruction"])
         self.assertEqual(seen["user"]["text"], "good morning")
 
@@ -188,11 +189,11 @@ class Engine(unittest.TestCase):
                 translate.translate("hello")
         self.assertIn("translate", str(cm.exception))
 
-    def test_configured_endpoint_beats_claude_and_key_never_leaks(self):
+    def test_endpoint_when_preferred_and_key_never_leaks(self):
         keyfile = Path(self.tmp, "k")
         keyfile.write_text("sk-secret-123\n", encoding="utf-8")
-        self.cfg(translate={"url": "http://127.0.0.1:9/v1", "model": "m", "key_file": str(keyfile)})
-        translate.set_backend(lambda s, u: self.fail("claude must not be asked"))
+        self.cfg(translate={"url": "http://127.0.0.1:9/v1", "model": "m", "key_file": str(keyfile), "prefer": "endpoint"})
+        translate.set_backend(lambda s, u: self.fail("the brain must not be asked"))
         sent = {}
 
         class Resp:
@@ -212,6 +213,7 @@ class Engine(unittest.TestCase):
         # a failing endpoint reports without the key and falls to nothing else
         translate._cache.clear()
         translate.set_backend(None)
+        self.cfg(translate={"url": "http://127.0.0.1:9/v1", "model": "m", "key_file": str(keyfile)})
 
         def boom(req, timeout=0):
             raise OSError("connection refused sk-secret-123")
@@ -680,6 +682,194 @@ class ReviewFixes(unittest.TestCase):
     def test_subtitles_child_writes_utf8(self):
         src = open(os.path.join(ROOT, "voice", "subtitles.py"), encoding="utf-8").read()
         self.assertIn('reconfigure(encoding="utf-8")', src)
+
+
+class FakeBrain:
+    """The main model as translate.py sees it: set_backend(fn(system, user_json) -> str)."""
+    def __init__(self, reply="सुप्रभात", fail=False, delay=0.0):
+        self.reply, self.fail, self.delay, self.calls = reply, fail, delay, []
+
+    def __call__(self, system, user):
+        self.calls.append((system, json.loads(user)))
+        if self.delay:
+            time.sleep(self.delay)
+        if self.fail:
+            raise RuntimeError("brain down")
+        return self.reply if self.reply.startswith("{") else fake_model_reply("en", self.reply)
+
+
+class BrainEngine(unittest.TestCase):
+    def setUp(self):
+        translate._cache.clear()
+        self.tmp = tempfile.mkdtemp()
+        p = mock.patch.object(translate_os, "config_dir", return_value=self.tmp)
+        p.start()
+        self.addCleanup(p.stop)
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.addCleanup(translate.set_backend, None)
+
+    def cfg(self, **kw):
+        Path(self.tmp, "config.json").write_text(json.dumps(kw), encoding="utf-8")
+
+    def test_no_phrasebook_left(self):
+        self.assertFalse(Path(ROOT, "translate_phrases.py").exists())
+        self.assertFalse(hasattr(translate, "translate_phrases"))
+
+    def test_prompt_shape(self):
+        b = FakeBrain()
+        translate.set_backend(b)
+        translate.translate("good morning", dst="hi")
+        system, user = b.calls[0]
+        for must in ("only the translation", "own script", "Devanagari", "names kept", "no commentary", "never word by word"):
+            self.assertIn(must, system)
+        self.assertLess(len(system), 900)
+        self.assertEqual(user["text"], "good morning")
+        self.assertIn("into Hindi", user["instruction"])
+        self.assertNotIn("सुप्रभात", system)  # nothing hardcoded in the prompt either
+
+    def test_the_brain_is_used_before_a_configured_endpoint(self):
+        self.cfg(translate={"url": "http://127.0.0.1:9/v1", "model": "weak"}, intent={"url": "http://x/v1", "model": "tiny"})
+        translate.set_backend(FakeBrain("सुप्रभात"))
+        with mock.patch("urllib.request.urlopen", side_effect=AssertionError("weak endpoint asked")):
+            r = translate.translate("good morning", dst="hi")
+        self.assertEqual((r["text"], r["via"]), ("सुप्रभात", "brain"))
+
+    def test_reply_cleaning(self):
+        cases = [("```\nसुप्रभात\n```", "सुप्रभात"), ("Translation: सुप्रभात", "सुप्रभात"), ('"सुप्रभात"', "सुप्रभात"),
+                 ("सुप्रभात\n\nNote: literally 'good morning'", "सुप्रभात"),
+                 (json.dumps({"src": "en", "text": "\u201cसुप्रभात\u201d"}), "सुप्रभात")]
+        for raw, want in cases:
+            with self.subTest(raw):
+                translate._cache.clear()
+                translate.set_backend(lambda s, u, raw=raw: raw)
+                self.assertEqual(translate.translate("good morning", dst="hi")["text"], want)
+
+    def test_multiline_input_keeps_its_lines(self):
+        translate.set_backend(lambda s, u: fake_model_reply("en", "एक\nदो"))
+        self.assertEqual(translate.translate("one\ntwo", dst="hi")["text"], "एक\nदो")
+
+    def test_romanized_reply_is_asked_again_in_script(self):
+        replies = iter([fake_model_reply("en", "suprabhat"), fake_model_reply("en", "सुप्रभात")])
+        seen = []
+        translate.set_backend(lambda s, u: seen.append(json.loads(u)["instruction"]) or next(replies))
+        self.assertEqual(translate.translate("good morning", dst="hi")["text"], "सुप्रभात")
+        self.assertIn("script", seen[1])
+        translate._cache.clear()
+        translate.set_backend(lambda s, u: fake_model_reply("en", "suprabhat"))
+        with mock.patch.object(translate, "_via_argos", return_value=None), self.assertRaises(translate.TranslateError):
+            translate.translate("good morning", dst="hi")
+
+    def test_cache_identical_requests_only(self):
+        b = FakeBrain()
+        translate.set_backend(b)
+        translate.translate("good morning", dst="hi")
+        translate.translate("good morning", dst="hi")
+        self.assertEqual(len(b.calls), 1)
+        translate.translate("good morning", dst="es")
+        self.assertEqual(len(b.calls), 2)
+
+    def test_fallback_when_brain_fails_is_marked_in_the_card_source(self):
+        self.cfg(translate={"url": "http://127.0.0.1:9/v1", "model": "m"})
+        translate.set_backend(FakeBrain(fail=True))
+
+        class Resp:
+            def __enter__(s): return s
+            def __exit__(s, *a): return False
+            def read(s): return json.dumps({"choices": [{"message": {"content": fake_model_reply("en", "old")}}]}).encode()
+        with mock.patch("urllib.request.urlopen", lambda req, timeout=0: Resp()):
+            r = translate.translate("good morning", dst="hi")
+            self.assertEqual((r["text"], r["via"]), ("old", "model"))
+            card = translate.card_of(r)
+        self.assertIn("main model was not reachable", card["source"])
+        # a fallback answer is not cached: once the brain is back it is asked again
+        b = FakeBrain("सुप्रभात")
+        translate.set_backend(b)
+        r2 = translate.translate("good morning", dst="hi")
+        self.assertEqual((r2["text"], r2["via"]), ("सुप्रभात", "brain"))
+        self.assertEqual(translate.card_of(r2, source="clipboard")["source"], "clipboard")
+
+    def test_offline_fallback_and_no_brain_reachable_message(self):
+        translate.set_backend(FakeBrain(fail=True))
+        with mock.patch.object(translate, "_via_argos", return_value=("en", "ऑफ़लाइन")):
+            r = translate.translate("good morning", dst="hi")
+        self.assertEqual(r["via"], "offline")
+        self.assertIn("offline engine", translate.card_of(r)["source"])
+        translate._cache.clear()
+        with mock.patch.object(translate, "_via_argos", return_value=None), self.assertRaises(translate.TranslateError):
+            translate.translate("good morning", dst="hi")
+
+    def test_a_hung_brain_times_out_into_the_fallback(self):
+        self.cfg(translate={"brain_timeout": 0.2})
+        translate.set_backend(FakeBrain(delay=3))
+        t0 = time.time()
+        with mock.patch.object(translate, "_via_argos", return_value=("en", "ऑफ़लाइन")):
+            r = translate.translate("good morning", dst="hi")
+        self.assertLess(time.time() - t0, 2)
+        self.assertEqual(r["via"], "offline")
+
+    def test_foreign_phrase_to_english_goes_to_the_model_not_back_unchanged(self):
+        b = FakeBrain(fake_model_reply("fr", "Hello"))
+        translate.set_backend(b)
+        r = translate.translate("Bonjour", dst="en")
+        self.assertEqual((r["text"], r["src"], r["via"]), ("Hello", "fr", "brain"))
+        self.assertNotIn("from English", b.calls[0][1]["instruction"])
+        # real English asked for as English comes back as-is, marked the same
+        translate._cache.clear()
+        translate.set_backend(FakeBrain(fake_model_reply("en", "hello")))
+        self.assertEqual(translate.translate("hello", dst="en")["via"], "same")
+        # no brain at all: the old behaviour (nothing to do)
+        translate.set_backend(None)
+        self.assertEqual(translate.translate("Bonjour", dst="en")["via"], "same")
+
+    def test_script_text_to_its_own_language_is_not_sent(self):
+        b = FakeBrain()
+        translate.set_backend(b)
+        self.assertEqual(translate.translate("नमस्ते", dst="hi")["via"], "same")
+        self.assertEqual(b.calls, [])
+
+
+class RoutingPhrases(unittest.TestCase):
+    CASES = [
+        ("translate good morning to hindi", "good morning", "hi"),
+        ("translate good morning to hindi please", "good morning", "hi"),
+        ("Translate good morning to Hindi, please.", "good morning", "hi"),
+        ("translate good morning to hindi for me", "good morning", "hi"),
+        ("how do you say good morning in hindi", "good morning", "hi"),
+        ("how do you say good morning in Hindi?", "good morning", "hi"),
+        ("how to say thank you in french", "thank you", "fr"),
+        ("say good night in spanish", "good night", "es"),
+        ("hindi for good morning", "good morning", "hi"),
+        ("what's the hindi for thank you", "thank you", "hi"),
+        ("what is the spanish word for cheese", "cheese", "es"),
+        ("translate Bonjour to English", "Bonjour", "en"),
+    ]
+
+    def test_text_commands(self):
+        import quick
+        for phrase, text, dst in self.CASES:
+            with self.subTest(phrase):
+                m = quick.match(phrase)
+                self.assertIsNotNone(m, phrase)
+                self.assertEqual((m[1]["do"], m[1].get("what"), m[1].get("text"), m[1].get("dst")), ("translate", "text", text, dst), phrase)
+
+    def test_not_translation(self):
+        import quick
+        for phrase in ("spanish for beginners", "learn french for kids", "hindi for me", "say hello to mom"):
+            m = quick.match(phrase)
+            self.assertFalse(m and m[1].get("do") == "translate", phrase)
+
+    def test_run_uses_the_brain_and_cards_it(self):
+        translate._cache.clear()
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        self.addCleanup(translate.set_backend, None)
+        translate.set_backend(FakeBrain("सुप्रभात"))
+        out = []
+        with mock.patch.object(translate_os, "config_dir", return_value=tmp):
+            said = translate.run(translate.match("translate good morning to hindi please")[1], lambda k, v: out.append((k, v)))
+        self.assertEqual(said, "सुप्रभात")
+        card = next(v for k, v in out if k == "card")
+        self.assertEqual((card["type"], card["text"], card["dstName"], card["source"]), ("translation", "सुप्रभात", "Hindi", ""))
 
 
 if __name__ == "__main__":

@@ -3371,8 +3371,9 @@ def match(text: str) -> tuple[str, dict] | None:
     extra = screenshots.match(t)
     if extra:
         return LABELS.get(extra["do"], extra["do"]), extra
-    if re.search(r"translat|interpret|subtitle|caption|\bsubs\b|\bsay\b", t, re.I):
-        import translate  # live translation: its own grammar (translate.py)
+    import translate  # live translation: its own grammar (translate.py)
+    if (re.search(r"translat|interpret|subtitle|caption|\bsubs\b|\bsay\b", t, re.I)
+            or re.search(r"\bfor\b", t, re.I) and re.search(r"\b" + translate.LANG_RX + r"\b", t, re.I)):
         tr = translate.match(t)
         if tr:
             return tr
