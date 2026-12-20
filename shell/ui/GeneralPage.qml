@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import QtQuick.Controls.Basic as T
 import "."
 import "c"
+import "GeneralPage"
 
 // Settings > General. Instant apply: every control emits set(key, value) the moment it changes.
 // The host owns the truth; it echoes the new value back through the properties below.
