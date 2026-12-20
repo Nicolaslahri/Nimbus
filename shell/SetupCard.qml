@@ -23,10 +23,7 @@ Rectangle {
     implicitHeight: body.implicitHeight + 36
     visible: (ui.expanded || ui.heroCollapsed === true) && wanted && !ui.wizardLive && !ui.busy && ui.confirm === null && !ui.showSettings && ui.diagnose === null && !ui.showMic
     radius: 24
-    gradient: Gradient {
-        GradientStop { position: 0; color: card.ui.hc ? "#000000" : Qt.tint(card.ui.glassHi, Qt.alpha(card.ui.cyan, 0.06)) }
-        GradientStop { position: 1; color: card.ui.hc ? "#000000" : card.ui.panelBot }
-    }
+    color: card.ui.hc ? "#000000" : "#fa091221"
     border.width: ui.hc ? 2 : 1
     border.color: ui.hc ? card.ui.ink : Qt.alpha(card.ui.cyan, 0.28)
     onVisibleChanged: if (visible) arrive.restart()

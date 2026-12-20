@@ -224,10 +224,14 @@ function create(opts) {
         if (!sc) return
         var morph = (S.scene !== sc.id) || S.trans === 0
         if (!morph && !retrigger) return
+        const quietVoice = ["speaking", "listening", "userspeaking"]
+        const voiceChange = quietVoice.includes(sc.id) || quietVoice.includes(S.scene)
+        const inputChange = voiceChange && (sc.id === "listening" || sc.id === "userspeaking") &&
+                            (S.scene === "listening" || S.scene === "userspeaking")
         scene = sc
         S.scene = sc.id; S.sceneId = sc.id
         S.tl = 0
-        resetScratch()
+        if (!inputChange) resetScratch()
         var p = sc.params || {}
         F.spin = p.spin !== undefined ? p.spin : 0.2
         F.curve = p.curve !== undefined ? p.curve : 1
@@ -237,7 +241,7 @@ function create(opts) {
         F.stretch = p.stretch !== undefined ? p.stretch : 64
         if (sc.paletteRGB) F.palette = sc.paletteRGB
         S.speaking = sc.id === "speaking"
-        if (morph) {
+        if (morph && !inputChange) {
             S.trans++; S.sw = -S.sw
             var mode = S.trans % 3, p1 = hash(17 * S.trans) * TAU, p2 = hash(29 * S.trans) * TAU
             for (var b = 0; b < N; b++) {
@@ -247,7 +251,7 @@ function create(opts) {
                 uy[b] += nx[b] * 2.4 * S.sw + Math.cos(u * TAU * 2 + p1) * 26
                 uz[b] += Math.sin(u * TAU * 3 + p2) * 70
             }
-            if (S.trans > 1) { ctx.flash(0.45, 0.25); haloGov = Math.min(haloGov, 0.3) }
+            if (S.trans > 1 && !voiceChange) { ctx.flash(0.45, 0.25); haloGov = Math.min(haloGov, 0.3) }
         }
         if (sc.enter) sc.enter(S, ctx)
         if (firstSelect) {

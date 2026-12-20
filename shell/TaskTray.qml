@@ -85,7 +85,7 @@ Rectangle {
     Layout.fillWidth: true
     implicitHeight: body.implicitHeight + 28
     radius: 20
-    color: ui.glassHi
+    color: ui.hc ? "#000000" : "#f5091221"
     border.width: ui.hc ? 2 : 1
     border.color: failed ? Qt.alpha(ui.danger, 0.5) : ui.hairline
     onVisibleChanged: if (visible) enter.restart()

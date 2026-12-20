@@ -23,6 +23,7 @@
 //   ghost: true makes a decoration copy (drag ghost): no mouse, no caption, no chip.
 import QtQuick
 import "arc"
+import "HeroLogic.js" as HL
 
 Item {
     id: root
@@ -52,6 +53,7 @@ Item {
     readonly property point dragCenter: mouse.dragCenter     // where the orb would land, window coordinates
     readonly property real fly: _fly                          // 0 home .. 1 in the avatar slot
     readonly property real visualScale: 1 + (slotScale - 1) * _fly
+    readonly property var result: !expanded && HL.dialVisible(ui, arc, ui.card) ? ui.card : null
     readonly property bool working: !!(ui && (ui.busy || ui.listening))
 
     signal clicked()
@@ -133,6 +135,8 @@ Item {
         ArcView {
             id: view
             objectName: "heroView"
+            opacity: 1 - resultFace.opacity
+            visible: opacity > 0
             forceImage: root.forceImage
             fixedDt: root.fixedDt
             anchors.centerIn: parent
@@ -140,20 +144,37 @@ Item {
             hero: true
             orbD: root.orbSize
             // bloom pulls in while the orb sits in the bar so it does not wash over the text; the vignette goes away
-            glow: root.glow * (1 - 0.25 * root._fly)
+            glow: voiceActive ? 0 : root.glow * (1 - 0.25 * root._fly)
             glowRadius: 1 - 0.4 * root._fly
-            shade: root.shade * (1 - root._fly)
+            readonly property bool voiceActive: scene === "listening" || scene === "userspeaking" || scene === "speaking"
+            shade: voiceActive ? 0 : root.shade * (1 - root._fly)
             hover: root.hoverAmt
             idleFps: root.idleFps
             showFace: false
             showTitle: false
-            animate: root.visible && !root.paused && !(root.ui && root.ui.idleHidden === true)
+            animate: visible && root.visible && !root.paused && !(root.ui && root.ui.idleHidden === true)
             reducedMotion: root.reduced
             scene: root.arc.scene; seq: root.arc.seq
             extra: root.arc.extra
             micLevel: root.arc.micLevel; speakLevel: root.arc.speakLevel
             aimX: root.arc.aimX; aimY: root.arc.aimY; scrollDir: root.arc.scrollDir; keyCount: root.arc.keyCount
             progress: root.arc.progress; muted: root.arc.muted
+        }
+
+        ResultDial {
+            id: resultFace
+            anchors.fill: parent
+            objectName: "heroResult"
+            interactive: !!root.result && !root.ghost
+            payload: root.result || retained
+            property var retained: null
+            onPayloadChanged: if (root.result) retained = root.result
+            reduced: root.reduced
+            family: root.ui.sans || "sans"
+            visible: opacity > 0
+            opacity: root.result ? 1 : 0
+            scale: .84 + .16 * opacity
+            Behavior on opacity { enabled: !root.reduced; NumberAnimation { duration: 220; easing.type: Easing.InOutSine } }
         }
     }
 
@@ -181,6 +202,7 @@ Item {
             property bool dragFired: false        // a drag happened since the press: the release must not count as a click
             property bool longFired: false
             property bool onOrb: false
+            property var pressedResult: null
 
             function inside(mx, my) {
                 const r = width / 2, dx = mx - r, dy = my - r
@@ -204,6 +226,7 @@ Item {
             onExited: if (!dragging) root.orbHover = false
             onPressed: m => {
                 if (!inside(m.x, m.y)) { m.accepted = false; return }
+                pressedResult = root.result
                 start = mapToItem(null, m.x, m.y)
                 home = homeCenter()
                 dragging = false; dragFired = false; longFired = false
@@ -226,6 +249,17 @@ Item {
                 if (dragging || dragFired || longFired || !inside(m.x, m.y)) return
                 if (m.button === Qt.MiddleButton) { if (root.ui && root.ui.arcOpen !== undefined) root.ui.arcOpen = !root.ui.arcOpen; return }
                 if (m.button === Qt.RightButton) { root.resetRequested(); return }
+                // Use the existing drag threshold and circular hit mask. A result
+                // arriving or expiring during a press must never trigger an action.
+                if (pressedResult !== root.result) return
+                if (root.result && m.button === Qt.LeftButton) {
+                    const local = mouse.mapToItem(resultFace, m.x, m.y)
+                    const action = resultFace.actionAt(local.x,local.y)
+                    if (action) {
+                        root.ui.cardAction(action[0],action[1])
+                        return
+                    }
+                }
                 root.clicked()
             }
             // touch and quiet pointers: hold to stop
@@ -312,6 +346,7 @@ Item {
         if (arc.demoCaption) return { src: "demo", text: clip(arc.demoCaption, false), danger: false }   // ArcDemo: the scene's name
         const sc = arc.scene
         if (toolText[sc] !== undefined) return { src: "tool", text: clip(arc.toolLabel || toolText[sc], false), danger: false }
+        if (root.result) return none
         if (_doneUntil > now) return { src: "done", text: "Done", danger: false }
         return none
     }
@@ -335,6 +370,9 @@ Item {
     Connections {
         target: root.ui
         ignoreUnknownSignals: true
+        function onSayTextChanged() {
+            if (root.ui.sayText === "Copied") resultFace.showCopied()
+        }
         function onPartialChanged() { root.refresh() }
         function onListeningChanged() { root.refresh() }
         function onErrorTextChanged() { if (root.ui.errorText) root._errUntil = Date.now() + 4000; root.refresh() }

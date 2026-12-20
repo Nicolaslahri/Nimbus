@@ -50,11 +50,7 @@ Rectangle {
     visible: (ui.expanded || ui.heroCollapsed === true) && r !== null
     radius: 22
     transformOrigin: Item.Center
-    gradient: Gradient {
-        orientation: Gradient.Horizontal
-        GradientStop { position: 0; color: Qt.tint("#181a2b", Qt.alpha(pill.ui.cyan, 0.13)) }
-        GradientStop { position: 1; color: "#fa181a2b" }
-    }
+    color: "#fa091221"
     border.color: Qt.alpha(ui.cyan, 0.28)
     Accessible.role: Accessible.Pane
     Accessible.name: r ? "Review pause. " + r.label + " in " + numeral + " seconds" : ""

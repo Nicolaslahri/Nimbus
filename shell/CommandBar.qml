@@ -54,12 +54,9 @@ Rectangle {
         NumberAnimation { target: bar; property: "scale"; to: 0.96; duration: 220; easing.type: Easing.InCubic }
         NumberAnimation { target: bar; property: "opacity"; to: 0; duration: 220; easing.type: Easing.InCubic }
     }
-    gradient: Gradient {
-        GradientStop { position: 0; color: bar.ui.hc ? "#000000" : bar.ui.barTop }
-        GradientStop { position: 1; color: bar.ui.hc ? "#000000" : bar.ui.barBot }
-    }
+    color: bar.ui.hc ? "#000000" : "#fa091221"
     border.width: ui.hc ? 2 : 1
-    border.color: ui.hc ? (recording ? ui.cyan : ui.ink) : recording ? ui.cyan : ui.busy ? ui.violet : editor.activeFocus ? bar.ui.dim : bar.ui.edge
+    border.color: ui.hc ? (recording ? ui.cyan : ui.ink) : recording ? ui.cyan : ui.busy ? ui.violet : editor.activeFocus ? "#77789f" : "#43455d"
     Behavior on border.color { ColorAnimation { duration: 160 } }
 
     function openPage(page) {

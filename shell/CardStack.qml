@@ -88,8 +88,10 @@ Item {
         Item {
             id: cardSlot
             Layout.row: stack.down ? 51 : 2
-            visible: stack.cardsOn && stack.ui.showResults && stack.ui.card !== null
-            Layout.fillWidth: true
+            visible: stack.cardsOn && stack.ui.showResults && stack.ui.card !== null && !resultCard.contained
+            Layout.alignment: Qt.AlignHCenter
+            Layout.fillWidth: !resultCard.onOrb || !resultCard.simple
+            implicitWidth: resultCard.onOrb && resultCard.simple ? 456 : 640
             implicitHeight: resultCard.implicitHeight
             ResultCard {
                 id: resultCard

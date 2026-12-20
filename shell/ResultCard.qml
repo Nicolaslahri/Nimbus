@@ -1,6 +1,8 @@
 pragma ComponentBehavior: Bound
 // Shared cards for the desktop bar and live activity island.
 import QtQuick
+import "arc"
+import "HeroLogic.js" as HL
 import QtQuick.Layouts
 import QtQuick.Controls.Basic as Controls
 
@@ -9,6 +11,29 @@ Item {
     required property var ui      // the shell root: palette, fonts, send()
     property var d: null          // the card data from the daemon
     property real popFrom: 0.95   // start scale of the pop-in (lower when it grows out of the orb)
+    readonly property bool floating: !solid && ui.heroCollapsed === true
+    // Dense or interactive cards added after the flat redesign keep their backing even beside a lone orb: their text and buttons need it.
+    readonly property bool rich: ["journal","sticky","clip","reply","translation","region","translate","posture","helper","audio","widget","home","actions","watch","camcheck","sketch","maker","reframe","camera_ledger","palette","table","scam","scamguard","timeline","timeline_confirm","job_countdown","job_scheduled","job_result","job_held","job_missed"].includes(kind)
+    readonly property bool bare: !solid && !ui.hc && !power && !rich && (floating || simple) && !(kind === "job" && d.state === "preview")
+    readonly property bool onOrb: floating && HL.dialVisible(ui, ui.arcCtl, d)
+    // Check actual glyph widths as well as length (wide scripts, currency
+    // symbols and font substitutions can all change the fit).
+    readonly property bool numeric: kind === "calc" || kind === "convert"
+    readonly property bool contained: onOrb && HL.fitsDial(d,ui.orbSize) &&
+        topMetric.advanceWidth <= ui.orbSize * (numeric ? .60 : kind === "media" ? .61 : .5) &&
+        bottomMetric.advanceWidth <= ui.orbSize * (kind === "media" || kind === "info" ? .48 : numeric ? .73 : .61)
+    TextMetrics {
+        id: topMetric
+        font.family: card.ui.sans; font.pixelSize: card.numeric ? 11 : 9; font.weight: Font.DemiBold
+        text: card.d ? String(card.d.expr ?? card.d.from ?? card.d.title ?? "") : ""
+    }
+    TextMetrics {
+        id: bottomMetric
+        font.features: { "tnum": 1 }
+        font.family: card.ui.sans; font.pixelSize: card.numeric ? 11 : 9; font.weight: Font.Medium
+        text: card.d ? String(card.d.result ?? card.d.to ?? card.d.artist ?? (card.kind === "info" ? card.d.text || "" : "")) : ""
+    }
+    readonly property bool simple: ["media","timer","reminder","ring","calc","convert","weather"].includes(kind)
     property bool solid: false    // nearly opaque (the island, over busy windows)
     readonly property string kind: d ? d.type : ""
     signal action(string what, var arg)
@@ -46,14 +71,14 @@ Item {
         default: return (x.title || "Nimbus") + (x.text ? ": " + x.text : "")
         }
     }
-    onVisibleChanged: if (visible && d) appear.restart()
-    onKindChanged: if (visible && kind) appear.restart()
+    onVisibleChanged: if (visible && d && !ui.reducedMotion) appear.restart()
+    onKindChanged: if (visible && kind && !ui.reducedMotion) appear.restart()
     onDChanged: now = Date.now() / 1000
     readonly property color scamTone: !d ? ui.cyan : d.level === "scam" ? "#ff6b6b" : d.level === "suspicious" ? "#ffb454" : d.level === "ok" ? "#6fe3a1" : ui.cyan
     readonly property bool counting: !!(d && d.countdown)
     readonly property bool power: counting && !d.lens   // a power countdown is red; the phone-lens one is cyan
     readonly property color tone: (d && d.tone === "violet") ? ui.violet : (d && d.tone) ? d.tone : ({
-        weather: "#92d6ff", media: "#f5add9", timer: ui.cyan, reminder: ui.violet,
+        weather: "#92d6ff", media: ui.violet, timer: ui.cyan, reminder: ui.violet,
         ring: "#ffca82", calc: "#9debd0", convert: "#9debd0", notes: "#ffd18c", journal: "#a9b8ff", sticky: "#ffe27a", maker: "#ffd18c",
         shot: "#91e7c0", clip: "#ff9ec2", answer: ui.violet, reply: ui.violet, audio: "#8fd3ff", widget: "#83e4fa", translation: "#9ad7ff", home: "#ffd18c",
         region: "#9fb4ff",
@@ -69,6 +94,7 @@ Item {
     implicitWidth: 640
     implicitHeight: body.implicitHeight + 36
 
+    readonly property bool symbols: Qt.fontFamilies().includes("Material Symbols Rounded")
     readonly property color tile: ui.wash
     readonly property color tileLine: ui.washLine
     property real now: Date.now() / 1000
@@ -88,12 +114,29 @@ Item {
              : "#e8ecf7"
     }
 
+    // Compact results sit beside the home orb. Larger text needs a flat
+    // backing for contrast on arbitrary wallpaper and in the island.
     Rectangle {
-        anchors.fill: parent; radius: 22
-        // One flat surface with a faint wash of the card's colour: a gradient across it bands on dark panels.
-        color: card.ui.hc ? "#000000" : Qt.tint(card.solid ? "#151724" : "#f6181a2b", Qt.alpha(card.tone, 0.07))
+        anchors.fill: parent
+        visible: !card.bare
+        radius: card.simple ? Math.min(40, height / 2) : 24
+        // One flat surface; the card's colour shows only as a hairline and the accent tick.
+        color: card.ui.hc ? "#000000" : card.solid ? "#08101f" : "#f008101f"
         border.width: card.ringed || card.ui.hc ? 2 : 1
-        border.color: card.ringed ? card.ui.ink : card.ui.hairline
+        border.color: card.ringed || card.ui.hc ? card.ui.ink : Qt.alpha(card.tone, .22)
+        Rectangle {
+            visible: !card.ui.hc
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: Math.min(88, parent.width * .22); height: 2; radius: 1
+            color: card.tone
+        }
+    }
+    // Keyboard focus ring for a bare (backing-less) card, which has no surface border to carry it.
+    Rectangle {
+        anchors.fill: parent; anchors.margins: -2
+        visible: card.bare && card.ringed
+        radius: 24; color: "transparent"
+        border.width: 2; border.color: card.ui.ink
     }
     // Keep power cancellation separate from an ordinary card dismissal.
     MouseArea { anchors.fill: parent; enabled: !card.power && card.kind !== "job" && card.kind !== "widget" && card.kind !== "job_countdown" && card.kind !== "scamguard"; onClicked: card.action("dismiss", null) }
@@ -101,9 +144,9 @@ Item {
     Loader {
         id: body
         x: 18; y: 18; width: parent.width - 36
-        sourceComponent: ({ weather: weatherC, timer: timerC, reminder: reminderC, media: mediaC, system: systemC,
-                            calc: calcC, convert: convertC, shot: shotC, clip: clipC, notes: notesC, journal: journalC, sticky: stickyC, info: infoC, answer: answerC, reply: replyC, translation: translationC, region: regionC, translate: translateC, break: breakC, posture: infoC,
-                            job: jobC, ring: ringC, helper: helperC, audio: audioC, widget: widgetC, home: homeC, actions: actionsC, watch: watchC, camcheck: camcheckC, sketch: sketchC, maker: makerC, reframe: reframeC, camera_ledger: ledgerC,
+        sourceComponent: card.simple ? dialC : ({ system: systemC,
+                            shot: shotC, clip: clipC, notes: notesC, journal: journalC, sticky: stickyC, info: infoC, answer: answerC, reply: replyC, translation: translationC, region: regionC, translate: translateC, break: breakC, posture: infoC,
+                            job: jobC, helper: helperC, audio: audioC, widget: widgetC, home: homeC, actions: actionsC, watch: watchC, camcheck: camcheckC, sketch: sketchC, maker: makerC, reframe: reframeC, camera_ledger: ledgerC,
                             job_countdown: schedCountdownC, job_scheduled: schedNoticeC,
                             job_result: schedNoticeC, job_held: schedNoticeC, job_missed: schedNoticeC,
                             palette: paletteC, table: tableC, scam: scamC, scamguard: scamGuardC,
@@ -131,6 +174,7 @@ Item {
             objectName: "jobcard"
             ui: card.ui
             payload: card.d
+            floating: card.bare
             onAction: (what, arg) => card.ui.toClient({cmd: "job", what: what, id: arg})
         }
     }
@@ -170,6 +214,8 @@ Item {
 
     // ---------------------------------------------------------------- pieces
     component Sym: Text {
+        visible: card.symbols
+        style: card.bare ? Text.Outline : Text.Normal; styleColor: "#080e1b"
         property real size: 22
         Accessible.ignored: true  // icon glyphs are decoration; the card's own name says what it is
         font.family: "Material Symbols Rounded"; font.pixelSize: Math.round(size * card.ui.fs); color: card.ui.ink
@@ -177,6 +223,7 @@ Item {
     component Label: Text {
         property real size: 14
         property bool bold: false
+        style: card.bare ? Text.Outline : Text.Normal; styleColor: "#080e1b"
         font.family: card.ui.sans; font.pixelSize: Math.round(size * card.ui.fs); font.weight: bold ? Font.DemiBold : Font.Normal
         textFormat: Text.PlainText
         color: card.ui.ink; elide: Text.ElideRight
@@ -184,7 +231,8 @@ Item {
     component Action: NimbusButton {
         ui: card.ui
         accent: card.tone
-        selected: true
+        selected: false
+        floating: card.bare
         implicitHeight: 36
     }
     component Copy: Action {
@@ -205,7 +253,7 @@ Item {
     }
     component Medallion: Rectangle {
         required property string glyph
-        implicitWidth: 68; implicitHeight: 68; radius: 22
+        implicitWidth: 68; implicitHeight: 68; radius: 34
         color: card.ui.hc ? "#000000" : Qt.alpha(card.tone, 0.12)   // high contrast: pure black, the border carries the shape
         border.color: card.ui.hc ? card.ui.ink : Qt.alpha(card.tone, 0.28)
         border.width: card.ui.hc ? 2 : 1
@@ -236,240 +284,133 @@ Item {
         Controls.ScrollBar.vertical: Controls.ScrollBar {}
         Label {
             id: paragraph
-            text: area.value; width: area.width - 12; size: 15
+            text: area.value; width: area.width - 12
+            horizontalAlignment: card.numeric && card.onOrb ? Text.AlignHCenter : Text.AlignLeft
+            size: card.numeric && area.value.length < 32 ? 19 : 15
             wrapMode: Text.Wrap; elide: Text.ElideNone; lineHeight: 1.22
         }
     }
 
     Component {
-        id: weatherC
+        id: dialC
         ColumnLayout {
-            spacing: 14
+            id: result
+            readonly property var item: card.d || ({})
+            readonly property string type: card.kind
+            readonly property bool media: type === "media"
+            readonly property bool timer: type === "timer" || type === "reminder"
+            readonly property bool weather: type === "weather"
+            readonly property bool copyable: type === "calc" || type === "convert"
+            readonly property real end: item.ends || item.at || 0
+            readonly property string title: {
+                switch(type) {
+                case "timer": return item.label || "Timer"
+                case "reminder": return item.label || "Reminder"
+                case "ring": return item.label || (item.kind === "timer" ? "Time’s up" : "Reminder")
+                case "media": return item.title || "Unknown track"
+                case "weather": return [item.title,item.place].filter(Boolean).join("  ·  ")
+                case "calc": return item.expr + " = " + item.result
+                case "convert": return item.from + "  →  " + item.to
+                default: return ""
+                }
+            }
+            spacing: 10
             RowLayout {
-                spacing: 16
-                Item {
-                    implicitWidth: 94; implicitHeight: 94
-                    Rectangle {
-                        anchors.centerIn: parent; width: 90; height: 90; radius: 45
-                        color: Qt.alpha(sky.color, 0.09)
-                    }
-                    Sym {
-                        id: sky
-                        anchors.centerIn: parent; text: card.wicon(card.d.icon)
-                        size: 64; color: card.wcolor(card.d.icon)
-                        SequentialAnimation on anchors.verticalCenterOffset {
-                            running: sky.visible; loops: Animation.Infinite
-                            NumberAnimation { from: -3; to: 3; duration: 1900; easing.type: Easing.InOutSine }
-                            NumberAnimation { from: 3; to: -3; duration: 1900; easing.type: Easing.InOutSine }
-                        }
-                    }
-                }
-                ColumnLayout {
-                    Layout.fillWidth: true; spacing: 0
-                    Heading { icon: "location_on"; caption: (card.d.title ? card.d.title + " · " : "") + card.d.place }
-                    Label { text: card.d.temp + "°"; size: 54; bold: true }
-                }
-                ColumnLayout {
-                    spacing: 7; Layout.preferredWidth: 205
-                    Label { text: card.d.cond; size: 18; bold: true; Layout.fillWidth: true; wrapMode: Text.Wrap; maximumLineCount: 2 }
-                    Label { text: "↑ " + card.d.high + "°    ↓ " + card.d.low + "°"; color: card.tone; bold: true }
-                    Label {
-                        visible: !card.d.title; size: 13; color: card.ui.dim
-                        text: "Feels like " + card.d.feels + "°  ·  " + card.d.wind + " km/h"
-                    }
-                }
-            }
-            // The daemon supplies current hourly readings even for a tomorrow request.
-            RowLayout {
-                visible: !card.d.title && (card.d.hours || []).length > 0
-                spacing: 8
-                Repeater {
-                    model: card.d.hours || []
-                    Rectangle {
-                    id: hour
-                        required property var modelData
-                        Layout.fillWidth: true; Layout.preferredWidth: 1
-                        implicitHeight: 46; radius: 14; color: card.tile; border.color: card.tileLine
-                        RowLayout {
-                            anchors.centerIn: parent; spacing: 10
-                            Label { text: hour.modelData.t; size: 13; color: card.ui.dim }
-                            Sym { text: card.wicon(hour.modelData.icon); size: 21; color: card.wcolor(hour.modelData.icon) }
-                            Label { text: hour.modelData.temp + "°"; size: 15; bold: true }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    Component {
-        id: timerC
-        RowLayout {
-            id: timerRow
-            spacing: 20
-            readonly property real remain: card.d ? card.d.ends - card.now : 0
-            Item {
-                implicitWidth: 106; implicitHeight: 106
-                Canvas {
-                    anchors.fill: parent
-                    property real fraction: Math.max(0, Math.min(1, timerRow.remain / Math.max(1, (card.d && card.d.total) || 1)))
-                    onFractionChanged: requestPaint()
-                    onPaint: {
-                        const c = getContext("2d")
-                        c.reset()
-                        c.translate(53, 53)
-                        c.lineCap = "round"
-                        for (let i = 0; i < 60; i++) {
-                            c.strokeStyle = i < fraction * 60 ? card.ui.cyan : card.ui.tickOff
-                            c.lineWidth = i % 5 ? 2 : 3
-                            c.beginPath(); c.moveTo(0, -49); c.lineTo(0, i % 5 ? -44 : -40); c.stroke()
-                            c.rotate(Math.PI / 30)
-                        }
-                    }
-                }
-                Sym { anchors.centerIn: parent; text: "timer"; size: 32; color: card.tone }
-            }
-            ColumnLayout {
-                spacing: 1; Layout.fillWidth: true
-                Label { text: (card.d && card.d.label) || "Timer"; bold: true; Layout.fillWidth: true; color: card.tone }
-                Label {
-                    text: card.clock(timerRow.remain); size: 44; bold: true; font.features: { "tnum": 1 }
-                    color: timerRow.remain < 60 ? card.ui.warn : card.ui.ink
-                }
-                Label { text: "Ends at " + Qt.formatTime(new Date((card.d ? card.d.ends : 0) * 1000), "h:mm AP"); size: 13; color: card.ui.dim }
-            }
-            Action { symbol: "stop"; text: "Cancel timer"; onClicked: { if (card.d) card.action("cancel_timer", card.d.id) } }
-        }
-    }
-
-    Component {
-        id: reminderC
-        RowLayout {
-            spacing: 18
-            Rectangle {
-                implicitWidth: 82; implicitHeight: 90; radius: 18; color: card.tile; border.color: card.tileLine
-                ColumnLayout {
-                    anchors.centerIn: parent; spacing: 0
-                    Label { text: Qt.formatDate(new Date(card.d.at * 1000), "MMM").toUpperCase(); color: card.tone; bold: true; Layout.alignment: Qt.AlignHCenter }
-                    Label { text: Qt.formatDate(new Date(card.d.at * 1000), "d"); size: 33; bold: true; Layout.alignment: Qt.AlignHCenter }
-                }
-            }
-            ColumnLayout {
-                Layout.fillWidth: true; spacing: 6
-                Heading { icon: "notifications"; caption: "Reminder  ·  " + Qt.formatTime(new Date(card.d.at * 1000), "h:mm AP") }
-                Label { text: card.d.label || "Reminder"; size: 22; bold: true; Layout.fillWidth: true; wrapMode: Text.Wrap; maximumLineCount: 3 }
-                Label { text: "In " + card.clock(card.d.at - card.now); color: card.ui.dim; font.features: { "tnum": 1 } }
-            }
-            Action { text: "Cancel"; symbol: "close"; onClicked: card.action("cancel_timer", card.d.id) }
-        }
-    }
-
-    Component {
-        id: ringC
-        RowLayout {
-            spacing: 18
-            Item {
-                implicitWidth: 96; implicitHeight: 96
-                Rectangle {
-                    anchors.centerIn: parent; width: 64; height: 64; radius: 32
-                    color: "transparent"; border.color: card.tone
-                    opacity: Math.max(0, (1.5 - scale) * 1.5)
-                    NumberAnimation on scale { from: 0.93; to: 1.5; duration: 1350; loops: Animation.Infinite }
-                }
-                Sym {
-                    anchors.centerIn: parent; text: card.d.kind === "timer" ? "alarm" : "notifications_active"
-                    size: 40; color: card.tone
-                    SequentialAnimation on rotation {
-                        loops: Animation.Infinite
-                        NumberAnimation { to: 14; duration: 90 }
-                        NumberAnimation { to: -14; duration: 180 }
-                        NumberAnimation { to: 0; duration: 90 }
-                        PauseAnimation { duration: 990 }
-                    }
-                }
-            }
-            ColumnLayout {
-                spacing: 5; Layout.fillWidth: true
-                Label { text: card.d.kind === "timer" ? "Time’s up" : (card.d.kind === "alarm" ? "Alarm" : "Reminder"); color: card.tone; bold: true }
-                Label { text: card.d.label || "Timer complete"; size: 24; bold: true; Layout.fillWidth: true; wrapMode: Text.Wrap; maximumLineCount: 3 }
-            }
-            Action { visible: !!card.d.snooze; symbol: "snooze"; text: "Snooze 10 min"; onClicked: card.action("rem_snooze", card.d.id) }
-            Action { symbol: "check"; text: "Dismiss"; primary: true; onClicked: card.action("dismiss", null) }
-        }
-    }
-
-    Component {
-        id: mediaC
-        RowLayout {
-            id: music
-            spacing: 20
-            readonly property real position: Math.max(0, Math.min(card.d.len || 0,
-                (card.d.pos || 0) + (card.d.playing ? card.now - (card.d.t0 || card.now) : 0)))
-            Rectangle {
-                implicitWidth: 148; implicitHeight: 148; radius: 20; color: "#191726"
-                border.color: card.tileLine
-                Item {
-                    anchors.centerIn: parent; width: 132; height: 132
-                    visible: art.status !== Image.Ready
-                    RotationAnimation on rotation {
-                        running: true; paused: !card.d.playing || art.status === Image.Ready || !music.visible
-                        from: 0; to: 360; duration: 10000; loops: Animation.Infinite
-                    }
-                    Repeater {
-                        model: 10
-                        Rectangle {
-                            required property int index
-                            anchors.centerIn: parent
-                            width: 130 - index * 8; height: width; radius: width / 2
-                            color: index ? "transparent" : "#10101e"
-                            border.color: index % 2 ? "#403449" : "#2b2538"
-                        }
-                    }
-                    Rectangle {
-                        anchors.centerIn: parent; width: 52; height: 52; radius: 26
-                        color: card.tone
-                        Rectangle { anchors.centerIn: parent; width: 9; height: 9; radius: 5; color: "#171625" }
-                    }
-                    Rectangle { x: 63; y: 8; width: 6; height: 6; radius: 3; color: card.tone }
+                Layout.alignment: Qt.AlignHCenter
+                Layout.fillWidth: !card.onOrb
+                Layout.maximumWidth: card.onOrb ? Math.min(card.width - 36,410) : card.width - 36
+                spacing: 14
+                ResultDial {
+                    visible: !card.onOrb
+                    Layout.preferredWidth: 156; Layout.preferredHeight: 156
+                    payload: card.d; family: card.ui.sans; reduced: !!card.ui.reducedMotion
                 }
                 Image {
-                    id: art; anchors.fill: parent; anchors.margins: 7
-                    source: card.d.art || ""; fillMode: Image.PreserveAspectCrop; clip: true
-                    asynchronous: true; sourceSize.width: 300
-                    opacity: status === Image.Ready ? 1 : 0
-                    Behavior on opacity { NumberAnimation { duration: 200 } }
+                    visible: result.media && status === Image.Ready
+                    source: result.media ? result.item.art || "" : ""
+                    Layout.preferredWidth: 52; Layout.preferredHeight: 52
+                    sourceSize.width: 104; asynchronous: true; fillMode: Image.PreserveAspectFit
                 }
-            }
-            ColumnLayout {
-                spacing: 5; Layout.fillWidth: true
-                Heading {
-                    icon: "graphic_eq"
-                    caption: (card.d.playing ? "Now playing" : "Paused")
-                             + (({ spotify: " · Spotify", ytmusic: " · YouTube Music", youtube: " · YouTube", jellyfin: " · Jellyfin",
-                                   plex: " · Plex", music: " · Apple Music" })[card.d.source || ""] || "")
-                }
-                Label { text: card.d.title || "Unknown track"; size: 21; bold: true; Layout.fillWidth: true; elide: Text.ElideRight }
-                Label { text: card.d.artist || card.d.player || ""; color: card.ui.dim; Layout.fillWidth: true }
-                RowLayout {
-                    Layout.fillWidth: true; spacing: 10; visible: card.d.len > 0
-                    Label { text: card.clock(music.position); size: 12; color: card.ui.dim }
-                    Meter { value: card.d.len ? music.position / card.d.len : 0 }
-                    Label { text: card.clock(card.d.len || 0); size: 12; color: card.ui.dim }
-                }
-                RowLayout {
-                    Layout.alignment: Qt.AlignHCenter; Layout.topMargin: 4; spacing: 14
-                    Action { symbol: "skip_previous"; fallback: "⏮"; hint: "Previous track"; selected: false; iconSize: 24; onClicked: card.action("media", "previous") }
-                    Action {
-                        symbol: card.d.playing ? "pause" : "play_arrow"; fallback: card.d.playing ? "Ⅱ" : "▶"
-                        hint: card.d.playing ? "Pause" : "Play"
-                        primary: true; implicitHeight: 44; implicitWidth: 44; iconSize: 26
-                        onClicked: card.action("media", "toggle")
+                ColumnLayout {
+                    spacing: 5; Layout.fillWidth: true
+                    Layout.preferredWidth: card.onOrb ? (result.copyable ? 340 : result.weather ? 265 : 210) : 250
+                    Label {
+                        visible: !card.onOrb || result.type === "ring"
+                        text: result.media ? (result.item.playing ? "Now playing" : "Paused") +
+                                  (({ spotify: " · Spotify", ytmusic: " · YouTube Music", youtube: " · YouTube", jellyfin: " · Jellyfin",
+                                      plex: " · Plex", music: " · Apple Music" })[result.item.source || ""] || "") :
+                              result.type === "ring" ? (result.item.kind === "timer" ? "TIME’S UP" : result.item.kind === "alarm" ? "ALARM" : "REMINDER") :
+                              result.type.toUpperCase()
+                        color: card.tone; size: 12; font.letterSpacing: 2; bold: true; font.capitalization: Font.AllUppercase
                     }
-                    Action { symbol: "skip_next"; fallback: "⏭"; hint: "Next track"; selected: false; iconSize: 24; onClicked: card.action("media", "next") }
+                    // Keep exact input and output legible even for arbitrary precision.
+                    ScrollText {
+                        visible: result.copyable
+                        value: result.copyable ? String(result.item.expr ?? result.item.from) + "\n" +
+                            String(result.item.result ?? result.item.to) : ""
+                        limit: 126
+                    }
+                    Label {
+                        visible: !result.copyable
+                        horizontalAlignment: card.onOrb && result.weather ? Text.AlignHCenter : Text.AlignLeft
+                        text: result.title; size: 20; bold: true
+                        Layout.fillWidth: true; wrapMode: Text.Wrap; maximumLineCount: 3
+                    }
+                    Label {
+                        Layout.fillWidth: true; size: 14; color: card.ui.dim
+                        horizontalAlignment: card.onOrb && result.weather ? Text.AlignHCenter : Text.AlignLeft
+                        visible: text !== ""
+                        text: result.media ? [result.item.artist || result.item.player, result.item.len ? card.clock(result.item.len) : ""].filter(Boolean).join("  ·  ") :
+                            result.timer ? (result.type === "reminder" ? Qt.formatDate(new Date(result.end*1000),"ddd, MMM d") : "Ends") +
+                                " at " + Qt.formatTime(new Date(result.end*1000),"h:mm AP") :
+                            result.weather ? result.item.cond + "   ↑ " + result.item.high + "°   ↓ " + result.item.low + "°" : ""
+                    }
+                    Label {
+                        visible: result.weather && !result.item.title; color: card.ui.dim
+                        Layout.alignment: card.onOrb ? Qt.AlignHCenter : Qt.AlignLeft
+                        text: visible ? "Feels like " + result.item.feels + "°  ·  " + result.item.wind + " km/h" : ""
+                    }
+                }
+                RowLayout {
+                    visible: result.media && (!card.onOrb || card.ui.orbSize < 108); spacing: 4
+                    Action { symbol: "skip_previous"; fallback: "⏮"; hint: "Previous track"; onClicked: card.action("media","previous") }
                     Action {
-                        visible: !!card.d.can_like
-                        symbol: "favorite"; fallback: "♥"; hint: "Like this song"; selected: false; iconSize: 22
-                        onClicked: card.action("media", "like")
+                        symbol: result.item.playing ? "pause" : "play_arrow"; fallback: result.item.playing ? "Ⅱ" : "▶"
+                        hint: result.item.playing ? "Pause" : "Play"
+                        primary: true; implicitHeight: 44; implicitWidth: 44; iconSize: 24
+                        onClicked: card.action("media","toggle")
+                    }
+                    Action { symbol: "skip_next"; fallback: "⏭"; hint: "Next track"; onClicked: card.action("media","next") }
+                    Action {
+                        visible: !!result.item.can_like
+                        symbol: "favorite"; fallback: "♥"; hint: "Like this song"
+                        onClicked: card.action("media","like")
+                    }
+                }
+                Action {
+                    visible: result.timer; symbol: "stop"; text: result.type === "timer" ? "Cancel timer" : "Cancel"
+                    onClicked: card.action("cancel_timer",result.item.id)
+                }
+                Action { visible: result.type === "ring" && !!result.item.snooze; symbol: "snooze"; text: "Snooze 10 min"; onClicked: card.action("rem_snooze", result.item.id) }
+                Action { visible: result.type === "ring"; text: "Dismiss"; primary: true; onClicked: card.action("dismiss",null) }
+                Copy { visible: result.copyable && (!card.onOrb || card.ui.orbSize < 108); value: String(result.item.result ?? result.item.to ?? "") }
+            }
+            RowLayout {
+                visible: result.weather && !result.item.title && (result.item.hours || []).length > 0
+                Layout.alignment: Qt.AlignHCenter
+                spacing: 18
+                Repeater {
+                    model: result.weather ? result.item.hours || [] : []
+                    ColumnLayout {
+                        id: hour
+                        required property var modelData
+                        Layout.fillWidth: true; Layout.preferredWidth: 1
+                        Label { text: hour.modelData.t; size: 12; color: card.ui.dim; Layout.alignment: Qt.AlignHCenter }
+                        RowLayout {
+                            Layout.alignment: Qt.AlignHCenter
+                            Sym { text: card.wicon(hour.modelData.icon); size: 18; color: card.wcolor(hour.modelData.icon) }
+                            Label { text: hour.modelData.temp + "°"; bold: true }
+                        }
                     }
                 }
             }
@@ -492,10 +433,14 @@ Item {
                     required property var modelData
                     required property int index
                     readonly property color hue: [card.ui.cyan, card.ui.violet, "#8ce4c1", "#ffd093"][index % 4]
-                    width: readings.width - 10; height: 52; radius: 14; color: card.tile
+                    width: readings.width - 10; height: 60; radius: 14; color: card.tile
                     RowLayout {
                         anchors.fill: parent; anchors.margins: 12; spacing: 12
-                        Sym { text: reading.modelData.icon; size: 22; color: reading.hue }
+                        ResultDial {
+                            Layout.preferredWidth: 46; Layout.preferredHeight: 46
+                            payload: ({type:"system",rows:[reading.modelData]})
+                            reduced: true; family: card.ui.sans
+                        }
                         Label { text: reading.modelData.label; Layout.preferredWidth: 130; bold: true }
                         Meter { value: reading.modelData.pct / 100; tint: reading.hue }
                         ColumnLayout {
@@ -661,50 +606,6 @@ Item {
                     }
                 }
             }
-        }
-    }
-
-    Component {
-        id: calcC
-        RowLayout {
-            spacing: 18
-            Medallion { glyph: "calculate" }
-            ColumnLayout {
-                spacing: 3; Layout.fillWidth: true
-                Label { text: card.d.expr + " ="; size: 17; color: card.ui.dim; Layout.fillWidth: true }
-                Label {
-                    text: card.d.result; size: 44; bold: true; Layout.fillWidth: true
-                    fontSizeMode: Text.HorizontalFit; minimumPixelSize: 16; font.features: { "tnum": 1 }
-                }
-            }
-            Copy { value: String(card.d.result) }
-        }
-    }
-
-    Component {
-        id: convertC
-        RowLayout {
-            spacing: 12
-            Repeater {
-                model: [card.d.from, card.d.to]
-                Rectangle {
-                    id: unit
-                    required property int index
-                    required property string modelData
-                    Layout.fillWidth: true; Layout.preferredWidth: 1
-                    implicitHeight: 88; radius: 15
-                    color: index ? Qt.alpha(card.tone, 0.1) : card.tile
-                    ColumnLayout {
-                        anchors.fill: parent; anchors.margins: 14; spacing: 4
-                        Label { text: unit.index ? "To" : "From"; color: unit.index ? card.tone : card.ui.dim; size: 13; bold: true }
-                        Label {
-                            text: unit.modelData; Layout.fillWidth: true; size: 27; bold: unit.index === 1
-                            fontSizeMode: Text.HorizontalFit; minimumPixelSize: 12
-                        }
-                    }
-                }
-            }
-            Copy { value: card.d.to }
         }
     }
 
@@ -955,7 +856,7 @@ Item {
                     required property var modelData
                     required property int index
                     width: items.width - 10; height: note.implicitHeight + 20; radius: 12
-                    color: index === 0 && card.d.added ? Qt.alpha(card.tone, 0.12) : card.tile
+                    color: card.bare ? "transparent" : index === 0 && card.d.added ? Qt.alpha(card.tone, 0.12) : card.tile
                     Label { x: 12; y: 11; text: String(entry.index + 1).padStart(2, "0"); size: 12; bold: true; color: card.tone }
                     Label { id: note; x: 44; y: 10; width: parent.width - 96; text: entry.modelData; wrapMode: Text.Wrap; elide: Text.ElideNone }
                     Action {
@@ -1258,10 +1159,10 @@ Item {
         ColumnLayout {
             spacing: 12
             RowLayout {
-                Heading { icon: "auto_awesome"; caption: card.d.q || "Nimbus" }
+                Heading { icon: "auto_awesome"; caption: card.d.q || "NIMBUS" }
                 Copy { value: card.d.text }
             }
-            Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: card.tileLine }
+            Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Qt.alpha(card.tone,.32) }
             ScrollText { value: card.d.text; limit: 255 }
         }
     }

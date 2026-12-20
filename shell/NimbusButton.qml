@@ -9,6 +9,7 @@ Button {
     property string fallback
     property string hint
     property bool selected: false
+    property bool floating: false
     property bool primary: false
     property color accent: ui.cyan
     property int iconSize: 18
@@ -32,12 +33,13 @@ Button {
     Behavior on scale { NumberAnimation { duration: 90 } }
     HoverHandler { cursorShape: Qt.PointingHandCursor }
     background: Rectangle {
-        radius: control.primary ? height / 2 : 10
+        radius: control.primary || control.floating ? height / 2 : 10
         color: control.primary ? (control.hovered ? Qt.lighter(control.accent, 1.1) : control.accent)
+             : control.floating ? (control.hovered ? "#283950" : "#eb0b1424")
              : control.selected ? Qt.alpha(control.accent, control.hovered ? 0.22 : 0.13)
              : control.hovered ? "#19ffffff" : "transparent"
         border.width: control.visualFocus ? (control.ui.hc ? 3 : 2) : (control.ui.hc ? 1 : 0)
-        border.color: control.visualFocus ? control.ui.ink : control.ui.hc ? control.ui.dim : "transparent"
+        border.color: control.visualFocus ? control.ui.ink : control.ui.hc ? control.ui.dim : control.floating ? Qt.alpha(control.accent,.4) : "transparent"
         Behavior on color { ColorAnimation { duration: 120 } }
         Behavior on border.color { ColorAnimation { duration: 120 } }
     }

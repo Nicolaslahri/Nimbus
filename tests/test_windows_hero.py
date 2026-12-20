@@ -252,6 +252,65 @@ class Host(unittest.TestCase):
 
 
 class OrbOnly(Host):
+    def test_short_results_use_only_the_dial_and_copy_exact_values(self):
+        for data, value in [
+            ({"type":"calc", "expr":"2 + 2", "result":"4"}, "4"),
+            ({"type":"convert", "from":"1 USD", "to":"84.20 INR"}, "84.20 INR"),
+            ({"type":"convert", "from":"20 mi", "to":"32.19 km"}, "32.19 km"),
+        ]:
+            self.bridge.feed("say", value)
+            self.bridge.feed("card", data)
+            self.bridge.feed("exit", {"ok":True})
+            self.assertEqual(len(self.last_mask(350)), 1)
+            self.assertFalse(self.prop("expanded"))
+            face = self.root.findChild(QQuickItem, "heroResult")
+            self.assertEqual(face.property("value"), value)
+            self.assertTrue(face.isVisible())
+            QTest.mouseClick(self.view, Qt.LeftButton, Qt.NoModifier, self.centre()+QPoint(0,21))
+            spin(30)
+            self.assertFalse(self.prop("expanded"))
+            self.assertEqual(self.bridge.sent[-1], {"cmd":"card", "what":"copy", "arg":value})
+
+    def test_media_dial_controls_and_quiet_refresh(self):
+        data = {"type":"media", "title":"Afterglow", "artist":"Nova", "pos":42, "len":200, "playing":True}
+        self.bridge.feed("card", data)
+        self.assertEqual(len(self.last_mask(350)), 1)
+        for offset, action in [(-24,"previous"),(0,"toggle"),(24,"next")]:
+            QTest.mouseClick(self.view, Qt.LeftButton, Qt.NoModifier, self.centre()+QPoint(offset,21))
+            spin(30)
+            self.assertEqual(self.bridge.sent[-1], {"cmd":"card", "what":"media", "arg":action})
+        self.bridge.feed("card", dict(data, quiet=True, playing=False))
+        spin(30)
+        self.assertFalse(self.root.findChild(QQuickItem,"heroResult").property("playing"))
+        self.assertFalse(self.prop("expanded"))
+        self.bridge.feed("card", {"type":"cancelled","id":"media"})
+        self.bridge.feed("card", dict(data, quiet=True))
+        self.assertIsNone(self.prop("card"))
+
+    def test_large_results_keep_every_digit_in_detail_and_copy(self):
+        for data, preview in [
+            ({"type":"calc", "expr":"123456 × 9876", "result":"1,219,251,456"}, "1,219,251,456"),
+            ({"type":"calc", "expr":"12345678901234567890 + 1", "result":"12345678901234567891"}, "≈1.23e19"),
+            ({"type":"convert","from":"1,000,000 USD","to":"84,200,000.00 INR"}, "84,200,000.00"),
+            ({"type":"convert","from":"1,000,000,000 USD","to":"84,200,000,000.00 INR"}, "8.42e10"),
+        ]:
+            self.bridge.feed("card",data)
+            self.assertEqual(len(self.last_mask(350)), 2)
+            face = self.root.findChild(QQuickItem,"heroResult")
+            self.assertEqual(face.property("shownValue"), preview)
+            exact = data.get("result", data.get("to"))
+            QTest.mouseClick(self.view, Qt.LeftButton, Qt.NoModifier, self.centre()+QPoint(0,21))
+            spin(30)
+            self.assertEqual(self.bridge.sent[-1], {"cmd":"card", "what":"copy", "arg":exact})
+
+    def test_dial_falls_back_for_long_values_and_yields_to_input(self):
+        self.bridge.feed("card", {"type":"convert","from":"1000000 USD","to":"84,200,000.00 INR"})
+        self.assertEqual(len(self.last_mask(350)), 2)
+        self.root.setProperty("listening", True)
+        spin(300)
+        self.assertFalse(self.root.findChild(QQuickItem,"heroResult").isVisible())
+        self.assertTrue(self.root.findChild(QQuickItem,"heroView").isVisible())
+
     def test_starts_as_one_orb_with_no_bar(self):
         self.assertTrue(self.prop("heroActive"))
         self.assertTrue(self.prop("heroCollapsed"))

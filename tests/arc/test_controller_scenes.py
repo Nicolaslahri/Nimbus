@@ -119,7 +119,9 @@ def main():
 
     # cards: timers, ring, media
     call("card", {"type": "timer", "id": "t1", "ends": time.time() + 120, "total": 120}); pump(30); check("timer far away", "ready")
-    call("card", {"type": "timer", "id": "t2", "ends": time.time() + 3, "total": 180}); pump(30); check("timer in last minute", "countdown")
+    # Match QML Date.now() precision so a fractional millisecond cannot round the dial up to 4 s.
+    now_ms = time.time_ns() // 1_000_000
+    call("card", {"type": "timer", "id": "t2", "ends": (now_ms + 3000) / 1000, "total": 180}); pump(30); check("timer in last minute", "countdown")
     seen.add("countdown")
     ex = r.property("extra"); ex = ex.toVariant() if hasattr(ex, "toVariant") else ex
     ok = 0 < ex.get("cdLeft", -1) <= 3 and ex.get("cdTotal") == 180

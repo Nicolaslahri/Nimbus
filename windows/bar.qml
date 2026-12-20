@@ -719,7 +719,11 @@ Item {
             if (d.type === "media") d.id = "media"
             if (d.type === "ring") liveRemove(d.id)
             const lives = d.type === "timer" || d.type === "reminder" || d.type === "media"
-            if (d.quiet) { if (lives) liveUpsert(d); return }      // an update for the pill strip only
+            if (d.quiet) {   // an update for the pill strip only (a playing media card follows along)
+                if (d.type === "media" && root.card?.type === "media") root.card = d
+                if (lives) liveUpsert(d)
+                return
+            }
             if (lives && liveHas(d.id)) liveUpsert(d)
             root.card = d
             dockTimer.stop()
@@ -925,7 +929,7 @@ Item {
             root.finishRun(oc === "done" && d.verified === true ? "Done" + (d.ms ? "  ·  " + (d.ms / 1000).toFixed(1) + " s" : "") : "", oc, d.verified)
             // An answer or an error is text: the lone orb has nowhere to show it, so the bar opens for it (and folds
             // back by itself once it has been read).
-            if (root.heroActive && !root.expanded && (root.sayText !== "" || root.errorText !== "")) {
+            if (root.heroActive && !root.expanded && (root.errorText !== "" || (root.sayText !== "" && !(root.showResults && HL.dialKind(root.card))))) {   // a result with its own dial needs no text tray
                 root.trayShown = true
                 root.expanded = true
             }
@@ -1122,7 +1126,7 @@ Item {
     Timer { id: heardClear; interval: 3500; onTriggered: if (root.status.startsWith("Heard") || root.status.startsWith("Ready") || root.status === "Listening…" || root.status === "Didn't catch that" || root.status.startsWith("Say ") || root.status.startsWith("Got it") || root.status.startsWith("Done.") || root.status.startsWith("Could not learn") || root.status.startsWith("Voice learning")) root.status = "" }
     Timer {
         id: cardFade; interval: 14000
-        onTriggered: if (stack.resultCard.hovered) restart(); else root.card = null
+        onTriggered: if (stack.resultCard.hovered || (root.heroCollapsed && orbHero.hovered)) restart(); else root.card = null
     }
     // Time to read what is shown: ~3 words a second plus a pause, at least 6 s, at most 15 s (hover holds it, a click dismisses it)
     function readMs(t) { const w = String(t || "").trim().split(/\s+/).filter(x => x).length; return Math.max(6000, Math.min(15000, 2500 + w * 330)) }

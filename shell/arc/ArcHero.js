@@ -126,8 +126,7 @@ function paintVignette(g, c, R, shade) {
 
 function bloomFor(o) {
     var id = o.id, tl = o.tl, r = { pulse: 0, tint: null, radius: 1, gain: 1 }
-    if (id === "listening" || id === "userspeaking") r.pulse = o.mic * 0.16
-    else if (id === "speaking") r.pulse = o.speak * 0.2
+    if (id === "listening" || id === "userspeaking" || id === "speaking") r.gain = 0.18
     else if (id === "complete") { r.pulse = 0.30 * Math.exp(-tl * 2.2); r.radius = 1 + 0.18 * Math.exp(-tl * 2.6) }
     else if (id === "screenshot") { var f = clamp((tl - 1.0) / 0.35, 0, 1); r.pulse = f > 0 && f < 1 ? 0.34 * (1 - f) : 0 }
     else if (id === "click") { var u = o.cycle(1.1); r.pulse = u > 0.3 && u < 0.7 ? 0.26 * (1 - (u - 0.3) / 0.4) : 0 }
@@ -145,7 +144,7 @@ function paintGlow(g, c, R, o, bf) {
     if (glow <= 0) return
     var hv = o.hover || 0
     var breath = o.reduced ? 0 : Math.sin(o.t * 1.6)
-    var amp = (0.10 + 0.05 * breath + o.mic * 0.12 + o.speak * 0.12 + bf.pulse) * glow * (1 + 0.18 * hv)
+    var amp = (0.10 + 0.05 * breath + o.mic * 0.012 + o.speak * 0.012 + bf.pulse) * glow * (1 + 0.18 * hv)
     var rs = (o.radius || 1) * bf.radius * (1 + 0.04 * hv)
     var col = bf.tint || o.accent
     // accent bloom, gaussian-ish
@@ -183,22 +182,14 @@ function _paintGlowPrims(g, c, R, o, bf, glow, hv, amp, rs, col, gR) {
 
 // ---- scene signatures (drawn after the engine layers, additive)
 
+// The waveform carries amplitude. The outer rings have a constant speed and
+// brightness so syllables cannot move them discontinuously or flash the screen.
 function listening(g, c, R, o) {
-    var m = o.mic, i
-    for (i = 0; i < 3; i++) {                           // light converges on the orb: it is receiving
-        var ph = frac(o.t * 0.5 + i / 3)
-        ring(g, c, c, R * (1.45 - 0.95 * ph), R * (0.20 + 0.10 * m), o.accent, Math.sin(Math.PI * ph) * (0.05 + 0.34 * m))
-    }
-    soft(g, c, c, R * (0.34 + 0.34 * m), INK, 0.10 + 0.40 * m)
+    ring(g, c, c, R * .94, R * .035, o.accent, .085)
 }
 
 function speaking(g, c, R, o) {
-    var s = o.speak, i
-    for (i = 0; i < 3; i++) {                           // waves leave the orb: it is talking
-        var ph = frac(o.t * (0.55 + 0.9 * s) + i / 3)
-        ring(g, c, c, R * (0.5 + 1.0 * ph), R * (0.16 + 0.14 * ph), mix(INK, VIOLET, ph), Math.pow(1 - ph, 1.4) * (0.05 + 0.40 * s))
-    }
-    soft(g, c, c, R * (0.32 + 0.28 * s), INK, 0.12 + 0.45 * s)
+    ring(g, c, c, R * (.96 + .02 * Math.sin(o.t * 1.4)), R * .04, VIOLET, .09)
 }
 
 function thinking(g, c, R, o) {
