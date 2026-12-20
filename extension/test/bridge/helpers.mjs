@@ -79,7 +79,7 @@ export function rig(opts = {}) {
     setInterval: clock.setInterval, clearInterval: clock.clearInterval,
     random: opts.random || (() => 1), // jitter 1.0 => full delay, deterministic
     getRandomValues: (b) => { for (let i = 0; i < b.length; i++) b[i] = (i * 37 + 11) & 255; },
-    extVersion: "9.9.9",
+    extVersion: "9.9.9", build: "9.9.9+abc123def456",
     listOps: () => ["state", "click"],
     dispatch: opts.dispatch === undefined ? async (req) => ({ ok: true, result: { echoed: req.op, args: req.args } }) : opts.dispatch,
     runHooks: (kind, ctx) => hooks.push([kind, ctx]),

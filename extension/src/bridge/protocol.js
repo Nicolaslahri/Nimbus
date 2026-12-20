@@ -2,9 +2,9 @@
 
 import { PROTOCOL, MIN_DAEMON, LIMITS } from "./config.js";
 
-export function buildHello({ token, ext, id, caps }) {
+export function buildHello({ token, ext, id, caps, build }) {
   return {
-    type: "hello", v: PROTOCOL, token: token || "", ext, id, caps: caps || [], min_daemon: MIN_DAEMON,
+    type: "hello", v: PROTOCOL, token: token || "", ext, build: build || "", id, caps: caps || [], min_daemon: MIN_DAEMON,
     // v1 daemons ignore unknown frames; this keeps the old greeting available to anything that still reads it.
     hello: "nimbus-hands", version: ext,
   };

@@ -181,7 +181,7 @@ export class BridgeClient {
 
   _sendHello(gen) {
     const caps = (() => { try { return this.d.listOps ? this.d.listOps() : []; } catch { return []; } })();
-    const hello = buildHello({ token: this.cfg.token, ext: this.d.extVersion, id: this.cfg.installId, caps });
+    const hello = buildHello({ token: this.cfg.token, ext: this.d.extVersion, build: this.d.build, id: this.cfg.installId, caps });
     if (!this._rawSend(JSON.stringify(hello))) return;
     this.helloTimer = this.d.setTimeout(() => { if (gen === this.gen && this.state === "handshaking") this._ready(1); }, T.helloWaitMs);
   }

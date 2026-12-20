@@ -625,6 +625,7 @@ reliability.install_excepthooks(log_error)
 # ================================================================ browser bridge (Nimbus Hands)
 
 import nimbus_bridge  # noqa: E402
+import ext_build  # noqa: E402  (reload the browser extension when its files change on disk)
 
 
 class Bridge(nimbus_bridge.Bridge):
@@ -9030,6 +9031,7 @@ class Daemon:
         self.quiz = quiz.Quiz(emit, self.quiz_model, roots=self.cfg.get("quiz_dirs"))
         self.screen = screen_for(self.cfg, self.cfg["model"])
         self.bridge = Bridge(int(self.cfg["port"]))
+        self.bridge.ext_sync = ext_build.ExtSync(os.path.join(os.path.dirname(os.path.abspath(__file__)), "extension"))
         quick.BROWSER_MEDIA = lambda: browser_media_card(self.bridge)
         quick.BROWSER_FULLSCREEN = lambda: browser_exit_fullscreen(self.bridge)  # r23
         messaging.set_bridge(self.bridge)
