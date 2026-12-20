@@ -255,6 +255,38 @@ def _own_text(n: Node) -> str:
     return "".join(c.text for c in n.children if c.tag == "#text")
 
 
+def _img_url(page: Page, n: Node) -> str:
+    """A product photo address: src, else data-src; https only, bounded. Same as imgUrl in routines.js."""
+    for attr in ("src", "data-src"):
+        raw = n.attrs.get(attr, "").strip()
+        if not raw or len(raw) > 400:
+            continue
+        u = urljoin(page.url, raw)
+        sp = urlsplit(u)
+        if sp.scheme == "https" and sp.netloc and "@" not in sp.netloc and len(u) <= 400 and not re.search(r"\s", u):
+            return u
+    return ""
+
+
+def _image_of(page: Page, n: Node) -> str:
+    """The product photo of a control: the first visible image inside it, else the one visible image of the nearest card around
+    it (up to two levels up; a container holding several images or more than three controls is a list, not a card). Generic: no site selectors."""
+    node: "Node | None" = n
+    for depth in range(4):
+        if node is None or node.tag in ("body", "html"):
+            return ""
+        imgs = [i for i in node.descendants() if i.tag == "img" and is_visible(page.doc, i)]
+        if imgs:
+            if depth == 0:
+                return next((u for u in (_img_url(page, i) for i in imgs) if u), "")
+            if len(imgs) != 1 or depth > 2:
+                return ""
+            ctl = [c for c in select_all(node, _STRONG) if is_visible(page.doc, c)]
+            return _img_url(page, imgs[0]) if len(ctl) <= 3 else ""      # a card holds a link and an ADD; a list holds many cards
+        node = node.parent
+    return ""
+
+
 def _elements(page: Page, spec: dict) -> dict:
     pay_re, adv_re = _re(spec["pay_re"]), _re(spec["advance_re"])
     rows = []
@@ -301,6 +333,8 @@ def _elements(page: Page, spec: dict) -> dict:
             href = urljoin(page.url, n.attrs.get("href", ""))
             sp = urlsplit(href)
             row["href_origin"] = f"{sp.scheme}://{sp.netloc}".lower() if sp.scheme in ("http", "https") else ""
+        if kind in ("link", "button"):
+            row["image"] = _image_of(page, n)
         rows.append(row)
         if len(rows) >= min(int(spec.get("max", 80)), 120):
             break

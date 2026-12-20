@@ -134,6 +134,19 @@ class ParityTests(unittest.TestCase):
         ]
         self.compare("engine-page", html, specs)
 
+    def test_product_photos_agree(self):
+        cards = ('<div><div class="c"><img src="https://cdn.shop.example/amul.jpg"><a href="https://shop.example/p/1">Amul Taaza Toned Milk 500 ml</a><div>\u20b929</div><button>ADD</button></div>'
+                 '<div class="c"><a href="https://shop.example/p/3">Nandini Milk 1 L</a><div>\u20b952</div><button>ADD</button></div>'
+                 '<div role="button"><img src="data:image/gif;base64,R0lGOD" data-src="https://cdn.shop.example/lazy.jpg"><div>Lazy Curd 400 g</div><div>ADD</div></div>'
+                 '<div class="c"><img src="http://insecure.example/x.jpg"><a href="https://shop.example/p/4">Insecure Photo Milk</a><button>ADD</button></div>'
+                 '<div class="c"><img src="https://cdn.shop.example/hidden.jpg" style="display:none"><a href="https://shop.example/p/5">Hidden Photo Milk</a><button>ADD</button></div></div>')
+        spec = {"op": "elements", "max": 80, "pay_re": FINAL_PAY_RE, "advance_re": ADVANCE_RE, "advance_deny": ADVANCE_DENY_RE}
+        self.compare("photos", cards, [spec])
+        got = run_in_browser(cards, [spec])[0]["elements"]
+        by = {e["label"]: e.get("image") for e in got if e["kind"] in ("link", "button")}
+        self.assertEqual(by["Amul Taaza Toned Milk 500 ml"], "https://cdn.shop.example/amul.jpg")
+        self.assertEqual(by["Nandini Milk 1 L"], "")
+
     def test_elements_op_on_a_shop_like_page(self):
         html = ('<input type="search" name="q" placeholder="Search milk"><input name="cardnumber" autocomplete="cc-number" placeholder="1234 5678">'
                 '<input type="password" aria-label="Your password"><input name="otp"><button>Pay ₹30</button><button>Proceed</button><button>Deliver Here</button>'

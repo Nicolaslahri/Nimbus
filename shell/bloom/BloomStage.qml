@@ -445,8 +445,9 @@ Item {
     // the player: the cover turns inside the sound ring like a record
     Canvas {
         id: cover
-        readonly property bool on: !stage.compact && stage.beatId === "now-playing"
         readonly property string src: stage.beat.cover || ""
+        property bool loaded: false       // a shop's product photo only shows once it is really there; the player keeps its gradient record
+        readonly property bool on: !stage.compact && (stage.beatId === "now-playing" || (src !== "" && loaded))
         width: Math.round(stage.orbD * 0.66); height: width
         x: stage.orbCenter.x - width / 2; y: stage.orbCenter.y - height / 2
         opacity: on ? 1 : 0
@@ -457,8 +458,8 @@ Item {
         renderStrategy: stage.offscreen ? Canvas.Cooperative : Canvas.Threaded
         Behavior on opacity { enabled: !stage.offscreen; NumberAnimation { duration: 520; easing.type: Easing.InOutSine } }
         onWidthChanged: requestPaint()
-        onSrcChanged: { if (src !== "") loadImage(src); requestPaint() }
-        onImageLoaded: requestPaint()
+        onSrcChanged: { loaded = false; if (src !== "") loadImage(src); requestPaint() }
+        onImageLoaded: { loaded = src !== "" && isImageLoaded(src); requestPaint() }
         onOnChanged: if (on) requestPaint()
         onPaint: {
             const g = getContext("2d"); g.reset()

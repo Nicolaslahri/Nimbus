@@ -22,7 +22,7 @@ class Gate(unittest.TestCase):
         self.audit = K.Audit()
         self.frozen = freeze(K.make_intent())
         self.gate = X.PayGate(audit=self.audit, clock=self.clock, wall=self.clock)
-        self.policy = P.Policy(P.Limits(), [K.ORIGIN])
+        self.policy = P.Policy(P.Limits())
         self.snap = snap()
         self.card = self.make_card(self.snap)
 

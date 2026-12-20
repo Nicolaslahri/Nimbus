@@ -43,7 +43,7 @@ def build(site, query="amul taaza toned milk 500 ml", qty=1, unit="500 ml", mode
     drv = ModelDriver(adapter, br, model, sleep=clock.sleep, clock=clock.now)
     intent = make_intent(items=(ItemSpec(query, qty, unit),), merchant_origin=site.origin, merchant_name=adapter.name, **kw)
     ui = FakeUi(yes=False)
-    rig = Rig(intent=intent, driver=drv, ui=ui, allowed=(site.origin,))
+    rig = Rig(intent=intent, driver=drv, ui=ui)
     # the shop shows the delivery address the wallet holds (Rig's saved address)
     return rig, br, model, ui
 
@@ -73,6 +73,9 @@ class SameCodePathTests(unittest.TestCase):
         self.assertIn("ADD", br.clicks)
         self.assertTrue(any("View Cart" in c for c in br.clicks))
         self.assertEqual(ui.picks_shown[0][1:], ("Amul Taaza Toned Fresh Milk 500 ml", 2900))
+        # r50: the product's own photo, read from the card the generic shopper already reads, reaches the confirmation card
+        card = next(d for ev, d in rig.events if ev == "confirm_card")
+        self.assertEqual(card["image"], "https://cdn.blinkit.example/p/4021.jpg")
 
     def test_marketplace_with_no_search_url_and_a_search_box(self):
         site = BagShop()

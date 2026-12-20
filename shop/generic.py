@@ -6,7 +6,7 @@ for reading a cart, a bounded list of its visible text lines (``page_lines``). T
 every choice. Site facts (``merchants/sites.py``) are hints only: name, exact origins, a search URL, login mode.
 
 Rules, the same for every site:
-  * the first-time-merchant extra confirmation and the merchant notice come from shop-core's own history/policy, never
+  * the first-time-merchant extra confirmation comes from shop-core's own history/policy, never
     from anything the page or the model says;
   * the model sees only a bounded, numbered list of controls (labels up to 80 characters, sanitised, injection-looking
     labels replaced) and ``reveal``/``click`` by number. It never sees page text, field values or sensitive field labels;
@@ -28,6 +28,7 @@ from urllib.parse import urlsplit
 
 from .merchants.base import (ACTION_DENY_RE, ADVANCE_DENY_RE, ADVANCE_RE, FINAL_PAY_RE, Executor, F, L, MerchantAdapter, OriginMismatch, Routine,
                              RoutineFailed, looks_like_injection)
+from .choice import clean_image_url
 from .merchants.engine import clean
 
 if TYPE_CHECKING:
@@ -64,6 +65,7 @@ class ControlView:
     note: str = ""  # '' | 'pay' | 'sensitive' | 'search' | 'suspicious' | 'disabled' | 'offsite'
     cls: str = ""  # '' | 'advance' | 'pay' (classified in the page by label text)
     inside: int = 0  # number of the nearest control this one sits in (a product card holds its own ADD), 0 = none
+    image: str = ""  # the product photo address read from the same control/card (https only); never shown to the model
 
 
 @dataclass(frozen=True)
@@ -79,7 +81,6 @@ class GenericShopper(MerchantAdapter):
     login_mode = "unknown"
     has_slots = False
     rules_version = RULES_VERSION
-    verified = False
     first_time_merchant = True  # always
     payment_iframe_origins = KNOWN_PSP_ORIGINS
     notes = "No adapter: every order from here is a first-time merchant order with the extra confirmation."
@@ -180,7 +181,7 @@ class GenericShopper(MerchantAdapter):
                 blocked = True  # free-text fields other than search are the user's or the wallet's, not the model's
             cls = str(r.get("class") or "")
             out.append(ControlView(i, str(r.get("kind", "button")), label, blocked, note, cls if cls in ("advance", "pay") else "",
-                                   num.get(str(r.get("in") or ""), 0)))
+                                   num.get(str(r.get("in") or ""), 0), clean_image_url(r.get("image"))))
             refs[i] = str(r["ref"])
         heads = [("[suspicious text removed]" if looks_like_injection(h) else clean(h, 80)) for h in raw.get("headings", [])]
         return out, heads, refs

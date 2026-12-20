@@ -307,6 +307,9 @@ class HandoffCard(Base):
         self.assertEqual(h.text_of("title"), "Payment did not complete")
         self.assertEqual(h.count("orderId"), 0)
         self.assertNotIn("Order placed", h.blob())
+        h = self.card("done", message="I stopped on Blinkit: the product moved. Nothing was bought.", title="Order stopped", cancellable=False)
+        self.assertEqual(h.text_of("title"), "Order stopped")         # before any payment: never "Payment did not complete"
+        self.assertNotIn("driver:", h.blob())
         h = self.card("unconfirmed", message="Could not confirm the order.", cancellable=False)
         self.assertEqual(h.text_of("title"), "Not sure it went through")
         h = self.card("cancelled", message="Stopped. Nimbus did not press anything.", cancellable=False)

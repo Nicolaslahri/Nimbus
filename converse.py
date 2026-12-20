@@ -149,7 +149,7 @@ class Answer:
 
 @dataclass
 class Expect:
-    kind: str                       # "yes_no" | "choice" | "text"
+    kind: str                       # "yes_no" | "choice" | "text" | "pick" (the skill reads every short answer itself)
     skill: str = ""                 # who asked (shown in the UI and logs)
     question: str = ""
     options: list | None = None     # choice: strings or {"label": ..., "request": ...}
@@ -274,6 +274,12 @@ class Converse:
             else:
                 self.push()
 
+    def drop_expect(self, skill: str) -> None:
+        """The question was answered another way (a click): do not let it eat the next thing said."""
+        with self._lock:
+            if self._exp is not None and self._exp.skill == skill:
+                self._exp = None
+
     def after_answer(self, skill: str = "") -> None:
         """A task ended with an answer: keep listening a little, unless an open question is already waiting."""
         if not (self.cfg["enabled"] and self.cfg["after_answers"]):
@@ -360,6 +366,9 @@ class Converse:
             i = resolve_choice(text, e.options or [])
             if i is not None:
                 ans = Answer("choice", text, (e.options or [])[i], i)
+        elif e.kind == "pick":   # a list the skill reads itself: a number, a size, a brand or something else entirely
+            if len(text.split()) <= 14:
+                ans = Answer("text", text, text)
         elif len(text.split()) <= 12:  # free text: an answer is short, a long sentence is a request of its own
             ans = Answer("text", text, text)
         if ans is None:  # the skill cannot use it: normal routing decides

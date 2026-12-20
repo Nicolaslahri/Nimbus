@@ -52,6 +52,11 @@ _DOMAIN_RE = re.compile(r"\b[\w-]+\.(?:com|org|net|in|io|co|tv|app|dev|ai|gov|ed
                         re.I)
 # Presence checks: the user is just testing whether Nimbus is there. Anchored, whole utterance.
 # Talkback voice controls (voice/talkback/wiring.py): short phrases that end in "me"/"up" yet are whole commands.
+# A bare pick ("2", "two", "ek", "teen", "2nd") is a complete answer while a question is open: it is not a dangling fragment.
+_PICK_WORD_RE = re.compile(
+    r"^(?:\d{1,2}(?:st|nd|rd|th)?|one|two|three|four|five|six|seven|eight|nine|ten|first|second|third|fourth|fifth|last|"
+    r"ek|do|teen|char|chaar|paanch|panch|pehla|pehle|dusra|doosra|teesra|chautha|number|option|the|no|नंबर|एक|दो|तीन|चार|पांच|पहला|दूसरा|तीसरा)$",
+    re.IGNORECASE)
 _VOICE_CTL_RE = re.compile(r"^(?:(?:hey |ok |okay )?nimbus[,.]? )?(?:please )?(?:talk to me|speak to me|talk back(?: to me)?|"
                            r"start (?:talking|speaking)|stop (?:talking|speaking)|be quiet|shut up|speak (?:up|faster|slower|louder|softer)|"
                            r"talk (?:faster|slower|louder|softer)|mute your voice|unmute your voice)(?: please)?[.!?]*$", re.I)
@@ -466,6 +471,19 @@ def analyze(text: str, conv: Optional[ConvState] = None, *, lexicon: Optional[Le
     if kind == "strong" and verb and verb[-1] in _CLICK_VERBS and len(rest) >= 1:
         inc = min(inc, 0.1)                             # "click on add a walk-in", "click log in": the target may end in in/on/plus
     out["lex.incomplete"] = _clamp(inc)
+    if n and n <= 8 and out["lex.incomplete"] >= 0.3:
+        asked = bool(conv.pending_q)
+        if not asked and conv.followup_open and conv.last_reply:
+            try:
+                from .followup import looks_like_question
+                asked = looks_like_question(conv.last_reply)
+            except Exception:  # noqa: BLE001
+                asked = False
+        if asked:    # a question is open (a shop's "which one?"): "2", "ek", "actually curd" answer it, they are not fragments
+            if n <= 3 and all(_PICK_WORD_RE.match(w) for w in toks):
+                out["lex.incomplete"] = 0.0
+            else:
+                out["lex.incomplete"] = min(out["lex.incomplete"], 0.3)
 
     if _VOICE_CTL_RE.match((text or "").strip()):    # "talk to me", "stop talking", "speak faster": short but complete
         out["lex.cmd"] = max(out["lex.cmd"], 0.95)

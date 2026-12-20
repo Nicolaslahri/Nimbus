@@ -4621,21 +4621,20 @@ class _ShopUi:
         a = self._ask(cid, "", 60)
         return bool(a and a["yes"] and a["local"])
 
-    def merchant_notice(self, origin: str, name: str, text: str) -> bool:
-        cid = f"m{time.time_ns()}"
-        self.link.expect(cid, "")
-        emit("confirm_card", {"id": cid, "task": self.task, "merchant": name[:80], "origin": origin, "lines": [], "fees": [],
-                              "discounts": [], "total": 0, "currency": "", "address_display": "", "payment_hint": "",
-                              "slot_or_eta": "", "cart_hash": "", "needs_extra_confirm": False, "reasons": [str(text)[:200]],
-                              "findings": [], "expires_at": round(time.time() + 120, 1), "first_time_merchant": True})
-        a = self._ask(cid, "", 120)
-        return bool(a and a["yes"] and a["local"])
-
     def show_pick(self, item, chosen) -> None:
         self._say("pick", f"{chosen.title[:100]} for {chosen.unit_price_paise / 100:g} each")
 
     def ask_pick(self, item, ranked):
-        """Ambiguous product: offer the best match on a card. Only the user's local yes picks it; no answer, no pick."""
+        """A real choice (500 ml or 1 L, brands, packs): the options on the page as a numbered list on the orb's choice pill,
+        said out loud, and answered by a click, a number, a size or brand, or something else entirely (a new search).
+        One option left: the yes/no card. Only the user's own answer picks; no answer, no pick."""
+        from shop import choice as ch
+        cands = ch.distinct(ranked)
+        if len(cands) >= 2:
+            return self.link.ask_variant(self.task, item, cands)
+        return self._ask_one(item, ranked)
+
+    def _ask_one(self, item, ranked):
         c = ranked[0][0] if ranked and isinstance(ranked[0], (tuple, list)) else (ranked[0] if ranked else None)
         if c is None:
             return None
@@ -4658,7 +4657,10 @@ class _ShopUi:
         return UserAnswer(bool(a["yes"]), a["source"], tuple(card.extra_confirms) if ack is True else tuple(ack or ()))
 
     def cart_changed(self, findings, reasons) -> None:
-        self._say("cart_changed", "The cart changed or broke a rule, so nothing was bought: " + ", ".join(str(r) for r in reasons)[:120])
+        from shop.explain import plain_reason
+        what = "; ".join(dict.fromkeys(plain_reason(str(r))[0] for r in reasons))[:140]
+        self._say("cart_changed", "The cart changed or broke a rule, so nothing was bought" + (f": {what}." if what else "."),
+                  step="verify", title="Order stopped")
 
     def handoff(self, kind: str, merchant: str) -> bool:
         """The user's step (phone OTP, UPI, 3-DS, CVV). Nimbus shows a card and waits for 'continue' from this computer;
@@ -4684,15 +4686,24 @@ class _ShopUi:
         return bool(a and a["yes"] and a["local"])
 
     def show_result(self, res) -> None:
-        self._say(res.status, res.reason, **({"total": res.total_paise / 100} if res.total_paise is not None else {}))
+        ttl = "Order stopped"
+        try:   # a stopped order is always told, in one plain sentence: the step, why, and what to do. Never a reason code.
+            from shop.explain import sentence, title
+            said = sentence(res, getattr(self, "merchant", "") or "")
+            ttl = title(res)
+        except Exception:  # noqa: BLE001
+            said = "The order stopped and nothing was bought. Check the shop in your browser."
+        if res.status == "placed":
+            msg = ""
+        elif res.status == "cancelled":
+            msg = said or "Stopped. Nothing was bought."
+        else:
+            msg = said or "The order stopped. Check the shop in your browser."
+        self._say(res.status, msg, step=str(res.state or "")[:40], title=ttl,
+                  **({"total": res.total_paise / 100} if res.total_paise is not None else {}))
         if res.status == "placed":
             emit("say", f"Order placed{(' ' + res.order_id) if res.order_id else ''}{(', arriving ' + res.eta) if res.eta else ''}.")
             return
-        try:   # a stopped order is always told, in one plain sentence: the step, why, and what to do
-            from shop.explain import sentence
-            said = sentence(res, getattr(self, "merchant", "") or "")
-        except Exception:  # noqa: BLE001
-            said = "The order stopped and nothing was bought. Check the shop in your browser."
         if said:
             emit("say", said)
 
@@ -4713,6 +4724,8 @@ class ShopLink:
         self._start_lock = threading.Lock()
         self._starting = False
         self.cvv_wait: dict[str, dict] = {}     # task -> {handle, tab, merchant, done}: orders waiting for a typed CVV
+        self.picks_open: dict[str, int] = {}    # variant questions waiting for a pick (id -> number of options)
+        self.pick_results: dict[str, Any] = {}  # id -> shop.choice.Reading
 
     # ---- answers from the bar
     def expect(self, cid: str, cart_hash: str) -> None:
@@ -4743,6 +4756,71 @@ class ShopLink:
                                  "acknowledged": acknowledged if acknowledged is True else tuple(acknowledged or ())}
             self.cv.notify_all()
         return {"answered": True}
+
+    # ---- the variant question: numbered options on the orb's choice pill, answered by click or voice
+    def pick_click(self, cid: str, index) -> bool:
+        """A click on a row of the choice pill: {"cmd":"choice","id":..,"index":n}. False when no variant question has this id."""
+        from shop.choice import Reading
+        with self.cv:
+            n = self.picks_open.get(cid)
+            if n is None or cid in self.pick_results:
+                return False
+            if isinstance(index, int) and not isinstance(index, bool) and 0 <= index < n:
+                self.pick_results[cid] = Reading("pick", index)
+            else:
+                self.pick_results[cid] = Reading("cancel")
+            self.cv.notify_all()
+        return True
+
+    def _pick_voice(self, cid: str, opts, base: str, ans) -> bool:
+        from shop.choice import interpret
+        with self.cv:
+            if cid not in self.picks_open or cid in self.pick_results:
+                return False
+            self.pick_results[cid] = interpret(str(getattr(ans, "text", "")), opts, base)
+            self.cv.notify_all()
+        return True
+
+    def ask_variant(self, task: str, item, cands) -> "object | None":
+        """-> the chosen Candidate, a shop.flow.Refine (search something else on this site), or None (cancelled / no answer)."""
+        from shop import choice as ch
+        from shop.flow import Refine
+        opts = ch.options_from(cands)
+        cid = f"v{time.time_ns()}"
+        question = ch.question_text(item.query, opts)
+        with self.cv:
+            self.picks_open[cid] = len(opts)
+        conv = getattr(self.d, "converse", None)
+
+        def listen() -> None:
+            if conv is not None:
+                conv.expect("pick", skill="shop-pick", question=question, options=[o.name for o in opts],
+                            on_answer=lambda ans: self._pick_voice(cid, opts, item.query, ans))
+        try:
+            emit("choice", {"id": cid, "label": "Which one?", "text": item.query[:60], "timeout_s": 120, "cover": opts[0].image,
+                            "options": [{"text": f"{i}. {o.name}"[:80], "note": o.note()[:40], "image": o.image} for i, o in enumerate(opts, 1)]})
+            emit("say", question)
+            listen()
+            for _ in range(4):
+                with self.cv:
+                    self.cv.wait_for(lambda: cid in self.pick_results, timeout=120)
+                    r = self.pick_results.pop(cid, None)
+                if r is None or r.kind == "cancel":
+                    return None
+                if r.kind == "pick" and 0 <= r.index < len(cands):
+                    return cands[r.index]
+                if r.kind == "refine" and r.query:
+                    return Refine(r.query)
+                emit("say", f"Say a number from 1 to {len(opts)}, or tell me what you want instead. Which one?")   # not understood: ask again
+                listen()
+            return None
+        finally:
+            with self.cv:
+                self.picks_open.pop(cid, None)
+                self.pick_results.pop(cid, None)
+            if conv is not None:
+                conv.drop_expect("shop-pick")
+            emit("choice_done", {"id": cid, "index": None})
 
     # ---- ordering
     def _modules(self):
@@ -4871,6 +4949,9 @@ class ShopLink:
         with self.cv:
             for cid in list(self.waiting):
                 self.answers[cid] = {"yes": False, "local": True, "source": "local_ui", "acknowledged": ()}
+            from shop.choice import Reading
+            for cid in list(self.picks_open):
+                self.pick_results.setdefault(cid, Reading("cancel"))
             self.cv.notify_all()
         return {"cancelled": bool(rec["flow"].cancel())}
 
@@ -11459,6 +11540,8 @@ class Daemon:
                 self._answer_checkout_card(o, str(o.get("id", "")), str(o.get("source") or "local"))
             elif cmd == "confirm" and self.phone is not None and self.phone.answer_pc_confirm(str(o.get("id", "")), o.get("ok") is True):
                 pass  # PHONE-HOOK: the screen-view card answers the phone service, not a task
+            elif cmd == "choice" and self.shop.pick_click(str(o.get("id", "")), o.get("index")):   # a shop's variant question
+                pass
             elif cmd == "choice" and t:  # the pick on the orb's "A choice" pill: {"cmd":"choice","id":..,"index":n}
                 t.answer_choice(str(o.get("id", "")), o.get("index"))
             elif cmd == "confirm" and t:

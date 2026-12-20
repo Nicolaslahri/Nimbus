@@ -57,6 +57,15 @@ assert.deepStrictEqual(sent, [{ cmd: "choice", id: "q1", index: 1 }]); assert.st
 assert.strictEqual(feed(s, "choice_done", { id: "q1" }).choice, null)
 assert.strictEqual(D.expire(s, 121000).choice, null)
 assert.strictEqual(feed(D.fresh(), "choice", { id: "q", options: [] }, 0).choice, null)
+// r50: a shop's variant question: numbered rows, and the first option's own photo on the record in the ring (https only)
+s = feed(D.fresh(), "choice", { id: "v1", label: "Which one?", text: "milk", cover: "https://cdn.shop.example/a.jpg", timeout_s: 120,
+    options: [{ text: "1. Amul Taaza Toned Milk", note: "500 ml · Rs 30", image: "https://cdn.shop.example/a.jpg" }, { text: "2. Amul Taaza Toned Milk", note: "1 L · Rs 56" }] }, 0)
+b = beat({}, { d0: s })
+assert.strictEqual(b.id, "a-choice"); assert.strictEqual(b.cover, "https://cdn.shop.example/a.jpg")
+assert.deepStrictEqual(b.rows.map(r => r.text), ["1. Amul Taaza Toned Milk", "2. Amul Taaza Toned Milk"]); assert.strictEqual(b.rows[1].note, "1 L · Rs 56")
+for (const bad of ["http://cdn.shop.example/a.jpg", "javascript:alert(1)", "file:///etc/passwd", "data:image/png;base64,AAAA", "https://x y/z.jpg", ""])
+    assert.strictEqual(beat({}, { d0: feed(D.fresh(), "choice", { id: "v2", cover: bad, options: [{ text: "1. A" }, { text: "2. B" }] }, 0) }).cover, "", bad)     // no photo: a plain pill
+assert.strictEqual(beat({}, { d0: feed(D.fresh(), "choice", { id: "v3", options: [{ text: "A" }, { text: "B" }] }, 0) }).cover, "")
 // the step-mode question is the Modes group's "Your turn"; the old Working beat for it no longer shares the id "a-choice"
 assert.strictEqual(beat({ stepWait: { id: "s1", label: "Click Export" } }).id, "your-turn")
 assert.ok(B.BEAT_IDS.includes("a-choice") && B.BEAT_IDS.includes("next-step"))

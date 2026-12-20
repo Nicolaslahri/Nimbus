@@ -25,6 +25,8 @@ function mk(id, group, o) {
     for (var k in o) b[k] = o[k]
     return b
 }
+// a product photo for the record-style cover in the ring: the page's own https image, nothing else
+function coverUrl(v) { var u = str(v); return /^https:\/\/[^\s"'<>]{4,400}$/.test(u) ? u : "" }
 function clock(s) {
     s = Math.max(0, Math.round(s))
     var h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60
@@ -53,7 +55,7 @@ function onEvent(s, ev, d, now) {
     case "choice":
         if (!d.id || !(d.options || []).length) return s
         n = copy(s)
-        n.choice = { id: str(d.id), label: str(d.label), text: str(d.text), options: d.options, until: now + Math.max(5, num(d.timeout_s, 120)) * 1000 }
+        n.choice = { id: str(d.id), label: str(d.label), text: str(d.text), options: d.options, cover: coverUrl(d.cover), until: now + Math.max(5, num(d.timeout_s, 120)) * 1000 }
         return n
     case "choice_done":
         if (!s.choice || (d.id && d.id !== s.choice.id)) return s
@@ -133,7 +135,7 @@ function choice(ctx) {
         if (str(o.note) !== "") r.note = str(o.note)
         return r
     })
-    return mk("a-choice", WORKING, { scene: "waiting", label: c.label || "Which one?", text: c.text, rows: rows, needsAnswer: true })
+    return mk("a-choice", WORKING, { scene: "waiting", label: c.label || "Which one?", text: c.text, rows: rows, cover: c.cover || "", needsAnswer: true })
 }
 
 var TIER = { 1: "Installs inside its own folder. Nothing else on your system changes.",

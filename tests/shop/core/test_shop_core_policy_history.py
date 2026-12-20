@@ -166,23 +166,13 @@ class Evaluate(Base):
         snapshot = snapshot or snap()
         intent = intent or K.make_intent()
         findings = C.diff(intent, snapshot, picks=PICKS, address=K.ADDR)
-        pol = policy or P.Policy(P.Limits(), [K.ORIGIN])
+        pol = policy or P.Policy(P.Limits())
         return pol.evaluate(intent, snapshot, findings, self.hist, now=now or K.NOW)
 
-    def test_merchant_allowlist_empty_by_default(self):
-        self.assertFalse(P.Policy().merchant_allowed(K.ORIGIN))
+    def test_no_merchant_allowlist_gate(self):
         d = self.decide(policy=P.Policy())
-        self.assertFalse(d.allowed)
-        self.assertIn("merchant_not_allowed", d.blocks)
-
-    def test_allowlist_forms(self):
-        p = P.Policy(allowed_merchants=["Shop.test", "https://other.test/"])
-        self.assertTrue(p.merchant_allowed("https://shop.test"))
-        self.assertTrue(p.merchant_allowed("https://other.test"))
-        self.assertFalse(p.merchant_allowed("http://shop.test"))
-        self.assertFalse(p.merchant_allowed("https://shop.test.evil.com"))
-        p.allow_merchant("https://new.test")
-        self.assertIn("https://new.test", p.allowed_merchants)
+        self.assertTrue(d.allowed)
+        self.assertNotIn("merchant_not_allowed", d.blocks)
 
     def test_first_time_merchant_needs_extra_confirm(self):
         d = self.decide()
@@ -197,7 +187,7 @@ class Evaluate(Base):
 
     def test_over_order_limit(self):
         self.hist.add(self.rec(rid="a", at=K.NOW - 86400 * 2))
-        d = self.decide(policy=P.Policy(P.Limits(per_order_paise=10000), [K.ORIGIN]))
+        d = self.decide(policy=P.Policy(P.Limits(per_order_paise=10000)))
         self.assertEqual(d.extra_confirms, (P.OVER_ORDER_LIMIT,))
         self.assertTrue(d.allowed)
 
@@ -213,7 +203,7 @@ class Evaluate(Base):
 
     def test_hard_limits_block(self):
         self.hist.add(self.rec(rid="a", at=K.NOW - 86400 * 2))
-        d = self.decide(policy=P.Policy(P.Limits(per_order_paise=5000, hard_per_order_paise=12000), [K.ORIGIN]))
+        d = self.decide(policy=P.Policy(P.Limits(per_order_paise=5000, hard_per_order_paise=12000)))
         self.assertFalse(d.allowed)
         self.assertIn("over_hard_order_limit", d.blocks)
 
@@ -259,10 +249,9 @@ class Evaluate(Base):
     def test_from_settings(self):
         from wallet.config import Settings
         s = Settings()
-        s.per_order_limit, s.per_day_limit, s.merchant_allowlist = 500.0, 1500.5, ["shop.test"]
+        s.per_order_limit, s.per_day_limit = 500.0, 1500.5
         p = P.Policy.from_settings(s)
         self.assertEqual((p.limits.per_order_paise, p.limits.per_day_paise), (50000, 150050))
-        self.assertTrue(p.merchant_allowed(K.ORIGIN))
 
 
 class RepeatFromHistory(Base):

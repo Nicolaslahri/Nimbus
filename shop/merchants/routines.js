@@ -212,6 +212,35 @@
   // A bare "ADD", "+" or "-" is a control whatever tag the site gave it (many shops use a plain div with a click handler).
   const ACT_TEXT = /^(add( to (cart|bag|basket))?|\+|\u2212|\u2013|-|plus|minus)$/i;
   const SECRETISH = /[0-9][0-9 \-]{8,}[0-9]|\b(?:cvv|cvc|otp|pin|password|passwd)\b/i;
+  // A product photo address: src, else data-src; https only, bounded. Same as _img_url in engine.py.
+  function imgUrl(doc, n) {
+    for (const attr of ["src", "data-src"]) {
+      const raw = (n.getAttribute(attr) || "").trim();
+      if (!raw || raw.length > 400) continue;
+      try {
+        const u = new URL(raw, doc.location.href);
+        if (u.protocol === "https:" && u.host && !u.username && !u.password && u.href.length <= 400 && !/\s/.test(u.href)) return u.href;
+      } catch (e) {}
+    }
+    return "";
+  }
+  // The product photo of a control: the first visible image inside it, else the one visible image of the nearest card around it
+  // (up to two levels up; a container with several images or more than three controls is a list, not a card). Generic: no site selectors.
+  function imageOf(doc, n) {
+    let node = n;
+    for (let depth = 0; depth < 4; depth++) {
+      if (!node || node.nodeType !== 1 || node.tagName.toLowerCase() === "body" || node.tagName.toLowerCase() === "html") return "";
+      const imgs = Array.from(node.querySelectorAll("img")).filter(visible);
+      if (imgs.length) {
+        if (depth === 0) { for (const i of imgs) { const u = imgUrl(doc, i); if (u) return u; } return ""; }
+        if (imgs.length !== 1 || depth > 2) return "";
+        const ctl = Array.from(node.querySelectorAll(STRONG)).filter(visible);
+        return ctl.length <= 3 ? imgUrl(doc, imgs[0]) : "";      // a card holds a link and an ADD; a list holds many cards
+      }
+      node = node.parentElement;
+    }
+    return "";
+  }
   function elementsOp(doc, spec) {
     const payRe = re(spec.pay_re), advRe = re(spec.advance_re), advDeny = re(spec.advance_deny);
     const rows = [], rowOf = new Map();
@@ -250,6 +279,7 @@
         let o = ""; try { const u = new URL(n.getAttribute("href") || "", doc.location.href); if (u.protocol === "http:" || u.protocol === "https:") o = u.origin.toLowerCase(); } catch (e) {}
         row.href_origin = o;
       }
+      if (kind === "link" || kind === "button") row.image = imageOf(doc, n);
       rows.push(row);
       if (rows.length >= Math.min(spec.max === undefined ? 80 : spec.max, 120)) break;
     }

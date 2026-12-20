@@ -261,6 +261,7 @@ function fromCard(d, ui) {
 }
 
 // ---------------------------------------------------------------- state that is not a card
+function coverUrl(v) { var u = str(v); return /^https:\/\/[^\s"'<>]{4,400}$/.test(u) ? u : "" }
 function orderBeat(c) {
     var lines = (c.lines || []).map(function (l) { return { name: (num(l.qty) > 1 ? l.qty + " × " : "") + str(l.name), amount: money(l.line_total, c.currency) } })
     var fees = (c.fees || []).map(function (f) { return { name: str(f.label), amount: money(f.amount, c.currency) } })
@@ -272,7 +273,7 @@ function orderBeat(c) {
     var expSec = num(c.exp) > 0 ? num(c.exp) : 0
     var b = mk("an-order-to-confirm", PANELS, { scene: "pay", label: blocked ? "Nimbus stopped this order" : "Order from " + str(c.merchant) + "?", panel: "order",
         panelData: { lines: lines.concat(fees, off), total: total, deliver: str(c.address_display), pay: str(c.payment_hint), arrives: str(c.slot_or_eta), notes: blocked ? findings.slice(0, 3).map(function (f) { return str(f.detail) }) : reasons },
-        sub: "", needsAnswer: true, exclusive: false })
+        sub: "", cover: coverUrl(c.image), needsAnswer: true, exclusive: false })
     if (expSec > 0) b.countdown = { end: expSec, total: 120, text: "Expires in" }
     var review = /^https?:\/\//.test(str(c.origin)) ? [card("Review cart", "open", str(c.origin))] : []     // the shop's own page, to look at the cart
     var cancel = ax("Cancel", "cart_stop")

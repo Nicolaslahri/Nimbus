@@ -110,7 +110,7 @@ Since the wallet and ordering features Nimbus can also hold your passwords and c
    extension, for the real origin of the frame, after a one-time authorization.
 3. A purchase needs a yes from you, on this computer, for the exact total shown. A phone, the MCP server or any remote
    client cannot give it (unless you turned on `remote_pay_yes`, which is off by default; even then the extra confirmations for a purchase over
-   your per-order limit, a first order from a shop, or a shop off your allow-list still need this computer).
+   your per-order limit, or a first order from a shop still need this computer).
 4. You do the OTP, 3-D Secure, UPI approval and CAPTCHA yourself. Nimbus does not read them and does not try to
    get around them.
 5. If anything differs between what you confirmed and what the page shows when Pay would be pressed, nothing is bought.
@@ -187,8 +187,7 @@ typed text goes into a step event for such a field it is replaced by bullets.
   is a known gap to close in those components.
 - If an extension build fails to mask a field in its page state, the daemon briefly holds that value in memory before it
   masks it for the model. The extension and the daemon both mask; neither is a proof against the other's bug.
-- Merchant sites change. Page readers can go out of date, and Nimbus then stops rather than guesses. A merchant's terms may
-  forbid automated ordering; see `docs/ordering.md`.
+- Merchant sites change. Page readers can go out of date, and Nimbus then stops rather than guesses.
 - Screenshots are pixels. The extension draws card-number, security-code, one-time-code and password boxes as bullets
   (a user-origin stylesheet the page cannot remove), but a field with an unusual name and no `autocomplete`, a secret
   shown as plain page text, and anything in another application are not hidden. Redaction cannot reach into an image.

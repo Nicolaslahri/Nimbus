@@ -45,6 +45,14 @@ _WHAT = {
     "intent_changed": ("the order changed while I was working", "ask me again"),
     "payment_failed": ("the payment did not go through", "try again, or pay in the shop yourself"),
     "too_many_cards": ("the cart kept changing", "have a look at the cart in your browser"),
+    "no_pick": ("no product was picked", "ask me again and say which one you want"),
+    "pick_not_offered": ("the product picked was not one of the options I showed", "ask me again"),
+    "total_unreadable": ("I could not read the total on the page", "open the cart in your browser and check it yourself"),
+    "history_unreadable": ("the order history could not be read", "try again in a moment"),
+    "over_hard_order_limit": ("this is over the highest amount you allow for one order", "raise the limit in the wallet settings or order less"),
+    "over_hard_day_limit": ("this would pass the highest amount you allow in a day", "raise the limit in the wallet settings"),
+    "snapshot_changed": ("the cart changed while I was checking it", "ask me again"),
+    "user_declined": ("you said no", "nothing was charged"),
 }
 
 
@@ -79,3 +87,23 @@ def sentence(result: FlowResult, merchant: str = "") -> str:
     at = f" while {step}" if step and step not in ("waiting for you",) else ""
     tail = "Nothing was bought" if result.status in ("failed", "blocked") else ""
     return f"I stopped{shop}{at}: {what}. {tail + '; ' if tail else ''}{todo}.".replace("; .", ".")
+
+
+TITLE_STOPPED = "Order stopped"
+TITLE_PAYMENT = "Payment did not complete"
+
+# Reasons that can only happen once Pay was pressed. Every other failure ends before any payment was attempted.
+_PAYMENT_REASONS = frozenset({"payment_failed"})
+
+
+def title(result: FlowResult) -> str:
+    """Card title for an order that did not place. "Payment did not complete" only when a payment was really attempted;
+    a failure before payment (page, search, cart, verify) is "Order stopped"."""
+    if result.status == "cancelled":
+        return "Stopped"
+    if result.status == "unconfirmed":
+        return "Not sure it went through"
+    r = re.sub(r"^driver:", "", str(result.reason or ""))
+    if r in _PAYMENT_REASONS or result.state in ("pay", "handoff", "result", "record"):
+        return TITLE_PAYMENT
+    return TITLE_STOPPED

@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from typing import Any, Iterable, Mapping, Optional, Sequence
 
+from .choice import clean_image_url
 from .intent import (FrozenIntent, ItemSpec, OrderIntent, UNIT_RE, clean_text, extract_units, format_money, to_paise)
 
 # ---------------------------------------------------------------- thresholds (explicit, tested)
@@ -410,6 +411,7 @@ class Candidate:
     unit_price_paise: int
     unit_text: str = ""
     in_stock: bool = True
+    image: str = ""                          # the product's own photo address from the page (https only), for the orb's cover
 
 
 def parse_candidates(raw: Any, limit: int = 30) -> tuple[Candidate, ...]:
@@ -424,7 +426,8 @@ def parse_candidates(raw: Any, limit: int = 30) -> tuple[Candidate, ...]:
         price = to_paise(r.get("price"))
         if not title or price is None or price < 0:
             continue
-        out.append(Candidate(clean_text(r.get("id"), 64), title, price, clean_text(r.get("unit"), 30), bool(r.get("in_stock", True))))
+        out.append(Candidate(clean_text(r.get("id"), 64), title, price, clean_text(r.get("unit"), 30), bool(r.get("in_stock", True)),
+                             clean_image_url(r.get("image"))))
     return tuple(out)
 
 
@@ -435,6 +438,7 @@ class PickedProduct:
     title: str
     unit_price_paise: int
     quantity: int
+    image: str = ""
 
 
 @dataclass(frozen=True)
