@@ -63,7 +63,7 @@ def main():
         for _ in range(40):
             h.exec("root.bloomStageForTests().step(1/30)"); h.pump(8)
         c = h.orb_centre()
-        h.snap(os.path.join(a.out, "%02d_%s.png" % (i, name)), (max(0, c[0] - 560), max(0, c[1] - 330), 1120, 460))
+        h.snap(os.path.join(a.out, "%02d_%s.png" % (i, name)), (max(0, c[0] - 360), max(0, c[1] - 330), 1500, 460))
         print(name, h.run("root.bloomStageForTests().beatId"))
     print("warnings:", H.WARNINGS[:10])
     h.close()

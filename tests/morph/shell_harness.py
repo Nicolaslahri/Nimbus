@@ -160,8 +160,9 @@ class Harness:
 
     def snap(self, path, rect=None):
         img = self.view.grabWindow()
-        if rect:
-            img = img.copy(*[int(v) for v in rect])
+        if rect:   # rect is in logical pixels; the grab is in device pixels (QT_SCALE_FACTOR)
+            r = self.view.devicePixelRatio()
+            img = img.copy(*[int(v * r) for v in rect])
         img.save(path)
         return img
 
