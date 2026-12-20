@@ -160,6 +160,8 @@ def route(text: str, *, sync: bool = False, done=None) -> bool:
                     threading.Thread(target=live.start, args=(spec.id,), name=f"camera-start-{spec.id}", daemon=True).start()
             _finish(done, True)
             return True
+    if not feat.registry:   # boot only discovers when something was already on: a feature turned on later must still match
+        feat.discover()
     hit = feat.match_phrase(t)
     if hit is None:
         return False
