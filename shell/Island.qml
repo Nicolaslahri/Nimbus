@@ -35,7 +35,10 @@ PanelWindow {
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.namespace: "nimbus-island"
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
-    mask: Region { item: pills; Region { item: openCard } Region { item: bgCard } Region { item: cameraCard } Region { item: presenceCard } }
+    // only what is on screen takes clicks: a hidden card's area must not swallow clicks meant for the window below
+    mask: Region { item: pills
+        Region { item: openCard.visible ? openCard : null } Region { item: bgCard.visible ? bgCard : null }
+        Region { item: cameraCard.visible ? cameraCard : null } Region { item: presenceCard.visible ? presenceCard : null } }
 
     property real now: Date.now() / 1000
     Timer { running: island.visible; interval: 250; repeat: true; onTriggered: island.now = Date.now() / 1000 }

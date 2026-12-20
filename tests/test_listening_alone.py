@@ -93,3 +93,21 @@ class LexicalNeverSilent(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AloneCommandActs(unittest.TestCase):
+    """Owner report 2026-12-20: clear commands said alone were asked back or dropped ("Open YouTube" p 0.57)."""
+
+    def test_clear_command_alone_acts(self):
+        from voice.listening.addressee import Addressee
+        from voice.listening import core as C
+        from voice.listening.core import Verdict, Mode
+        from tests import test_listening_addressee as TA
+        d, _ = TA.run("open youtube", {"lex.cmd": 0.5, "asr.avg_logprob": -0.4})
+        self.assertEqual(d.verdict, Verdict.ACT)
+
+    def test_command_with_media_still_asks(self):
+        from voice.listening.core import Verdict
+        from tests import test_listening_addressee as TA
+        d, _ = TA.run("open youtube", {"lex.cmd": 0.5, "asr.avg_logprob": -0.4, "ctx.media": 1.0})
+        self.assertNotEqual(d.verdict, Verdict.ACT)

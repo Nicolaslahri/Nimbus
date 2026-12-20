@@ -68,6 +68,7 @@ DEFAULT_WEIGHTS: dict[str, float] = {
 WAKE_TEXT_MIN = 0.7
 CMD_MIN = 0.5
 HALL_MAX_FOR_ACT = 0.5
+ALONE_ACT = 0.45           # when nothing else is talking, a likely command acts instead of asking back
 TTS_ECHO_MIN = 0.7
 PLAY_CORR_MIN = 0.75
 SPK_LOW = 0.40
@@ -325,6 +326,17 @@ class Addressee(StageBase):
             f.setdefault("asr.nwords", float(len(_words(tr.text))))
 
     # -- thresholds -----------------------------------------------------
+    @staticmethod
+    def _alone(feats: dict, ev) -> bool:
+        """Nothing else seems to be talking: no media, call or game, not our own TTS or a playback echo, not clearly
+        addressed to someone else. Then the user is almost certainly talking to us."""
+        g = feats.get
+        if getattr(ev, "mode", None) in (Mode.MEDIA, Mode.GAME, Mode.CALL):
+            return False
+        return (not (g("ctx.media") or 0.0) and not (g("ctx.call") or 0.0) and not (g("ctx.game") or 0.0)
+                and (g("tts.overlap") or 0.0) < 0.3 and (g("play.corr") or 0.0) < 0.5
+                and (g("lex.other_addressee") or 0.0) < 0.5 and (g("hall.p") or 0.0) < HALL_MAX_FOR_ACT)
+
     def thresholds(self, mode: Mode, followup_open: bool) -> tuple[float, float]:
         a = self._cfg.addressee
         act = a.followup_act if followup_open else a.act
@@ -471,6 +483,11 @@ class Addressee(StageBase):
 
         # 3/4. fusion + thresholds ------------------------------------
         act, ask = self.thresholds(ev.mode, fo)
+        if self._alone(feats, ev) and (feats.get("lex.cmd") or 0.0) >= 0.5 and (feats.get("lex.question") or 0.0) < 0.5 \
+                and (feats.get("lex.continuation") or 0.0) < 0.3 \
+                and (feats.get("lex.incomplete") or 0.0) < 0.7 and not (feats.get("spk.sim") is not None and
+                                                                      feats.get("spk.sim") < SPK_LOW):
+            act = min(act, ALONE_ACT)   # a clear command with nothing else talking acts; chatter keeps the normal bar
         if p >= act:
             verdict = Verdict.ACT
         elif p >= ask:

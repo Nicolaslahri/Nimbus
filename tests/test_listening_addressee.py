@@ -127,7 +127,7 @@ class Scenarios(unittest.TestCase):
 
     def test_ask_band(self):
         # logit = -1 + 2*0.7 + 1*clip(-0.2+1,..,.5)=0.5 -> 0.9 ; tune via cmd
-        d, _ = run("play something nice", {"lex.cmd": 0.5, "asr.avg_logprob": -0.4})
+        d, _ = run("play something nice", {"lex.cmd": 0.45, "asr.avg_logprob": -0.4})  # below the alone-command bar (0.5), so it stays in the ask band
         self.assertGreaterEqual(d.p, 0.40)
         self.assertLess(d.p, 0.70)
         self.assertEqual(d.verdict, Verdict.ASK)
@@ -388,7 +388,7 @@ class Explain(unittest.TestCase):
         self.assertIn("push-to-talk", a.explain(d))
         d, a = run("stop", {"barge.word": 1.0}, conv=ConvState(tts_active=True))
         self.assertTrue(a.explain(d).startswith("interrupted:"))
-        d, a = run("play something nice", {"lex.cmd": 0.5, "asr.avg_logprob": -0.4})
+        d, a = run("play something nice", {"lex.cmd": 0.45, "asr.avg_logprob": -0.4})  # below the alone-command bar (0.5), so it stays in the ask band
         self.assertTrue(a.explain(d).startswith("asked back:"))
         d, a = run("thanks for watching", {"hall.p": 0.95})
         self.assertIn("hallucination", a.explain(d))
