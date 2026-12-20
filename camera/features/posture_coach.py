@@ -276,7 +276,8 @@ class Coach:
 
     def _nudge(self, kind: str) -> None:
         _mem.nudges += 1
-        self.ctx.card({"type": "break", "icon": "self_improvement", "title": TITLE, "text": COPY[kind], "buttons": BUTTONS})
+        self.ctx.card({"type": "break", "icon": "self_improvement", "title": TITLE, "text": COPY[kind], "buttons": BUTTONS,
+                       "posture": kind})
         if _mem.voice:
             self.ctx.say(COPY[kind])
 

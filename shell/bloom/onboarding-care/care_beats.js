@@ -27,9 +27,14 @@ function fromCard(d, now) {
     var t = str(d.type), kind = str(d.kind)
     if (t === "break") {      // the posture coach's "time for a break" card
         var bs = d.buttons || []
-        var acts = bs.map(function (b) { return btn(str(b.label), str(b.what)) })
+        // the design's Stretch / Eye break states say "Later" for the snooze button
+        var acts = bs.map(function (b) { return btn(/^snooze/i.test(str(b.label)) ? "Later" : str(b.label), str(b.what)) })
         if (acts.length === 0) acts = [btn("Done", "posture_done")]
-        return mk("take-a-break", { label: "Break", text: str(d.text), glyph: "cup", acts: acts, needsAnswer: false })
+        // the posture coach's own card (leaning / slouching / sitting too long) shows the stretching figure, not a coffee cup
+        var pk = str(d.posture), posture = pk !== "" || str(d.icon) === "self_improvement" || /posture/i.test(str(d.title))
+        var glyph = !posture ? "cup" : (pk === "eyes" ? "eye" : "stretch")
+        return mk(!posture ? "take-a-break" : (pk === "eyes" ? "eye-break" : "stretch-and-posture"), { label: !posture ? "Break" : (pk === "eyes" ? "Eye break" : "Stretch"), text: str(d.text), glyph: glyph,
+                                    acts: acts, needsAnswer: false })
     }
     if (t !== "info" || (kind !== "water" && kind !== "eye" && kind !== "stretch")) return null
     var later = d.snooze_left === false ? "Skip" : "Later"      // a second "later" is a skip (breaks.py), so say so

@@ -318,7 +318,8 @@ class Care(unittest.TestCase):
         self.assertEqual((self.beat()["id"], self.beat()["glyph"]), ("stretch-and-posture", "stretch"))
         self.card({"type": "break", "title": "Posture coach", "text": "A stretch might help.", "buttons": [{"label": "Snooze 30 min", "what": "posture_snooze"}, {"label": "Done", "what": "posture_done"}]})
         b = self.beat()
-        self.assertEqual((b["id"], b["glyph"], b["acts"]), ("take-a-break", "cup", ["Snooze 30 min", "Done"]))
+        # the posture coach uses the design's "Stretch and posture" state (stretch figure, Later / Done), not the cup
+        self.assertEqual((b["id"], b["glyph"], b["acts"]), ("stretch-and-posture", "stretch", ["Later", "Done"]))
         self.card({"type": "ring", "kind": "reminder", "id": "r1", "label": "Call the dentist.", "snooze": True})
         b = self.beat()
         self.assertEqual((b["id"], b["glyph"], b["acts"]), ("reminder", "bell", ["Snooze 10 min", "Done"]))
