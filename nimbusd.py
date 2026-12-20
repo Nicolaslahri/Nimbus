@@ -4390,6 +4390,12 @@ class PayApprovals:
         return (hmac.compare_digest(rec[1], str(cart_hash)) and rec[2] == str(origin)
                 and rec[3] in (None, tab) and rec[4] in (None, frame))
 
+    def pending(self) -> bool:
+        """A confirmed payment approval that has not expired or been used yet."""
+        with self._mu:
+            now = self._clock()
+            return any(v[0] > now for v in self._t.values())
+
     def revoke_all(self) -> None:
         with self._mu:
             self._t.clear()
@@ -4443,13 +4449,15 @@ def _wallet_service_pids() -> list:
         pass
     if not out and os.path.isdir("/proc"):
         me = os.getuid() if hasattr(os, "getuid") else None
+        here = os.path.realpath(os.path.dirname(os.path.abspath(__file__)))
         for name in os.listdir("/proc"):
             if not name.isdigit() or int(name) == os.getpid():
                 continue
             try:
                 with open(f"/proc/{name}/cmdline", "rb") as f:
                     argv = f.read().split(b"\0")
-                if b"-m" in argv and b"wallet.service" in argv and os.stat(f"/proc/{name}").st_uid == me:
+                if b"-m" in argv and b"wallet.service" in argv and os.stat(f"/proc/{name}").st_uid == me \
+                        and os.path.realpath(f"/proc/{name}/cwd") == here:   # not another checkout's or test instance's service
                     out.append(int(name))
             except OSError:
                 continue
@@ -9214,7 +9222,7 @@ class Daemon:
             except Exception:  # noqa: BLE001
                 log_error("camera boot")
         self.wallet = WalletLink()
-        self.wallet.busy = lambda: self.shop.busy() or bool(self.pay_approvals._t)
+        self.wallet.busy = lambda: self.shop.busy() or self.pay_approvals.pending()
         self.pay_approvals = PayApprovals()
         self.ledger = DayLedger(os.path.join(os.path.dirname(CONFIG), "direct-orders.json"))
         self.shop = ShopLink(self)

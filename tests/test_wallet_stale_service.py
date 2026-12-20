@@ -113,5 +113,25 @@ class CodeVersion(unittest.TestCase):
         self.assertEqual(CODE_VERSION, version.code_version())
 
 
+
+class ApprovalsAndPids(unittest.TestCase):
+    def test_expired_approval_is_not_busy(self):
+        t = [0.0]
+        a = nimbusd.PayApprovals(clock=lambda: t[0], ttl=10.0)
+        self.assertFalse(a.pending())
+        a.mint("h", "https://x")
+        self.assertTrue(a.pending())
+        t[0] = 11.0
+        self.assertFalse(a.pending())   # expired and never consumed: must not block a restart forever
+
+    def test_scan_only_finds_service_of_this_checkout(self):
+        with mock.patch.object(nimbusd.os, "listdir", return_value=["4242"]), \
+             mock.patch("wallet.config.runtime_dir", return_value=tempfile.mkdtemp()), \
+             mock.patch.object(nimbusd.os.path, "isdir", return_value=True), \
+             mock.patch.object(nimbusd.os, "stat", return_value=mock.Mock(st_uid=os.getuid())), \
+             mock.patch.object(nimbusd.os.path, "realpath", side_effect=lambda p: "/elsewhere" if p.endswith("/cwd") else p), \
+             mock.patch("builtins.open", mock.mock_open(read_data=b"python3\0-m\0wallet.service\0")):
+            self.assertEqual(nimbusd._wallet_service_pids(), [])
+
 if __name__ == "__main__":
     unittest.main()
