@@ -1,0 +1,530 @@
+# phrase<TAB>expected command name. Rows whose command is not registered yet are skipped by tests/test_ae_phrases.py
+go to 2 seconds	ae_go_to_time
+go to 5s	ae_go_to_time
+jump to 10 seconds	ae_go_to_time
+go to 1:30	ae_go_to_time
+jump to 0:45	ae_go_to_time
+go to 500 ms	ae_go_to_time
+set the playhead to 3 seconds	ae_go_to_time
+seek to 12 s	ae_go_to_time
+scrub to 4 seconds	ae_go_to_time
+go to frame 48	ae_go_to_frame
+jump to frame 120	ae_go_to_frame
+frame 12	ae_go_to_frame
+set the playhead to frame 7	ae_go_to_frame
+seek to frame 300	ae_go_to_frame
+go to the start	ae_go_to_edge
+go to the end	ae_go_to_edge
+jump to the beginning	ae_go_to_edge
+go to start	ae_go_to_edge
+go to the top	ae_go_to_edge
+jump to the end of the comp	ae_go_to_edge
+go to the work area end	ae_go_to_edge
+go to the work area start	ae_go_to_edge
+rewind	ae_go_to_edge
+go home	ae_go_to_edge
+forward 10 frames	ae_step_time
+back 1 second	ae_step_time
+go back 2 seconds	ae_step_time
+skip ahead 5 seconds	ae_step_time
+step forward	ae_step_time
+step back	ae_step_time
+next frame	ae_step_time
+previous frame	ae_step_time
+forward 1 frame	ae_step_time
+back 5 frames	ae_step_time
+go forward 3 seconds	ae_step_time
+nudge forward 2 frames	ae_step_time
+back a second	ae_step_time
+go forward one frame	ae_step_time
+frame forward	ae_step_time
+one frame back	ae_step_time
+go to the in point of this layer	ae_go_to_layer_point
+jump to the out point	ae_go_to_layer_point
+go to the layer in point	ae_go_to_layer_point
+go to the start of this layer	ae_go_to_layer_point
+go to the end of the selected layer	ae_go_to_layer_point
+go to the in point of layer 3	ae_go_to_layer_point
+go to in point	ae_go_to_layer_point
+jump to the layer out	ae_go_to_layer_point
+next keyframe	ae_next_keyframe
+previous keyframe	ae_next_keyframe
+go to the next keyframe	ae_next_keyframe
+prev keyframe	ae_next_keyframe
+jump to the previous keyframe	ae_next_keyframe
+next key	ae_next_keyframe
+go to previous key	ae_next_keyframe
+next marker	ae_next_marker
+previous marker	ae_next_marker
+go to the next marker	ae_next_marker
+jump to the previous marker	ae_next_marker
+prev marker	ae_next_marker
+set work area start here	ae_work_area_edge
+work area end here	ae_work_area_edge
+set the work area end	ae_work_area_edge
+set the work area start to the playhead	ae_work_area_edge
+work area start	ae_work_area_edge
+move the work area end here	ae_work_area_edge
+set work area in here	ae_work_area_edge
+set the in point of the work area	ae_work_area_edge
+work area to this layer	ae_work_area_layer
+set the work area to the selected layers	ae_work_area_layer
+fit the work area to this layer	ae_work_area_layer
+work area to the selected layer	ae_work_area_layer
+snap work area to that layer	ae_work_area_layer
+work area to the whole comp	ae_work_area_comp
+reset the work area	ae_work_area_comp
+set the work area to the entire comp	ae_work_area_comp
+work area to the comp	ae_work_area_comp
+reset work area	ae_work_area_comp
+work area to the full composition	ae_work_area_comp
+add a marker	ae_add_marker
+add a marker called beat	ae_add_marker
+add a comp marker	ae_add_marker
+drop a marker here	ae_add_marker
+add a marker named drop on this layer	ae_add_marker
+mark here	ae_add_marker
+add marker	ae_add_marker
+put a marker here	ae_add_marker
+add a layer marker called intro	ae_add_marker
+add a marker saying chorus	ae_add_marker
+place a marker called cut on the comp	ae_add_marker
+create a marker now	ae_add_marker
+mark this spot	ae_add_marker
+add another marker	ae_add_marker
+scale to 80 percent	ae_q_scale_to
+scale it to 120	ae_q_scale_to
+set the scale to 50%	ae_q_scale_to
+scale to 100	ae_q_scale_to
+resize it to 75 percent	ae_q_scale_to
+scale these to 60	ae_q_scale_to
+scale 90 percent	ae_q_scale_to
+size to 25	ae_q_scale_to
+bigger	ae_q_bigger
+make it bigger	ae_q_bigger
+make it a bit bigger	ae_q_bigger
+make it 10 percent bigger	ae_q_bigger
+grow it	ae_q_bigger
+enlarge this	ae_q_bigger
+bigger by 15 percent	ae_q_bigger
+make them a little bigger	ae_q_bigger
+larger	ae_q_bigger
+scale up	ae_q_bigger
+smaller	ae_q_smaller
+make it smaller	ae_q_smaller
+make it a little smaller	ae_q_smaller
+shrink it by 25 percent	ae_q_smaller
+shrink it	ae_q_smaller
+scale down	ae_q_smaller
+make them smaller	ae_q_smaller
+slightly smaller	ae_q_smaller
+make it 20 percent smaller	ae_q_smaller
+move left 50 pixels	ae_q_move
+move up 20 px	ae_q_move
+nudge it down	ae_q_move
+shift right by 5	ae_q_move
+nudge left	ae_q_move
+push it up 30 pixels	ae_q_move
+move them right 100	ae_q_move
+shift this down 12 pixels	ae_q_move
+rotate 15 degrees	ae_q_rotate
+rotate it by 30	ae_q_rotate
+rotate 10 degrees counterclockwise	ae_q_rotate
+rotate 90 degrees clockwise	ae_q_rotate
+rotate it 20 degrees left	ae_q_rotate
+rotate -15	ae_q_rotate
+rotate this 45	ae_q_rotate
+rotate minus 10 degrees	ae_q_rotate
+rotate by 5 degrees	ae_q_rotate
+rotate to 45 degrees	ae_q_rotate_to
+set the rotation to 0	ae_q_rotate_to
+rotation 90	ae_q_rotate_to
+rotate it to 180	ae_q_rotate_to
+set rotation to 30 degrees	ae_q_rotate_to
+opacity 50	ae_q_opacity
+set opacity to 30 percent	ae_q_opacity
+opacity to 100%	ae_q_opacity
+25 percent opacity	ae_q_opacity
+set the opacity 80	ae_q_opacity
+opacity 0	ae_q_opacity
+opacity to 75 percent	ae_q_opacity
+flip horizontal	ae_q_flip
+flip it vertically	ae_q_flip
+flip this	ae_q_flip
+flip	ae_q_flip
+flip horizontally	ae_q_flip
+flip vertical	ae_q_flip
+flip the selected layers	ae_q_flip
+reset transform	ae_q_reset_transform
+reset the transform	ae_q_reset_transform
+reset transforms	ae_q_reset_transform
+reset the layer transform	ae_q_reset_transform
+reset the transform on this	ae_q_reset_transform
+select all	ae_q_select_all
+select all layers	ae_q_select_all
+select everything	ae_q_select_all
+deselect	ae_q_deselect
+deselect all	ae_q_deselect
+clear the selection	ae_q_deselect
+unselect	ae_q_deselect
+deselect everything	ae_q_deselect
+select next layer	ae_q_select_next
+select the previous layer	ae_q_select_next
+select the layer below	ae_q_select_next
+next layer	ae_q_select_next
+select the layer above	ae_q_select_next
+previous layer	ae_q_select_next
+play	ae_q_play
+play the comp	ae_q_play
+start playing	ae_q_play
+play it	ae_q_play
+play preview	ae_q_play
+stop	ae_q_stop
+pause	ae_q_stop
+stop playback	ae_q_stop
+stop playing	ae_q_stop
+preview from start	ae_q_preview_start
+play from the beginning	ae_q_preview_start
+ram preview	ae_q_preview_start
+preview from the top	ae_q_preview_start
+preview the comp	ae_q_preview_start
+play from the start	ae_q_preview_start
+save	ae_q_save
+save the project	ae_q_save
+save it	ae_q_save
+save project	ae_q_save
+save my work	ae_q_save
+save a copy	ae_q_save_copy
+make a backup	ae_q_save_copy
+back up the project	ae_q_save_copy
+take a snapshot	ae_q_save_copy
+save a backup	ae_q_save_copy
+save a snapshot	ae_q_save_copy
+undo	ae_q_undo
+undo once	ae_q_undo
+redo	ae_q_redo
+redo once	ae_q_redo
+half resolution	ae_q_resolution
+full resolution	ae_q_resolution
+quarter res	ae_q_resolution
+third res	ae_q_resolution
+set the resolution to half	ae_q_resolution
+full res	ae_q_resolution
+switch to quarter resolution	ae_q_resolution
+half res	ae_q_resolution
+set resolution to full	ae_q_resolution
+toggle motion blur	ae_q_motion_blur
+comp motion blur on	ae_q_motion_blur
+turn off the comp motion blur	ae_q_motion_blur
+toggle the comp motion blur	ae_q_motion_blur
+turn comp motion blur off	ae_q_motion_blur
+comp motion blur off	ae_q_motion_blur
+make it fast	ae_q_fast
+draft quality	ae_q_fast
+fast preview	ae_q_fast
+make it quick	ae_q_fast
+speed up the preview	ae_q_fast
+make the preview faster	ae_q_fast
+full quality	ae_q_full_quality
+back to full quality	ae_q_full_quality
+restore quality	ae_q_full_quality
+reset quality	ae_q_full_quality
+purge memory	ae_q_purge
+clear the cache	ae_q_purge
+free up memory	ae_q_purge
+purge	ae_q_purge
+purge the cache	ae_q_purge
+empty the cache	ae_q_purge
+clear memory	ae_q_purge
+purge all memory and cache	ae_q_purge
+again	ae_repeat_again
+do that again	ae_repeat_again
+repeat that	ae_repeat_again
+once more	ae_repeat_again
+one more time	ae_repeat_again
+repeat	ae_repeat_again
+same again	ae_repeat_again
+do it again	ae_repeat_again
+do the same again	ae_repeat_again
+repeat it	ae_repeat_again
+a bit more	ae_repeat_more
+a little more	ae_repeat_more
+more	ae_repeat_more
+a lot more	ae_repeat_more
+slightly more	ae_repeat_more
+a touch more	ae_repeat_more
+much more	ae_repeat_more
+a bit less	ae_repeat_less
+a little less	ae_repeat_less
+less	ae_repeat_less
+a lot less	ae_repeat_less
+slightly less	ae_repeat_less
+a touch less	ae_repeat_less
+much less	ae_repeat_less
+same on the next layer	ae_repeat_next_layer
+do that on the previous layer	ae_repeat_next_layer
+same for the layer below	ae_repeat_next_layer
+do that to the next layer	ae_repeat_next_layer
+same on the layer above	ae_repeat_next_layer
+repeat that on the next layer	ae_repeat_next_layer
+do that to all selected	ae_repeat_all
+same on all text layers	ae_repeat_all
+do that to all text layers	ae_repeat_all
+repeat that on every layer	ae_repeat_all
+same on all selected layers	ae_repeat_all
+do that to everything	ae_repeat_all
+do that to the selected layers	ae_repeat_all
+same on all shape layers	ae_repeat_all
+link this to a slider	ae_expr_slider
+link it to an angle control	ae_expr_slider
+add a slider for this	ae_expr_slider
+posterize expression 12	ae_expr_posterize
+stop motion look	ae_expr_posterize
+remove all effects	ae_fx_remove_all
+copy effects to the other layers	ae_fx_copy
+make the glow stronger	ae_fx_stronger
+make the blur smaller	ae_fx_stronger
+fade in word by word	ae_text_word_by_word
+text ko word by word lao	ae_text_word_by_word
+set blur to 40	ae_fx_set
+set the glow intensity to 2	ae_fx_set
+blur 20	ae_fx_amount
+gaussian blur 15	ae_fx_amount
+fill it red	ae_fx_color
+tint it blue	ae_fx_color
+make it red	ae_shape_recolor
+animate it out	ae_shape_out
+render the work area	ae_render_work_area
+remove the blur	ae_fx_remove
+turn off the glow	ae_fx_toggle
+parent these to a null	ae_layers_null_parent
+in sab ko null se parent karo	ae_layers_null_parent
+make the text bigger	ae_text_size
+make it bold yellow	ae_text_style
+animate the text out	ae_text_out
+render this comp	ae_render
+render this comp as prores	ae_render
+render with alpha	ae_render
+render as mp4	ae_render
+render as png sequence	ae_render
+ye comp render kar do	ae_render
+render all comps	ae_render_all
+render the selected comps	ae_render_selected
+send to media encoder	ae_send_ame
+render status	ae_render_status
+cancel the render	ae_render_cancel
+open the render folder	ae_render_folder
+what effects are on this	ae_fx_list
+list effects	ae_fx_list
+add glow	ae_fx_add
+add a vignette	ae_fx_add
+add drop shadow	ae_fx_add
+add effect cc light rays	ae_fx_add
+isme glow daal do	ae_fx_add
+add a null	ae_layers_add_null
+lower third with name rahul sharma, founder	ae_text_lower_third
+price tag 499 rupees	ae_text_price
+price 499 was 699	ae_text_price
+add a sale badge 30 percent off	ae_text_sale_badge
+which slots does this template have	ae_template_slots
+make 10 videos from this product sheet	ae_ecom_from_sheet
+make a video for each product in products.csv	ae_ecom_from_sheet
+product videos for the first 5 rows	ae_ecom_from_sheet
+har product ka video banao	ae_ecom_from_sheet
+preview product 3	ae_ecom_preview
+render all product videos	ae_ecom_render_all
+delete the product comps	ae_ecom_delete
+centre the anchor point	ae_layers_center_anchor
+make a comp from this	ae_comp_from_selection
+new comp from these clips	ae_comp_from_selection
+new comp from these clips end to end	ae_comp_from_selection
+make all social sizes	ae_make_all_social
+new 9:16 comp	ae_new_comp
+9:16 comp 1080x1920 30 fps	ae_new_comp
+new square comp 10 seconds	ae_new_comp
+reels size ka comp banao	ae_new_comp
+make a vertical version	ae_make_variants
+make reels and square versions	ae_make_variants
+make a square version with blurred background	ae_make_variants
+show safe zones for reels	ae_safe_zones_show
+show safe zones	ae_safe_zones_show
+hide safe zones	ae_safe_zones_hide
+toggle safe zones	ae_safe_zones_toggle
+make the comp 15 seconds	ae_comp_settings_cmd
+set comp to 60 fps	ae_comp_settings_cmd
+trim comp to work area	ae_comp_settings_cmd
+parent this to the logo	ae_layers_parent_to
+unparent	ae_layers_unparent
+unparent these	ae_layers_unparent
+centre this	ae_layers_centre
+center this horizontally	ae_layers_centre
+underline this	ae_shape_underline
+draw an underline under the title	ae_shape_underline
+add a hand drawn underline under the title	ae_shape_underline
+circle this	ae_shape_circle
+circle callout on the product	ae_shape_circle
+isko circle karo	ae_shape_circle
+add an arrow pointing at the logo	ae_shape_arrow
+draw an arrow	ae_shape_arrow
+box behind the text	ae_shape_box
+highlight box	ae_shape_box
+highlight this	ae_shape_box
+add a progress bar	ae_shape_progress
+add a sale badge	ae_shape_badge
+add a starburst	ae_shape_badge
+draw on line	ae_shape_divider
+add a divider	ae_shape_divider
+add a button	ae_shape_button
+add a subscribe button	ae_shape_button
+strike through the old price	ae_shape_strike
+strike through this	ae_shape_strike
+add a check mark	ae_shape_check
+add a tick on the feature	ae_shape_check
+add a cross mark	ae_shape_cross
+call this the logo	ae_alias_set
+this is the product	ae_alias_set
+isko logo bolo	ae_alias_set
+forget the name logo	ae_alias_forget
+easy ease	ae_easy_ease
+ease in	ae_easy_ease
+ease out	ae_easy_ease
+easy ease these keys	ae_easy_ease
+isko ease kar do	ae_easy_ease
+make it snappy	ae_ease_style
+smooth these keys	ae_ease_style
+linear keys	ae_ease_style
+hold keys	ae_ease_style
+fade in over 10 frames	ae_fade
+fade out at the end	ae_fade
+fade this out	ae_fade
+slide in from the left over 1 second	ae_slide
+slide out to the right	ae_slide
+pop in	ae_pop
+bounce in	ae_pop
+overshoot	ae_pop
+scale 0 to 100 in half a second with ease	ae_scale_anim
+rotate 360 in 2 seconds	ae_rotate_anim
+move this 200 pixels up over 20 frames	ae_move_anim
+reverse these keyframes	ae_reverse_keys
+stretch these keys to 2 seconds	ae_stretch_keys
+shift these keys 10 frames later	ae_shift_keys
+delete these keyframes	ae_delete_keys
+add wiggle	ae_expr_wiggle
+wiggle 2 times a second by 30 pixels	ae_expr_wiggle
+wiggle the position	ae_expr_wiggle
+isme wiggle laga do	ae_expr_wiggle
+loop this	ae_expr_loop
+ping pong loop	ae_expr_loop
+loop out	ae_expr_loop
+loop in and out	ae_expr_loop
+make it ping pong	ae_expr_loop
+isme loop laga do	ae_expr_loop
+add bounce	ae_expr_bounce
+make it bounce	ae_expr_bounce
+add inertia	ae_expr_bounce
+make it follow the layer above with a 3 frame delay	ae_expr_follow
+follow the layer above	ae_expr_follow
+spin it	ae_expr_spin
+spin it 180 degrees a second	ae_expr_spin
+keep rotating	ae_expr_spin
+count up from 0 to 499	ae_expr_counter
+count from 0 to 1500 in 3 seconds	ae_expr_counter
+count up from 0 to 100000 in rupees	ae_expr_counter
+remove the expression	ae_expr_remove
+remove expressions from everything	ae_expr_remove
+clear the wiggle	ae_expr_remove
+turn off expressions	ae_expr_toggle
+turn expressions back on	ae_expr_toggle
+disable the expression on this layer	ae_expr_toggle
+bake the expression	ae_expr_bake
+convert the expression to keyframes	ae_expr_bake
+any expression errors	ae_expr_errors
+are there expression errors	ae_expr_errors
+check expressions	ae_expr_errors
+any expression errors in the project	ae_expr_errors
+flicker the opacity	ae_expr_flicker
+add flicker	ae_expr_flicker
+add squash and stretch	ae_expr_squash
+send this clip to after effects	ae_pickup_premiere
+pick up the premiere clip	ae_pickup_premiere
+bring in the clip from premiere	ae_pickup_premiere
+open the premiere selection here	ae_pickup_premiere
+premiere wali clip yahan lao	ae_pickup_premiere
+add an adjustment layer	ae_layers_adjustment
+new solid black	ae_layers_solid
+add a white solid	ae_layers_solid
+precompose	ae_layers_precompose
+precompose these as hero	ae_layers_precompose
+duplicate this	ae_layers_duplicate
+duplicate these 3 times	ae_layers_duplicate
+rename this to title	ae_layers_rename
+move this to the top	ae_layers_move
+move this above the logo	ae_layers_move
+solo this	ae_layers_solo
+unsolo	ae_layers_solo
+hide this	ae_layers_hide
+show this	ae_layers_hide
+lock this	ae_layers_lock
+unlock	ae_layers_lock
+make this shy	ae_layers_shy
+unshy	ae_layers_shy
+turn on motion blur	ae_layers_motion_blur
+make it 3d	ae_layers_3d
+turn off 3d	ae_layers_3d
+make this a guide layer	ae_layers_guide
+turn on collapse transformations	ae_layers_collapse
+set blend mode to multiply	ae_layers_blend
+make this screen	ae_layers_blend
+trim to here	ae_layers_trim
+trim out here	ae_layers_trim
+split here	ae_layers_split
+split this at the playhead	ae_layers_split
+sequence layers	ae_layers_sequence
+sequence layers with a 10 frame overlap	ae_layers_sequence
+sequence layers with a crossfade	ae_layers_sequence
+stagger by 3 frames	ae_layers_stagger
+stagger by 2 frames left to right	ae_layers_stagger
+align left	ae_layers_align
+align right to the comp	ae_layers_align
+align top to selection	ae_layers_align
+distribute horizontally	ae_layers_distribute
+distribute vertically	ae_layers_distribute
+fit to comp	ae_layers_fit
+fit to comp width	ae_layers_fit
+fill the comp	ae_layers_fit
+delete this layer	ae_layers_delete
+send to premiere	ae_send_to_premiere
+send this comp to premiere	ae_send_to_premiere
+premiere me bhej do	ae_send_to_premiere
+render with alpha and put it in premiere	ae_send_to_premiere_alpha
+send to premiere without alpha	ae_send_to_premiere_opaque
+update the premiere render	ae_update_premiere_render
+import this comp into premiere	ae_import_comp_to_premiere
+where did the render go	ae_where_render
+connect to after effects	ae_connect
+check after effects setup	ae_setup_check
+after effects status	ae_setup_check
+what comp is this	ae_what_comp
+which comp is open	ae_what_comp
+what is selected	ae_what_selected
+which layer is selected	ae_which_layer
+kaunsa layer selected hai	ae_which_layer
+list layers	ae_list_layers
+how long is this comp	ae_comp_length
+what time am i at	ae_now_time
+add text hello	ae_text_add
+change the text to hello world	ae_text_change
+typewriter this	ae_text_typewriter
+pop the words in	ae_text_pop
+tracking in	ae_text_tracking
+blur in	ae_text_blur
+wipe by line	ae_text_wipe
+random fade	ae_text_random
+which fonts are missing	ae_text_fonts
+make the line thicker	ae_shape_thicker
+make the line thinner	ae_shape_thicker
+highlight the word free	ae_text_highlight
+select the logo	ae_select_layers
+select all text layers	ae_select_layers
+select layer 3	ae_select_layers
+hinglish examples	hinglish_examples

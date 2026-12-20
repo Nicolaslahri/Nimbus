@@ -1,0 +1,230 @@
+# phrase<TAB>expected canonical English (exact)<TAB>command it must route to ('-' = none yet). Rows whose command is not registered are skipped.
+logo ko bada karo	make the logo bigger	-
+logo ko thoda bada karo	make the logo a bit bigger	-
+isko bada karo	make it bigger	ae_q_bigger
+isko bahut bada kar do	make it much bigger	ae_q_bigger
+isko thoda aur bada karo	make it a bit bigger	ae_q_bigger
+isko 10 percent bada karo	make it 10 percent bigger	ae_q_bigger
+isko chhota karo	make it smaller	ae_q_smaller
+isko thoda chota kar do	make it a bit smaller	ae_q_smaller
+ye layer chhota karo	make this layer smaller	-
+title ko chhota kijiye	make the title smaller	ae_text_size
+logo ko dheere karo	make the logo slower	-
+isko tez karo	make it faster	ae_q_fast
+isko thoda tez karo please	make it a bit faster	-
+animation ko dheere kar do	make the animation slower	-
+isko 2 second me chhota karo	make it smaller over 2 seconds	-
+logo ko do second me bada karo	make the logo bigger over 2 seconds	-
+isko aadha second me bada karo	make it bigger over 0.5 seconds	-
+isko dedh second me dheere karo	make it slower over 1.5 seconds	-
+dhai second me	over 2.5 seconds	-
+teen second baad	after 3 seconds	-
+paanch second tak	for 5 seconds	-
+10 frame aage	forward 10 frames	ae_step_time
+5 frame peeche	back 5 frames	ae_step_time
+2 second aage	forward 2 seconds	ae_step_time
+ek frame aage	forward 1 frame	ae_step_time
+bees frame peeche jao	back 20 frames	ae_step_time
+isko hata do	delete this layer	ae_layers_delete
+isko nikal do	delete this layer	ae_layers_delete
+ye layer hata do	delete this layer	ae_layers_delete
+ye layer delete karo	delete this layer	ae_layers_delete
+logo ko hata do	delete the logo	-
+sab layers hata do	delete all layers	-
+saare layers delete karo	delete all layers	-
+selected layers hatao	delete the selected layers	ae_layers_delete
+expression hata do	remove the expression	ae_expr_remove
+wiggle hata do	remove the wiggle	ae_expr_remove
+glow hata do	remove the glow	ae_fx_remove
+isme glow laga do	add glow	ae_fx_add
+isme glow daal do	add glow	ae_fx_add
+isme blur lagao	add blur	ae_fx_add
+isme wiggle laga do	add wiggle	ae_expr_wiggle
+isme loop daal do	add loop	ae_expr_loop
+isko bounce laga do	add bounce	ae_expr_bounce
+text add karo	add text	-
+ek null banao	make a null	ae_layers_add_null
+naya null banao	make a new null	ae_layers_add_null
+ek naya null banao	make a new null	ae_layers_add_null
+adjustment layer banao	make an adjustment layer	ae_layers_adjustment
+isko duplicate karo	duplicate this	ae_layers_duplicate
+isko duplicate kar do	duplicate this	ae_layers_duplicate
+isko 3 baar duplicate karo	duplicate this 3 times	ae_layers_duplicate
+isko solo karo	solo this	ae_layers_solo
+isko lock karo	lock this	ae_layers_lock
+isko unlock karo	unlock this	ae_layers_lock
+isko hide karo	hide this	ae_layers_hide
+isko chhupa do	hide this	ae_layers_hide
+safe zones chhupa do	hide safe zones	ae_safe_zones_hide
+safe zones dikhao	show safe zones	ae_safe_zones_show
+reels ke liye safe zones dikhao	show safe zones for reels	ae_safe_zones_show
+logo dikhao	show logo	-
+layers dikhao	show layers	ae_list_layers
+isko dikhao	show this	ae_layers_hide
+isko upar le jao	move it up	ae_layers_move
+isko neeche le jao	move it down	ae_layers_move
+isko left le jao	move it left	ae_q_move
+isko right le jao	move it right	ae_q_move
+isko thoda upar karo	nudge it up	ae_q_move
+logo ko neeche le jao	move the logo down	-
+isko 20 pixel left le jao	move it left 20 pixels	ae_q_move
+isko 50 pixel dayen karo	move it right 50 pixels	ae_q_move
+isko bayen le jao	move it left	ae_q_move
+isko 90 degree ghumao	rotate it 90 degrees	ae_q_rotate
+isko 45 degree ghuma do	rotate it 45 degrees	ae_q_rotate
+logo ko ghumao	rotate the logo	-
+isko ghumte raho	keep rotating	ae_expr_spin
+isko ghumata raho	keep rotating	ae_expr_spin
+wapas	undo	ae_q_undo
+wapas karo	undo	ae_q_undo
+ye wapas karo	undo	ae_q_undo
+wapas le lo	undo	ae_q_undo
+pehle jaisa kar do	undo	ae_q_undo
+pehle jaisa	undo	ae_q_undo
+undo karo	undo	ae_q_undo
+ek baar aur	again	ae_repeat_again
+phir se	again	ae_repeat_again
+dobara	again	ae_repeat_again
+dobara karo	again	ae_repeat_again
+wahi dobara karo	again	ae_repeat_again
+phir se render karo	render this comp again	-
+thoda aur	a bit more	ae_repeat_more
+thoda kam	a bit less	ae_repeat_less
+thoda zyada	a bit more	ae_repeat_more
+agla layer select karo	select next layer	ae_q_select_next
+pichla layer select karo	select previous layer	ae_q_select_next
+agla layer	next layer	ae_q_select_next
+pichla layer	previous layer	ae_q_select_next
+saare layers select karo	select all layers	ae_q_select_all
+sab select karo	select all	ae_q_select_all
+logo select karo	select the logo	ae_select_layers
+layer 3 select karo	select layer 3	ae_select_layers
+saare text layers select karo	select all text layers	ae_select_layers
+isko chuno	select this	ae_select_layers
+null se parent karo	parent these to a null	ae_layers_null_parent
+isko null se parent karo	parent this to a null	ae_layers_null_parent
+in sab ko null se parent karo	parent these to a null	ae_layers_null_parent
+logo se parent karo	parent these to the logo	ae_layers_parent_to
+isko logo se parent karo	parent this to the logo	ae_layers_parent_to
+title ke neeche underline lagao	draw an underline under the title	ae_shape_underline
+title ke neeche line banao	draw a line under the title	-
+logo ke upar circle banao	draw a circle above the logo	ae_shape_circle
+button ke andar text daalo	add text inside the button	ae_text_add
+render kar do	render this comp	ae_render
+ye comp render kar do	render this comp	ae_render
+comp render karo	render this comp	ae_render
+prores me render karo	render this comp as prores	ae_render
+mp4 me render karo	render this comp as mp4	ae_render
+alpha ke saath render karo	render this comp with alpha	ae_render
+sab comps render karo	render all comps	ae_render_all
+render rok do	stop the render	ae_render_cancel
+render cancel karo	cancel the render	ae_render_cancel
+render ka status batao	render status	ae_render_status
+render kahan gaya	where did the render go	ae_where_render
+render folder kholo	open the render folder	ae_render_folder
+media encoder me bhej do	send to media encoder	ae_send_ame
+premiere me bhej do	send to premiere	ae_send_to_premiere
+ye comp premiere me bhej do	send this comp to premiere	ae_send_to_premiere
+alpha ke saath premiere me bhej do	send to premiere with alpha	ae_send_to_premiere_alpha
+alpha ke bina premiere me bhej do	send to premiere without alpha	ae_send_to_premiere_opaque
+ye comp premiere me import karo	import this comp into premiere	ae_import_comp_to_premiere
+premiere render update karo	update the premiere render	ae_update_premiere_render
+reels size ka comp banao	new reels size comp	ae_new_comp
+square ka comp banao	new square comp	ae_new_comp
+comp ko 15 second ka karo	make the comp 15 seconds	ae_comp_settings_cmd
+comp 60 fps kar do	set comp to 60 fps	ae_comp_settings_cmd
+comp work area tak trim karo	trim comp to work area	ae_comp_settings_cmd
+0 se 499 tak count karo	count from 0 to 499	ae_expr_counter
+0 se 1500 tak 3 second me count karo	count from 0 to 1500 in 3 seconds	ae_expr_counter
+isko logo bolo	call this the logo	ae_alias_set
+iska naam logo rakho	call this the logo	ae_alias_set
+ye product hai	this is the product	ae_alias_set
+logo naam bhool jao	forget the name logo	ae_alias_forget
+kaunsa layer selected hai	which layer is selected	ae_which_layer
+kya selected hai	what is selected	ae_what_selected
+ye kaunsa comp hai	what comp is this	ae_what_comp
+comp kitna lamba hai	how long is this comp	ae_comp_length
+kaunsa frame hai	what frame am i on	ae_now_time
+expression errors hai kya	any expression errors	ae_expr_errors
+opacity 50 karo	set opacity to 50	ae_q_opacity
+opacity 30 percent kar do	set opacity to 30 percent	ae_q_opacity
+scale 80 karo	set scale to 80	ae_q_scale_to
+rotation 90 karo	set rotation to 90	ae_q_rotate_to
+isko wiggle karo	wiggle this	ae_expr_wiggle
+expressions check karo	check the expressions	ae_expr_errors
+isko precompose karo	precompose this	ae_layers_precompose
+isko center karo	center this	ae_layers_centre
+isko flip karo	flip this	ae_q_flip
+save karo	save	ae_q_save
+play karo	play	ae_q_play
+selected layers ko duplicate karo	duplicate the selected layers	ae_layers_duplicate
+sab kuch select karo	select all	ae_q_select_all
+isko sabse upar le jao	move it to the top	ae_layers_move
+logo ko bda kro	make the logo bigger	-
+logo ko bada kr do	make the logo bigger	-
+logo ko bada kardo	make the logo bigger	-
+logo ko bada karna	make the logo bigger	-
+logo ko bada kijiye	make the logo bigger	-
+logo ko bada kariye na yaar	make the logo bigger	-
+bhai logo ko zara bada karo please	make the logo bigger	-
+isse chota karo	make it smaller	ae_q_smaller
+is ko chhota karo	make it smaller	ae_q_smaller
+ise thora chhota karo	make it a bit smaller	ae_q_smaller
+isko jyada bada karo	make it much bigger	ae_q_bigger
+isko thodi si chhota karo	make it a bit smaller	ae_q_smaller
+logo ko tej karo	make the logo faster	-
+ye layer ko hatao	delete this layer	ae_layers_delete
+ye layer hata dijiye	delete this layer	ae_layers_delete
+ye layer nikal dijiye	delete this layer	ae_layers_delete
+isko mita do	delete this layer	ae_layers_delete
+isko hata de	delete this layer	ae_layers_delete
+isme glow lagana	add glow	ae_fx_add
+is me glow laga do	add glow	ae_fx_add
+isko glow laga do	add glow	ae_fx_add
+isme drop shadow daalo	add drop shadow	ae_fx_add
+yeh layer hata do	delete this layer	ae_layers_delete
+yah layer delete kar do	delete this layer	ae_layers_delete
+dedh second me	over 1.5 seconds	-
+aadha second me	over 0.5 seconds	-
+aadhe second me	over 0.5 seconds	-
+ek second me	over 1 second	-
+do second me	over 2 seconds	-
+teen second me	over 3 seconds	-
+char frame aage	forward 4 frames	ae_step_time
+paanch frame peeche	back 5 frames	ae_step_time
+das frame aage	forward 10 frames	ae_step_time
+bees frame aage	forward 20 frames	ae_step_time
+do sau frame aage	forward 200 frames	ae_step_time
+paanch sau pixel upar	move it up 500 pixels	ae_q_move
+isko do baar duplicate karo	duplicate this 2 times	ae_layers_duplicate
+isko paanch baar duplicate karo	duplicate this 5 times	ae_layers_duplicate
+comp ko das second ka karo	make the comp 10 seconds	ae_comp_settings_cmd
+comp ko tees second ka karo	make the comp 30 seconds	ae_comp_settings_cmd
+comp ko teen second ka karo	make the comp 3 seconds	ae_comp_settings_cmd
+opacity pachas karo	set opacity to 50	ae_q_opacity
+opacity sau karo	set opacity to 100	ae_q_opacity
+scale ek sau bees karo	set scale to 120	ae_q_scale_to
+0 se sau tak count karo	count from 0 to 100	ae_expr_counter
+लोगो को बड़ा करो	make the logo bigger	-
+इसको थोड़ा छोटा करो	make it a bit smaller	ae_q_smaller
+वापस	undo	ae_q_undo
+फिर से	again	ae_repeat_again
+दोबारा	again	ae_repeat_again
+एक बार और	again	ae_repeat_again
+इसको हटा दो	delete this layer	ae_layers_delete
+यह लेयर हटाओ	delete this layer	ae_layers_delete
+इसको ऊपर ले जाओ	move it up	ae_layers_move
+इसको नीचे ले जाओ	move it down	ae_layers_move
+इसको दस पिक्सल ऊपर करो	move it up 10 pixels	ae_q_move
+इसको नब्बे डिग्री घुमाओ	rotate it 90 degrees	ae_q_rotate
+लेयर तीन सेलेक्ट करो	select layer 3	ae_select_layers
+सब लेयर्स हटा दो	delete all layers	-
+प्रीमियर में भेज दो	send to premiere	ae_send_to_premiere
+रेंडर कर दो	render this comp	ae_render
+कॉम्प रेंडर करो	render this comp	ae_render
+इसको लोगो बोलो	call this the logo	ae_alias_set
+दो सेकंड में	over 2 seconds	-
+दस फ्रेम आगे	forward 10 frames	ae_step_time
+इसमें ग्लो लगा दो	add glow	ae_fx_add
+अगला लेयर	next layer	ae_q_select_next
+पिछला लेयर	previous layer	ae_q_select_next
