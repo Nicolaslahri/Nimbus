@@ -80,6 +80,9 @@ of failing quietly; window commands on Linux need Hyprland.
 | "mute my headphones" | Volume (`audio_mute`) |
 | "mute the mic" | Microphone (`mic`) |
 | "unmute my microphone" | Microphone (`mic`) |
+| "read the selected text aloud" | tts (`tts`) |
+| "mute replies" | tts (`tts`) |
+| "unmute replies" | tts (`tts`) |
 | "do not disturb on" | Do not disturb (`dnd`) |
 | "turn off dnd" | Do not disturb (`dnd`) |
 | "turn on night light" | Night light (`night`) |

@@ -4,15 +4,15 @@
 
 ### Say it. It's done.
 
-**The open-source AI desktop assistant that's fast enough to actually use.** Talk or type, and Nimbus clicks, types, opens apps,
-plays music and runs your PC for you, on Windows and Linux, with the AI plan you already pay for.
-
 [**⬇ Download for Windows**](https://github.com/Nicolaslahri/Nimbus/releases/latest/download/Nimbus-Setup.exe) ·
-[Linux install](#install) · [Why it's fast](#fast-really-fast)
+[Linux install](#install) · [Guide](docs/GUIDE.md) · [Windows](docs/WINDOWS.md) · [Architecture](docs/ARCHITECTURE.md) · [Branches](docs/BRANCHES.md)
 
 <img src="docs/img/ui/bar.png" alt="The Nimbus bar: an AI voice assistant for Linux and Windows" width="620">
 
 </div>
+
+Nimbus is an open-source (MIT) desktop assistant for Windows and Linux (Wayland). Talk or type, and it clicks, types, opens apps, plays music and runs your PC.
+Everyday commands are answered on your PC in milliseconds with no AI call, and bigger jobs run on the AI plan you already pay for (Claude, MiniMax, an API key, or a free local model).
 
 ### See it work: 20 voice commands, one take, no cuts
 
@@ -33,30 +33,126 @@ Measured on Nimbus's own logs, 471 real tasks:
 | 🖱 **1.9 s** | median until the first click lands on a task the AI has to look at the screen for. |
 | ✅ **2.9 s** | median for a whole AI task, start to done. |
 
-How:
+How: instant commands skip the AI; each action runs the moment it is written, while the AI is still talking; a second
+AI session is primed in the background so a new task never pays the start-up cost; and speech is recognised on your
+own PC (on the GPU when there is one).
 
-- **Instant commands skip the AI.** Dozens of everyday commands, in all the ways people say them, are understood on your PC and run in milliseconds.
-- **The hands move while the AI is still talking.** Each action runs the moment it is written, not after the whole
-  reply arrives.
-- **A warm brain is always waiting.** A second AI session is started and primed in the background, so a new task never
-  pays the start-up cost.
-- **Speech is recognised on your own PC** (on an NVIDIA GPU when there is one), so the request starts working as you
-  finish the sentence.
+## Features
 
-## Why Nimbus
+Features marked (opt-in) are off until you turn them on. Most of the list below is being merged from the `integ/*`
+branches into `main`; [docs/BRANCHES.md](docs/BRANCHES.md) shows what has landed.
 
-| | **Nimbus** | Typical AI desktop agent |
-|---|---|---|
-| Everyday commands | **Instant** (9 ms), no AI call | Every request goes through the model: seconds |
-| Doing a task | **Acts while the AI is still writing** | Waits for the full reply, then one step at a time |
-| Cost | **The plan you already have**: Claude, ChatGPT, MiniMax, or a free local model | Another subscription, or pay per use |
-| Voice | **Speech recognised on your PC**: push to talk, or an optional always-listening mode that reacts to "Nimbus" | Speech sent to a cloud |
-| See before it acts | A 5 s review pause shows what it is about to click | Trust it blind |
-| Platforms | **Windows 10/11 and Linux** (Wayland; Hyprland is the best supported) | Usually one OS |
-| Install | **One click**, updates itself | Setup guides, API keys |
-| Source | **Open source (MIT)** | Closed |
+**Core**
+- Voice or text, wake word "Nimbus", always listening on your PC. Quick answers as cards: time, weather, maths, conversions, system info, now playing, timers and reminders.
+- Clicks, types, fills forms, scrolls and drags in any app or web page it can see; a pointer flies to what it means, and arrows, circles and notes are drawn over your screen ([drawing](docs/drawing.md)).
+- Review pause before the last hard-to-undo step (send, post, submit, delete): say "just send it" to skip it ([docs](docs/review-pause.md)). Esc twice stops anything.
+- Remembers your city, apps and habits; folder grants, capability switches and a tamper-evident activity log; a change journal with undo.
 
-## What it does
+**Voice and audio**
+- Dictation mode with AI clean-up, follow-up conversation and barge-in, push-to-talk hotkeys, speech-vocabulary biasing for your own names.
+- Mic and audio-device control (switch output, send one app to another device), live translation and subtitles, accessibility (large text, high contrast, read-aloud), offline mode, a token and cost meter.
+
+**Screen and desktop**
+- Voice click (numbered badges on everything clickable), circle-ask (drag a box, ask about just that part), eyedropper and contrast check, screenshot annotate and scrolling capture, show-me-how walkthroughs.
+- Desktop widgets (JSON or QML), sticky notes, profiles (Work, Gaming, Focus), themes, a Ctrl+K quick palette, a notification centre and searchable task history.
+- Opt-in local screen timeline you can search in plain words.
+
+**Video and Premiere Pro**
+- Local FFmpeg edits by voice (trim, silence cut, captions, vertical shorts, loudness, colour grade) and about 40 tested Premiere Pro skills. See [Video editing](#video-editing) and [Premiere Pro](#premiere-pro).
+- Clip that (replay-buffer clips filed per game), OBS control, game mode, YouTube chapters and descriptions from your own transcript.
+
+**Work and money**
+- Voice inbox triage, replies in your own style, newsletter sweep and unsubscribe, follow-up tracker and snooze, order and package tracker.
+- Meeting capture, notes and action items, and cited Q&A over past meetings; flashcards and spoken quizzes from your notes.
+- GST invoices with a UPI QR, a payment ledger with an overdue chaser, subscriptions finder and budget alerts, local bank-statement import with "ask your money".
+- Universal checkout: Nimbus can order, log in and reach the pay step on any site, but never pays by itself. Wallet secrets never reach the model ([docs](docs/checkout.md)).
+
+**Connected apps**
+- Spotify, YouTube Music, Jellyfin and Plex, Home Assistant, Google Drive, OneDrive and Dropbox, Todoist, Notion and Obsidian, IMAP/CalDAV mail and calendar, chat helpers, your phone (notifications, find my phone, send a file).
+- Dev helpers: GitHub, Docker and Podman, dev ports, voice git, VS Code, an explain-the-error helper, a sandboxed code runner.
+- Any MCP server as tools, any REST API as a connector, and Nimbus itself as an MCP server and a command line ([MCP](docs/mcp-server.md), [CLI](docs/cli.md)).
+
+**Automation and learning**
+- Custom sentences and quicklinks, drop-in script commands, saved prompt shortcuts, scheduled prompts, event triggers, skill packs (SKILL.md folders).
+- Teach it by saying "when I say good morning, open gmail and calendar"; lessons wait for your approval before they reach any prompt.
+- Continuous goals (watch, decide, act until you say stop) with built-in limits and fair-play guards.
+- Universal installer: "install obs", "get the dark reader extension", "get this repo running", with undo ([docs](docs/installer.md)).
+- Send Nimbus a task from your phone over your own network or Tailscale, no cloud relay.
+
+**Camera** (opt-in, off by default, local-first)
+- Air draw, gesture keys, document scan, lens translate, look-at-this, posture coach, presence pause, reframe tracking, phone as a lens. Every feature needs your grant, shows an indicator while the camera is open, and "camera off" always wins. No face recognition ([docs](docs/phone-lens-integration.md)).
+
+**Safety**
+- Asks before deleting, spend limits and plan approval, a scam and remote-access guard, secrets blanked from debug reports, and a first-run setup that finds your AI and your mic for you ([docs](docs/ONBOARDING.md)).
+
+### Answers as cards, in milliseconds
+
+<table>
+<tr>
+<td><img src="docs/img/ui/card-weather.png" alt="Weather card"></td>
+<td><img src="docs/img/ui/card-media.png" alt="Now playing card"></td>
+</tr>
+<tr>
+<td><img src="docs/img/ui/card-system.png" alt="System usage card"></td>
+<td><img src="docs/img/ui/card-timer.png" alt="Timer card"><br><img src="docs/img/ui/card-time.png" alt="Time card"></td>
+</tr>
+<tr>
+<td><img src="docs/img/ui/card-convert.png" alt="Conversion card"></td>
+<td><img src="docs/img/ui/card-calc.png" alt="Maths card"></td>
+</tr>
+</table>
+
+<div align="center">
+<img src="docs/img/demo.gif" alt="Nimbus in action" width="720">
+</div>
+
+## Install
+
+Nimbus walks you through setup the first time: it finds your AI, gets voice ready and installs its own browser
+extension while you watch.
+
+**Windows 10 / 11** (no admin rights, no Python needed; details in [docs/WINDOWS.md](docs/WINDOWS.md))
+1. Download and run [**Nimbus-Setup.exe**](https://github.com/Nicolaslahri/Nimbus/releases/latest/download/Nimbus-Setup.exe). Or in PowerShell: `irm https://raw.githubusercontent.com/Nicolaslahri/Nimbus/main/windows/get.ps1 | iex`
+2. Wait a few minutes for the first run to fetch Python, Qt and the speech model, and sign in to Claude Code when it opens (or add another AI under [Brains](#brains)).
+3. Press **Ctrl+Space** to open the bar, **Ctrl+Alt+Space** to talk. Updates are automatic.
+
+**Linux (Wayland, Hyprland tested)**
+1. `git clone https://github.com/Nicolaslahri/Nimbus ~/nimbus && cd ~/nimbus`
+2. `./install.sh` (adds grim, ydotool, wl-clipboard, Quickshell and a speech environment, with CUDA if an NVIDIA GPU is present; config files it edits get a `.bak-nimbus` copy).
+3. Press **Super+Alt+X** to open the bar, **Super+Alt+Z** to talk, **Esc** twice to stop a task.
+
+**macOS** has groundwork only and has never run on a real Mac: see [docs/MACOS.md](docs/MACOS.md).
+
+For faster, more exact work inside web pages, load the browser extension: `chrome://extensions` → Developer mode →
+Load unpacked → the `extension` folder. More in the [Guide](docs/GUIDE.md); branch map in [docs/BRANCHES.md](docs/BRANCHES.md).
+
+## Linux install in detail
+
+```bash
+git clone https://github.com/Nicolaslahri/Nimbus ~/nimbus && cd ~/nimbus
+./install.sh            # --dry-run shows what it would do; --no-voice skips the speech environment
+```
+
+Needs a Wayland desktop and Python 3. The installer knows pacman, apt and dnf (anything else: install python3 with
+Pillow and numpy, grim, ydotool, wl-clipboard, parec and Quickshell yourself). It adds those packages, starts the
+`ydotool` service and warns if `/dev/uinput` is not writable (typing and clicking need it), makes a speech-to-text
+environment in `~/.local/share/nimbus/venv` (faster-whisper; NVIDIA CUDA libraries if `nvidia-smi` exists), writes
+`~/.config/nimbus/config.json`, and starts Nimbus with your desktop. Quickshell is installed from the AUR on Arch
+(needs `paru` or `yay`); on Debian, Ubuntu and Fedora you build or add it yourself, the installer only warns.
+
+- **Hyprland:** it adds the start-up line and binds Super+Alt+X (open the bar), Super+Alt+Z (push to talk) and Esc
+  (twice stops a task) to your Hyprland config (`hyprland.conf`, `hyprland.lua` or Caelestia's `hypr-user.lua`). Each
+  file it edits gets a `.bak-nimbus` copy.
+- **Other desktops:** it adds `~/.config/autostart/nimbus.desktop` and prints the two commands to bind to keys:
+  `qs -p <dir>/shell ipc call nimbus toggle` and `... talk`. Window commands (minimize, move to workspace, close)
+  only work on Hyprland; workspace switching also works on sway, niri and, with `wmctrl`/KWin, other desktops.
+
+To start it by hand: `qs -p ~/nimbus/shell -n -d`. It needs no browser extension to run, but web pages work faster and
+more exactly with it: say "install your browser extension" and Nimbus does it, or load it yourself in
+`chrome://extensions` → Developer mode → Load unpacked → the `extension` folder. It talks to Nimbus over
+`ws://127.0.0.1:8777` (change `"port"` in the config to move it).
+
+## Everything it does, in detail
 
 - **Runs your PC by voice or text:** "open Spotify and play lo-fi", "move this window to desktop 2", "turn the volume
   to 30", "screenshot this window", "close Chrome".
@@ -156,29 +252,6 @@ How:
   shows exactly what was sent. "Log this expense" reads a receipt screenshot with a vision model and asks before saving.
   "Export my transactions" writes a CSV. No advice, no trades.
 
-### Answers as cards, in milliseconds
-
-<table>
-<tr>
-<td><img src="docs/img/ui/card-weather.png" alt="Weather card"></td>
-<td><img src="docs/img/ui/card-media.png" alt="Now playing card"></td>
-</tr>
-<tr>
-<td><img src="docs/img/ui/card-system.png" alt="System usage card"></td>
-<td><img src="docs/img/ui/card-timer.png" alt="Timer card"><br><img src="docs/img/ui/card-time.png" alt="Time card"></td>
-</tr>
-<tr>
-<td><img src="docs/img/ui/card-convert.png" alt="Conversion card"></td>
-<td><img src="docs/img/ui/card-calc.png" alt="Maths card"></td>
-</tr>
-</table>
-
-### See it work
-
-<div align="center">
-<img src="docs/img/demo.gif" alt="Nimbus in action" width="720">
-</div>
-
 ### Set up in a minute
 
 The first time you open Nimbus it walks you through setup in about two minutes. Only one thing is required, a brain
@@ -221,32 +294,6 @@ Mark and Stop buttons.
 - Other config keys: `meeting_dir`, `meeting_model` (default `small`), `meeting_mic`, `meeting_monitor`.
 - Linux uses `parec` (or `pw-record`) on the default mic and the default output's monitor; Windows uses the sounddevice
   and soundcard packages (WASAPI loopback). On macOS only the microphone is recorded.
-
-## Install
-
-```bash
-git clone https://github.com/Nicolaslahri/Nimbus ~/nimbus && cd ~/nimbus
-./install.sh            # --dry-run shows what it would do; --no-voice skips the speech environment
-```
-
-Needs a Wayland desktop and Python 3. The installer knows pacman, apt and dnf (anything else: install python3 with
-Pillow and numpy, grim, ydotool, wl-clipboard, parec and Quickshell yourself). It adds those packages, starts the
-`ydotool` service and warns if `/dev/uinput` is not writable (typing and clicking need it), makes a speech-to-text
-environment in `~/.local/share/nimbus/venv` (faster-whisper; NVIDIA CUDA libraries if `nvidia-smi` exists), writes
-`~/.config/nimbus/config.json`, and starts Nimbus with your desktop. Quickshell is installed from the AUR on Arch
-(needs `paru` or `yay`); on Debian, Ubuntu and Fedora you build or add it yourself, the installer only warns.
-
-- **Hyprland:** it adds the start-up line and binds Super+Alt+X (open the bar), Super+Alt+Z (push to talk) and Esc
-  (twice stops a task) to your Hyprland config (`hyprland.conf`, `hyprland.lua` or Caelestia's `hypr-user.lua`). Each
-  file it edits gets a `.bak-nimbus` copy.
-- **Other desktops:** it adds `~/.config/autostart/nimbus.desktop` and prints the two commands to bind to keys:
-  `qs -p <dir>/shell ipc call nimbus toggle` and `... talk`. Window commands (minimize, move to workspace, close)
-  only work on Hyprland; workspace switching also works on sway, niri and, with `wmctrl`/KWin, other desktops.
-
-To start it by hand: `qs -p ~/nimbus/shell -n -d`. It needs no browser extension to run, but web pages work faster and
-more exactly with it: say "install your browser extension" and Nimbus does it, or load it yourself in
-`chrome://extensions` → Developer mode → Load unpacked → the `extension` folder. It talks to Nimbus over
-`ws://127.0.0.1:8777` (change `"port"` in the config to move it).
 
 ## Push-to-talk hotkey
 
@@ -882,6 +929,8 @@ Not yet built: pausing when you grab the mouse yourself (the loop has the hook, 
 
 If Adobe Premiere Pro is installed on Windows, Nimbus sets itself up in it on its own, the way it installs its browser extension: it copies a small background panel into Premiere's extensions folder and allows unsigned panels (Adobe's `PlayerDebugMode` setting). Close Premiere before starting the updated Nimbus build, then reopen Premiere. Drag the **Nimbus for Premiere Pro** window by its native title bar. It floats independently and cannot dock. Reopen it from **Window → Extensions → Nimbus for Premiere Pro**.
 
+Setup, the safety model, every feature with example phrases (English and Hinglish) and the known limits are in [docs/PREMIERE.md](docs/PREMIERE.md). The Windows install steps are in [docs/WINDOWS.md](docs/WINDOWS.md).
+
 Then, with Premiere in front:
 
 - Instant, no AI: "add a marker", "add a marker called intro", "cut here" (razor all tracks at the playhead), "go to 1:30", "save the project", "undo".
@@ -897,23 +946,32 @@ Then, with Premiere in front:
 
 Check sync before editing, especially for variable frame rate or interpreted footage. If an attachment fails mid-batch, run “check proxy status” before retrying. Previously attached files stay in place.
 
-The panel listens on 127.0.0.1 only, refuses browser pages, and needs a random token Nimbus keeps in `~/.nimbus/premiere-token`. Steps that remove things ask first when "Ask before deleting" is on.
+The panel listens on 127.0.0.1 by default, refuses browser pages, and needs a random token Nimbus keeps in `~/.nimbus/premiere-token`. To reach Premiere on another machine, set `NIMBUS_PREMIERE_HOST` on the Nimbus side and a `bind` address on the Premiere side (read the security note in [docs/PREMIERE.md](docs/PREMIERE.md) first). Nimbus asks before deleting media or project items. It does not ask before timeline edits, because every edit is recorded as one operation that "undo everything you just did" takes back, and an automatic snapshot of the sequence is taken first so you can restore it.
 
 The panel and its Premiere scripting library come from [AdobePremiereProMCP](https://github.com/ayushozha/AdobePremiereProMCP) by Ayush Ojha (MIT); see `integrations/premiere/NOTICE`.
 
 #### Premiere editing skills
 
-Beyond the basics above, Nimbus has about 40 editing skills (`editing/`), each a tested multi-step operation that reads the timeline, changes it, checks the result and takes part in "undo everything you just did". Say it in your own words; these are examples.
+Beyond the basics above, Nimbus has 55 editing skill modules (`editing/`), each a tested multi-step operation that reads the timeline, changes it, checks the result and takes part in "undo everything you just did". Say it in your own words; these are examples.
 
-- **Everyday**: "undo the last 3 things you did", "select all green label clips", "lock v1", "add a red marker here", "mark in", "go to the next gap", "duplicate this sequence", "list my sequences", "organize the project".
-- **Rough cut**: "cut at 10 seconds", "trim 10 frames off the start", "remove the silences from the timeline", "remove the filler words" (Hindi and Hinglish too), "find my retakes", "keep the best takes", "multicam cut this podcast", "j cut", "close the gaps", "add a cross dissolve to every cut", "speed this up twice", "zoom in slightly", "add a keyframe on scale".
+- **Everyday**: "undo the last 3 things you did", "select all green label clips", "lock v1", "add a red marker here", "mark in", "go to the next gap", "duplicate this sequence", "list my sequences", "organize the project", "take a snapshot", "restore the last snapshot".
+- **Rough cut**: "cut at 10 seconds", "trim 10 frames off the start", "ripple delete this", "remove the silences from the timeline", "remove the filler words" (Hindi and Hinglish too), "find my retakes", "keep the best takes", "multicam cut this podcast", "j cut", "close the gaps", "add a cross dissolve to every cut", "speed this up twice", "zoom in slightly", "add a keyframe on scale".
+- **Cut by what you said**: "find where I say free shipping", "delete the sentence about shipping", "keep only the part about pricing", "remove everything before hello everyone".
+- **Social**: "zoom in every 4 seconds", "punch in on the important words", "make the hook first", "check the first 3 seconds".
+- **Repeat**: "do that again", "a bit more", "same on the next clip", "do that to all clips on v2", "thoda aur", "ek baar aur".
 - **Audio**: "make this louder", "match the dialogue to -16 LUFS", "balance the mics", "duck the music", "clean up the audio", "remove the hum", "check for clipping", "fade this out".
-- **Captions and graphics**: "add captions", "add word by word captions", "add a lower third for John Smith, CEO", "add a hook title saying Stop scrolling", "put b-roll here", "auto reframe", "make 3 shorts".
-- **Colour**: "what log profile is this", "convert the log footage to Rec 709", "match all clips to this one", "copy grade to all clips", "stabilize this".
-- **QC and export**: "run qc", "mark the issues", "check my cuts", "export for youtube", "export for shorts", "is this ready to export".
+- **Captions and graphics**: "add captions", "add hinglish captions", "add word by word captions", "fix caption 14 to say Shopify", "add a lower third for John Smith, CEO", "add a hook title saying Stop scrolling", "put b-roll here", "auto reframe", "make 3 shorts".
+- **Colour**: "what log profile is this", "convert the log footage to Rec 709", "apply lut Moody", "match all clips to this one", "copy grade to all clips", "stabilize this".
+- **Client notes**: "import these notes", "next note", "mark this note done", "list open notes", "export notes".
+- **Project setup**: "ingest D:\Shoots\Acme", "set up project for client Acme", "attach proxies", "what is offline", "drive moved from e to f".
+- **QC and export**: "run qc", "mark the issues", "check my cuts", "export for youtube, reels and shorts", "export all formats", "check the export", "is the timeline ready to export".
+- **Product videos**: "make a video for each product in this sheet", "product videos for the first 5 rows", "har product ka video banao".
+- **After Effects**: "send this clip to after effects", "import all comps from title.aep", "bring in the after effects render".
 - **Workflows** (several skills in one go, on a copy of your sequence, asks once, reports each step, stoppable): "turn this podcast into a polished episode, five vertical shorts, captions, balanced audio, ready for YouTube", "clean up this talking head video", "prepare this for youtube".
 
-**Status, honestly:** these skills are tested against a simulated Premiere (fake object models in Python and Node, about 1,650 tests), not yet on a real Windows Premiere. Premiere's scripting behaves differently across versions: keyframe time base, interpolation codes, audio level scale and undo counts are assumptions that every skill reads back and reports as unverified instead of claiming success. Expect to find small things on first real use, and report them.
+Not possible today: editing native caption text by script, Time Remapping, Frame.io V4, and Adobe's "Replace With After Effects Composition".
+
+**Status, honestly:** the editing skills are tested against simulated Premiere responses (fake object models and recorded style responses in Python and Node), not yet on a real Windows Premiere or After Effects. As of this writing the editing package has 438 instant commands and 230 AI tools (counted by importing `editing`), and the Python test suite has 3,191 tests (plus Node tests of the ExtendScript files). Premiere's scripting behaves differently across versions, and some calls are not in Adobe's documentation, so those are marked `UNVERIFIED` in the code, listed in a capability table, and exercised by a smoke script you run on the Windows laptop (`python tools\editing_smoke.py`, see [docs/EDITING-SMOKE.md](docs/EDITING-SMOKE.md)). Every skill reads its change back and says "unverified" instead of claiming success. Expect to find small things on first real use, and report them.
 
 ## Chats
 

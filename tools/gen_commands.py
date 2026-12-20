@@ -47,6 +47,8 @@ QUICK_DOCS: dict[str, tuple[str, list[str]]] = {
     "_audio_vol": ("Devices", ["set headphones volume to 40", "turn the speakers up"]),
     "_audio_mute": ("Devices", ["mute my headphones"]),
     "_mic": ("Devices", ["mute the mic", "unmute my microphone"]),
+    "_read_aloud": ("Devices", ["read the selected text aloud"]),
+    "_tts_mute": ("Devices", ["mute replies", "unmute replies"]),
     "_dnd": ("Devices", ["do not disturb on", "turn off dnd"]),
     "_night": ("Devices", ["turn on night light", "turn off night mode"]),
     "_lock": ("Devices", ["lock the screen"]),
@@ -130,6 +132,8 @@ EXEMPT = {"_sticky", "_add_meeting", "_mail_reply", "_confirm_pending", "_cancel
           "_unsub_go", "_unsub_no", "_unsub_pick", "_unsub_scan",
           # per-app volume only answers on Windows while that app is making sound, so it cannot be a fixed example
           "_app_mute", "_app_set", "_app_nudge",
+          # focusing an open window answers only while a window of that name is open, so it cannot be a fixed example
+          "_switch_window",
           # documented in their own README sections (skill packs, selection rewrite, break nudges, spending and budgets, YouTube)
           "_skill_install", "_skill_confirm", "_rewrite", "_breaks", "_fin_import", "_fin_ask", "_fin_receipt", "_fin_confirm",
           "_fin_cancel", "_fin_export", "_subs_list", "_subs_remind", "_subs_dismiss", "_budget_set", "_budget_status",

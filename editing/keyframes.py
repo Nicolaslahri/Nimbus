@@ -5,8 +5,15 @@ Instant commands ("ease these keyframes", "remove all scale keyframes", "speed r
 read back and comes with verified:true/false/null.
 
 What Premiere's scripting allows (the honest limits)
-- Interpolation is per keyframe: linear, hold or bezier. "Ease" = bezier; "smooth" asks for continuous bezier where this
-  Premiere build exposes it. Handle length/influence and one-sided easing are not scriptable.
+- Interpolation is per keyframe: linear (0), hold (4), bezier (5) or time (6). Bezier keys get Premiere's default
+  handles: handle length/influence and one-sided easing are not scriptable.
+- "Ease in", "ease out", "ease in and out" and "smooth" therefore do not use Bezier handles. They sample the curve into
+  linear keyframes (cubic curves, whole frames, at most 16 keys per move, first and last key untouched) so the motion is
+  a true ease whatever the handles do. "Ease in" = slow start, "ease out" = slow end (same as the zoom skill).
+- Keys are written with setTimeVarying -> addKey -> setValueAtKey, or the other order when this Premiere drops keys; the
+  host reports which order and which time base (generated media has a one-hour in-point) worked.
+- Premiere 26.2+ can hold keys that read back but do not show, so a read-back is not proof until the capability probe has
+  shown it is; until then answers say "check the Effect Controls".
 - Speed ramps use the Time Remapping Speed keyframes when Premiere exposes them. If not, the clip is cut into pieces
   with different constant speeds (after approval); that fallback changes video only and steps the speed.
 - Motion blur is the Transform effect's Shutter Angle. It only blurs motion animated on Transform, not on Motion.
@@ -305,11 +312,53 @@ def _when_key(when: str | None) -> str | None:
     return "playhead"
 
 
-def _ease_mode(ease) -> str:
-    e = str(ease or "").lower().strip()
-    return {"": "", "none": "", "no": "", "ease": "bezier", "easy": "bezier", "easy ease": "bezier", "bezier": "bezier",
-            "smooth": "continuous_bezier", "smoother": "continuous_bezier", "continuous": "continuous_bezier",
-            "auto": "auto_bezier", "linear": "linear", "hold": "hold"}.get(e, "bezier")
+INTERP_MODES = ("linear", "hold", "bezier", "time")       # Premiere codes 0, 4, 5, 6 (read from the capability table in the host)
+CURVES = {"in": "slow start", "out": "slow end", "in_out": "slow start and finish", "smooth": "soft slow start and finish"}
+
+
+def parse_style(word) -> tuple[str, str] | None:
+    """What the user said -> ("interp", mode) or ("curve", style); None = no easing asked. Unknown words are errors."""
+    w = re.sub(r"[\s_-]+", " ", str(word or "").strip().lower())
+    if w in ("", "none", "no", "off"):
+        return None
+    if w in INTERP_MODES:
+        return ("interp", w)
+    if w in ("ease", "easy", "easy ease", "eased", "ease in out", "ease in and out", "in out", "in and out", "both", "easy ease in out"):
+        return ("curve", "in_out")
+    if w in ("in", "ease in", "slow start", "starts slow"):
+        return ("curve", "in")
+    if w in ("out", "ease out", "slow end", "settle"):
+        return ("curve", "out")
+    if w in ("smooth", "smoother", "smoothly", "soft", "continuous", "auto"):
+        return ("curve", "smooth")
+    raise SkillError(f"I don't know the interpolation {word!r}; use ease, ease in, ease out, smooth, linear, hold or bezier")
+
+
+def _proof_note(good: list[tuple[dict, dict]]) -> str:
+    """Premiere 26.2+ can keep keys that read back but do not show: say so until the probe has shown read-back is proof."""
+    if any(r.get("readbackProof") is not True for _, r in good):
+        return " Written and read back; check the Effect Controls (read-back is not proof on Premiere 26.2+)."
+    return ""
+
+
+def _report_order(rows) -> None:
+    """Tell the capability table which key-writing order worked (P01 caches it per Premiere version)."""
+    try:
+        from . import capabilities
+    except ImportError:
+        return
+    for r in rows:
+        order = r.get("order") if isinstance(r, dict) else None
+        if order in ("tv_first", "add_first"):
+            try:
+                capabilities.report("time_varying_first", "native", order == "tv_first")
+            except Exception:
+                pass
+            return
+
+
+def _span(times: list[float]) -> tuple[float, float]:
+    return (min(times), max(times))
 
 
 def add_keyframes(ctx, prop: str, when="playhead", value=None, ease: str = "") -> str:
@@ -319,23 +368,55 @@ def add_keyframes(ctx, prop: str, when="playhead", value=None, ease: str = "") -
     jsx_prop, kind, label = p
     clips = _clips(ctx, (kind,))
     ph, fps = ctx.timeline()["playhead"], ctx.fps
-    v, mode = norm_value(value), _ease_mode(ease)
+    v, style = norm_value(value), parse_style(ease)
+    mode = style[1] if style and style[0] == "interp" else ("linear" if style else "")
     todo = [(c, resolve_times(when, c, ph, fps)) for c in clips]
     todo = [(c, t) for c, t in todo if t]
     if not todo:
         raise SkillError("the playhead is not over the clip" if _when_key(when if isinstance(when, str) else None) == "playhead"
                          else "no keyframe times fall on the clip")
+    curve = style[1] if style and style[0] == "curve" else None
+    steps = []
+    for c, ts in todo:
+        steps.append(("nimbusKeyframesSet", _args(c, prop=jsx_prop, keysJson=json.dumps([{"time": t, "value": v} for t in ts]),
+                                                  interp=mode, timeBase="media")))
+        if curve and len(ts) > 1:
+            lo, hi = _span(ts)
+            steps.append(("nimbusKeyframesEase", _args(c, prop=jsx_prop, style=curve, fromSec=lo, toSec=hi)))
     with ctx.group(f"Add {label} keyframes"):
-        rows = _run(ctx, [("nimbusKeyframesSet", _args(c, prop=jsx_prop, keysJson=json.dumps([{"time": t, "value": v} for t in ts]),
-                                                       interp=mode, timeBase="media")) for c, ts in todo])
-    good, bad = _split(rows, [c for c, _ in todo])
+        rows = _run(ctx, steps)
+    # rows come back in step order: a Set row is followed by its Ease row when one was asked for
+    paired, i = [], 0
+    for c, ts in todo:
+        set_row = rows[i]
+        i += 1
+        ease_row = None
+        if curve and len(ts) > 1:
+            ease_row = rows[i]
+            i += 1
+        paired.append((c, set_row, ease_row))
+    good, bad = _split([p[1] for p in paired], [p[0] for p in paired])
     if not good:
         raise SkillError(bad[0] if bad else "no keyframes added")
     _require_verified(good, f"{label} keyframes")
+    _report_order([r for _, r in good])
+    eased = [(c_, e) for c_, s_, e in paired if e is not None and not _failed(e) and not _failed(s_)]
+    ease_bad = [e.get("error") for _, s_, e in paired if e is not None and _failed(e) and not _failed(s_)]
+    if eased:
+        _require_verified(eased, f"{label} ease")
     n = sum(r.get("added", 0) for _, r in good)
     times = sorted({t for c, ts in todo for t in ts})
     where = " and ".join(fmt_time(t - good[0][0]["start"]) for t in times[:3]) if len(good) == 1 else f"{_plural(len(good), 'clip')}"
-    return f"Added {_plural(n, label + ' keyframe')} on {where}{' (eased)' if mode else ''}." + _skipped(bad)
+    how = ""
+    if curve:
+        sampled = sum(e.get("added", 0) for _, e in eased)
+        how = (f" ({CURVES[curve]}: {_plural(sampled, 'extra key')} sampled)" if sampled
+               else f" (not eased: {ease_bad[0]})" if ease_bad else " (an ease needs two keys)")
+    elif mode == "bezier":
+        how = " (bezier, Premiere's default handles)"
+    elif mode:
+        how = f" ({mode})"
+    return f"Added {_plural(n, label + ' keyframe')} on {where}{how}." + _skipped(bad) + _proof_note(good)
 
 
 @tool("keyframes_add", "Add keyframes on a clip property (position, scale, rotation, opacity, anchor point, volume, or "
@@ -372,25 +453,45 @@ def animate(ctx, prop: str, to_value, from_value=None, over: str = "clip", secon
     if to_value is None:
         raise SkillError("say what to animate to")
     clips = _clips(ctx, ("video",))
-    fps, mode = ctx.fps, _ease_mode(ease)
-    steps = [("nimbusKeyframesSet", _args(c, prop=jsx_prop, keysJson=json.dumps(plan_animation(c, fps, from_value, to_value, over, num(seconds))),
-                                          interp=mode, timeBase="media")) for c in clips]
+    fps, style = ctx.fps, parse_style(ease)
+    curve = style[1] if style and style[0] == "curve" else None
+    mode = style[1] if style and style[0] == "interp" else ("linear" if curve else "")
+    steps, plans = [], []
+    for c in clips:
+        keys = plan_animation(c, fps, from_value, to_value, over, num(seconds))
+        plans.append(keys)
+        steps.append(("nimbusKeyframesSet", _args(c, prop=jsx_prop, keysJson=json.dumps(keys), interp=mode, timeBase="media")))
+        if curve:
+            steps.append(("nimbusKeyframesEase", _args(c, prop=jsx_prop, style=curve, fromSec=keys[0]["time"], toSec=keys[1]["time"])))
     with ctx.group(f"Animate {label}"):
         rows = _run(ctx, steps)
-    good, bad = _split(rows, clips)
+    step = 2 if curve else 1
+    set_rows, ease_rows = rows[0::step], (rows[1::step] if curve else [])
+    good, bad = _split(set_rows, clips)
     if not good:
         raise SkillError(bad[0])
     _require_verified(good, f"{label} animation")
+    _report_order([r for _, r in good])
+    eased = [(c, e) for (c, s_), e in zip(zip(clips, set_rows), ease_rows) if not _failed(e) and not _failed(s_)] if curve else []
+    ease_bad = [e.get("error") for e in ease_rows if _failed(e)]
+    if eased:
+        _require_verified(eased, f"{label} ease")
     a = "from the current value " if from_value is None else f"from {from_value} "
     span = {"clip": "over the whole clip", "first": f"over the first {num(seconds) or 1:g} s", "last": f"over the last {num(seconds) or 1:g} s"}.get(over, "")
-    return f"Animated {label} {a}to {to_value} {span} on {_plural(len(good), 'clip')}{' (eased)' if mode == 'bezier' else ''}." + _skipped(bad)
+    how = ""
+    if curve:
+        sampled = sum(e.get("added", 0) for _, e in eased)
+        how = (f" ({CURVES[curve]}, {_plural(sampled + 2, 'key')})" if eased else f" (not eased: {ease_bad[0] if ease_bad else 'unknown error'})")
+    elif mode == "bezier":
+        how = " (bezier, Premiere's default handles)"
+    return f"Animated {label} {a}to {to_value} {span} on {_plural(len(good), 'clip')}{how}." + _skipped(bad) + _proof_note(good)
 
 
 @tool("keyframes_animate", "Animate a property between two values with two keyframes (slow push-in, drift, spin, fade). "
       "effect=transform animates on the Transform effect so motion blur applies.",
       {"prop": "position|scale|rotation|opacity", "to_value": "number, [x,y], 'x1.15' (15% bigger), '+10', {dx,dy}",
        "from_value": "optional start value (default: the current value)", "over": "clip|first|last",
-       "seconds": "length for first/last", "ease": "ease|smooth|linear", "effect": "motion|transform"},
+       "seconds": "length for first/last", "ease": "ease|in|out|smooth|linear|hold|bezier", "effect": "motion|transform"},
       keywords=["zoom", "push in", "slow zoom", "drift", "ken burns", "move", "spin", "fade opacity"])
 def keyframes_animate_tool(ctx, prop, to_value, from_value=None, over="clip", seconds=None, ease="ease", effect="motion"):
     return animate(ctx, prop, to_value, from_value, over, seconds, ease, effect)
@@ -398,64 +499,100 @@ def keyframes_animate_tool(ctx, prop, to_value, from_value=None, over="clip", se
 
 _UNIT = r"(?: ?%| percent| degrees?)?"
 _N = r"-?\d+(?:\.\d+)?"
+_OVER = r"(?: over (?:the )?(?P<which>first |last )?(?P<secs>\d+(?:\.\d+)?) ?(?:s|sec|secs|second|seconds))?"
 
 
 @command("keyframes_animate",
-         rf"animate (?:the )?(?P<prop>{PROP}) from (?P<a>{_N}){_UNIT} to (?P<b>{_N}){_UNIT}",
-         rf"(?P<prop>scale|zoom|size|rotation|opacity) from (?P<a>{_N}){_UNIT} to (?P<b>{_N}){_UNIT}",
-         examples=["animate scale from 100 to 115", "animate the opacity from 0 to 100 percent", "rotation from 0 to 90 degrees"])
-def keyframes_animate_cmd(ctx, prop, a, b):
-    return animate(ctx, prop, float(b), float(a))
+         rf"animate (?:the )?(?P<prop>{PROP}) from (?P<a>{_N}){_UNIT} to (?P<b>{_N}){_UNIT}{_OVER}",
+         rf"(?P<prop>scale|zoom|size|rotation|opacity) from (?P<a>{_N}){_UNIT} to (?P<b>{_N}){_UNIT}{_OVER}",
+         rf"zoom (?:to )?(?P<b>{_N}) ?(?:%|percent){_OVER}",
+         examples=["animate scale from 100 to 115", "animate the opacity from 0 to 100 percent", "rotation from 0 to 90 degrees",
+                   "animate opacity from 0 to 100 over 1 second", "zoom 110 percent over 2 seconds",
+                   "animate scale from 100 to 110 over the last 3 seconds"])
+def keyframes_animate_cmd(ctx, b, prop=None, a=None, secs=None, which=None):
+    over = "clip"
+    if secs is not None:
+        over = "last" if (which or "").strip() == "last" else "first"
+    return animate(ctx, prop or "scale", float(b), None if a is None else float(a), over, None if secs is None else float(secs))
 
 
 # ================================================================ ease / smooth / interpolation
 
-_STYLE_MODE = {"ease": "bezier", "smooth": "continuous_bezier", "linear": "linear", "hold": "hold", "bezier": "bezier"}
+def _curve_report(good: list[tuple[dict, dict]]) -> tuple[int, int, list[str]]:
+    """(keys sampled, moves eased, why some were skipped) from the Ease rows."""
+    added = sum(r.get("added", 0) for _, r in good)
+    segs = sum(q.get("segments", 0) for _, r in good for q in r.get("properties", []))
+    why = sorted({q["skipped"] for _, r in good for q in r.get("properties", []) if q.get("skipped")})
+    return added, segs, why
 
 
 def set_interpolation(ctx, prop: str | None, style: str = "ease", side: str = "both", part: str = "all") -> str:
-    style, side = (style or "ease").lower(), (side or "both").lower()
-    if style not in _STYLE_MODE:
-        raise SkillError("style must be ease, smooth, linear or hold")
+    side = (side or "both").lower()
     side = {"in and out": "both", "in out": "both", "": "both"}.get(side, side)
     if side not in ("in", "out", "both"):
         raise SkillError("side must be in, out or both")
+    parsed = parse_style(style or "ease")
+    if parsed is None:
+        raise SkillError("style must be ease, smooth, linear or hold")
+    kind, what = parsed
+    if kind == "curve" and what == "in_out" and side != "both":
+        what = side                       # "ease in" / "ease out" said as a side
     p = resolve_prop(prop)
     jsx_prop = p[0] if p else "all"
     kinds = (p[1],) if p else ("video", "audio")
     clips = _clips(ctx, kinds)
     ph = ctx.timeline()["playhead"]
     lo, hi = {"before": (-1, ph), "after": (ph, -1)}.get(part or "all", (-1, -1))
-    with ctx.group(f"{style.title()} keyframes"):
-        rows = _run(ctx, [("nimbusKeyframesInterp", _args(c, prop=jsx_prop, mode=_STYLE_MODE[style], side=side, fromSec=lo, toSec=hi))
-                          for c in clips])
+    if kind == "curve":
+        steps = [("nimbusKeyframesEase", _args(c, prop=jsx_prop, style=what, fromSec=lo, toSec=hi)) for c in clips]
+    else:
+        steps = [("nimbusKeyframesInterp", _args(c, prop=jsx_prop, mode=what, side=side, fromSec=lo, toSec=hi)) for c in clips]
+    with ctx.group(f"{(what if kind == 'interp' else 'ease ' + what).replace('_', ' ').title()} keyframes"):
+        rows = _run(ctx, steps)
     good, bad = _split(rows, clips)
     if not good:
         raise SkillError(bad[0])
+    scope = f" ({side} side)" if side != "both" and kind == "interp" else ""
+    if kind == "curve":
+        added, segs, why = _curve_report(good)
+        if segs == 0 and added == 0:
+            if why:
+                raise SkillError(f"there was nothing to ease: {why[0]}")
+            raise SkillError("there were no moves between keyframes in that range" if part in ("before", "after") else "there is no move between two keyframes to ease")
+        _require_verified(good, "ease")
+        _report_order([r for _, r in good])
+        return (f"Eased {_plural(segs, 'move')} ({CURVES[what]}) on {_plural(len(good), 'clip')}: sampled {_plural(added, 'extra key')}, "
+                f"first and last keys unchanged, every key linear.{_skipped(bad)}{_proof_note(good)}")
     total = sum(r.get("applied", 0) for _, r in good)
     if total == 0:
         raise SkillError("there were no keyframes in that range" if part in ("before", "after") else "nothing is animated on that clip")
     state = _require_verified(good, "keyframe change")
-    what = {"ease": "eased (bezier)", "smooth": "smoothed (continuous bezier)", "linear": "set to linear", "hold": "set to hold"}[style]
-    scope = f" ({side} side)" if side != "both" else ""
+    label = {"linear": "set to linear", "hold": "set to hold", "bezier": "set to bezier (Premiere's default handles)", "time": "set to time"}[what]
     note = "" if state else " Premiere cannot confirm the interpolation type, so check the keys in Effect Controls."
-    return f"{_plural(total, 'keyframe')} {what}{scope} on {_plural(len(good), 'clip')}.{note}" + _skipped(bad)
+    return f"{_plural(total, 'keyframe')} {label}{scope} on {_plural(len(good), 'clip')}.{note}" + _skipped(bad) + _proof_note(good)
 
 
 @tool("keyframes_ease", "Ease, smooth, linearize or hold the keyframes of a property or of everything animated on the "
-      "selected clips (easy ease = bezier). Premiere cannot set handle influence; side in/out skips the first/last key.",
+      "selected clips. Ease and smooth sample a true cubic/sine curve into linear keys (frame-snapped, max 16 keys per move, "
+      "end keys untouched); linear, hold and bezier set the key interpolation (bezier = Premiere default handles). "
+      "side in = slow start, out = slow end.",
       {"prop": "optional: position|scale|rotation|opacity|volume|anchor point; omit for every animated property",
-       "style": "ease|smooth|linear|hold", "side": "both|in|out", "part": "all|before|after (the playhead)"},
-      keywords=["ease", "easy ease", "smooth keyframes", "bezier", "linear keyframes", "hold keyframes", "interpolation"])
+       "style": "ease|smooth|linear|hold|bezier", "side": "both|in|out (ease only)", "part": "all|before|after (the playhead)"},
+      keywords=["ease", "easy ease", "ease in", "ease out", "smooth keyframes", "bezier", "linear keyframes", "hold keyframes", "interpolation"])
 def keyframes_ease_tool(ctx, prop=None, style="ease", side="both", part="all"):
     return set_interpolation(ctx, prop, style, side, part)
 
 
+_EASY = r"(?:the |these |all )?"
+
+
 @command("keyframes_ease",
-         rf"ease (?P<side>in and out|in out|in|out)(?: (?:the |these |all )?(?:(?P<prop>{PROP}) )?{KF})?",
+         rf"ease (?P<side>in and out|in out|in|out)(?: {_EASY}(?:(?P<prop>{PROP})(?: {KF})?|{KF}))?",
          rf"(?:easy ease|ease)(?: (?:the |these |all )?(?:(?P<prop>{PROP}) )?{KF})",
          rf"easy ease(?: (?:the )?(?P<prop>{PROP}))?",
-         examples=["ease in", "ease out the scale keyframes", "easy ease", "ease these keyframes", "easy ease the position"])
+         rf"ease (?:the |these )(?P<prop>{PROP})(?: {KF})?",
+         examples=["ease in", "ease out", "ease in the scale", "ease out the scale keyframes", "easy ease", "ease these keyframes",
+                   "easy ease the position", "ease in and out"])
 def keyframes_ease_cmd(ctx, side="both", prop=None):
     return set_interpolation(ctx, prop, "ease", side)
 
@@ -470,9 +607,12 @@ def keyframes_smooth_cmd(ctx, prop=None):
 
 @command("keyframes_interpolation",
          rf"make (?:the |these |all )?(?:(?P<prop>{PROP}) )?{KF} (?P<mode>linear|hold|smooth|smoother|bezier|eased)",
-         examples=["make the keyframes linear", "make these scale keyframes hold"])
+         rf"(?:set|change) (?:the |these |all )?(?:(?P<prop>{PROP}) )?{KF} to (?P<mode>linear|hold|smooth|bezier|eased)",
+         rf"(?P<mode>linear|hold|bezier) (?:the |these |all )?(?:(?P<prop>{PROP}) )?{KF}",
+         examples=["make the keyframes linear", "make these scale keyframes hold", "hold keyframes", "linear keyframes",
+                   "set the keyframes to hold", "hold the scale keyframes"])
 def keyframes_interpolation_cmd(ctx, mode, prop=None):
-    style = {"smooth": "smooth", "smoother": "smooth", "eased": "ease", "bezier": "ease"}.get(mode, mode)
+    style = {"smooth": "smooth", "smoother": "smooth", "eased": "ease", "bezier": "bezier"}.get(mode, mode)
     return set_interpolation(ctx, prop, style)
 
 
@@ -590,10 +730,12 @@ def speed_ramp(ctx, style: str = "dip", slow=None, fast=None) -> str:
             return _ramp_by_cutting(ctx, c, rel, style, fps) + warn
     if r.get("verified") is False:
         raise SkillError("Premiere did not take the speed keyframes as asked; say 'undo everything you just did' to put it back")
+    _report_order([r])
     grew = r.get("lengthAfter", dur) - r.get("lengthBefore", dur)
     length = f" The clip is now {fmt_time(r['lengthAfter'])} (was {fmt_time(r['lengthBefore'])})." if abs(grew) > 1.0 / fps else ""
     return (f"Speed ramp on {c['name']}: {RAMP_STYLES[style]} ({_plural(len(r.get('keys', [])), 'speed keyframe')}, "
-            f"slow {slow:g}%{', fast ' + format(fast, 'g') + '%' if style in ('ramp_up', 'pulse') else ''}).{length}{warn}")
+            f"slow {slow:g}%{', fast ' + format(fast, 'g') + '%' if style in ('ramp_up', 'pulse') else ''}).{length}{warn}"
+            + _proof_note([(c, r)]))
 
 
 def _ramp_by_cutting(ctx, c: dict, rel: list[tuple[float, float]], style: str, fps: float) -> str:

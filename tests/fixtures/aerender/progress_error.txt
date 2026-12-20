@@ -1,0 +1,4 @@
+# SYNTHETIC: documented error line shapes, not recorded.
+PROGRESS:  Launching After Effects...
+aerender ERROR: No comp was found with the given name.
+aerender Error: After Effects error: Unable to render.

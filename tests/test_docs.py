@@ -35,7 +35,7 @@ class Readme(unittest.TestCase):
 
     def test_install_flags_exist(self):
         script = open(os.path.join(ROOT, "install.sh"), encoding="utf-8").read()
-        for flag in re.findall(r"`(--[a-z-]+)", README.split("## Install")[1].split("## Brains")[0]):
+        for flag in re.findall(r"`(--[a-z-]+)", re.split(r"\n## (?:Brains|Everything it does)", README.split("## Install")[1])[0]):
             self.assertIn(flag, script, flag)
 
     def test_documented_config_keys_are_read_by_the_code(self):

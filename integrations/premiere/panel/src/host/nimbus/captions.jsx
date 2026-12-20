@@ -137,6 +137,24 @@ function nimbusCaptionsPlace(itemsJson, binName, trackFrom) {
                  bin: String(bin.name), placed: placed, count: items.length, verifiedCount: ok, verified: ok === items.length });
 }
 
+// Sequence.createCaptionTrack(projectItem, startAtTime, captionFormat). The docs do not say whether startAtTime is a number of
+// seconds or a Time object, so a call that THROWS is retried in the other form and without the format (a throw changes nothing;
+// a normal return is never retried, so no duplicate track). Returns {ok, res, how, err}; "how" says which form worked.
+function _nimbusCaptionsCreate(seq, pi, startSeconds, fmt) {
+    var start = Number(startSeconds) || 0, tries = [], i, lastErr = "";
+    if (fmt !== null) { tries.push(["seconds+format", [pi, start, fmt]]); tries.push(["time+format", [pi, _secondsToTime(start), fmt]]); }
+    tries.push(["seconds", [pi, start]]);
+    tries.push(["time", [pi, _secondsToTime(start)]]);
+    for (i = 0; i < tries.length; i++) {
+        try {
+            var a = tries[i][1];
+            var r = (a.length === 3) ? seq.createCaptionTrack(a[0], a[1], a[2]) : seq.createCaptionTrack(a[0], a[1]);
+            return { ok: true, res: r, how: tries[i][0], err: "" };
+        } catch (e) { lastErr = e.message || String(e); }
+    }
+    return { ok: false, res: null, how: "", err: lastErr };
+}
+
 // Import an SRT and build a native caption track from it. Reports how many caption tracks and cues exist after.
 function nimbusCaptionsTrackFromSrt(srtPath, startSeconds, format) {
     var seq = app.project ? app.project.activeSequence : null;
@@ -150,17 +168,91 @@ function nimbusCaptionsTrackFromSrt(srtPath, startSeconds, format) {
     var fmt = null;
     var fname = String(format || "subtitle").toLowerCase() === "708" ? "CAPTION_FORMAT_708" : "CAPTION_FORMAT_SUBTITLE";
     try { if (typeof Sequence !== "undefined" && Sequence[fname] !== undefined) fmt = Sequence[fname]; } catch (e0) { fmt = null; }
-    var res;
-    try {
-        res = (fmt !== null) ? seq.createCaptionTrack(pi, Number(startSeconds) || 0, fmt) : seq.createCaptionTrack(pi, Number(startSeconds) || 0);
-    } catch (e) { return _err("Premiere refused the caption track: " + (e.message || String(e))); }
+    var made = _nimbusCaptionsCreate(seq, pi, startSeconds, fmt), res = made.res;
+    if (!made.ok) return _err("Premiere refused the caption track: " + made.err);
     var after = _nimbusTry(function () { return seq.captionTracks.numTracks; }, -1);
     var cues = -1;
     if (after > 0) cues = _nimbusTry(function () { return seq.captionTracks[after - 1].clips.numItems; }, -1);
     // verified only when Premiere lets us count the tracks and one more exists
     var verified = (before >= 0 && after > before);
-    return _ok({ apiResult: String(res), tracksBefore: before, tracksAfter: after, cues: cues, verified: verified,
+    return _ok({ apiResult: String(res), how: made.how, tracksBefore: before, tracksAfter: after, cues: cues, verified: verified,
                  readable: before >= 0 });
+}
+
+// The caption format constant for "subtitle" or "708" when this Premiere defines it, else null (the call then runs without it).
+function _nimbusCaptionsFormat(format) {
+    var fname = String(format || "subtitle").toLowerCase() === "708" ? "CAPTION_FORMAT_708" : "CAPTION_FORMAT_SUBTITLE";
+    try { if (typeof Sequence !== "undefined" && Sequence[fname] !== undefined) return Sequence[fname]; } catch (e0) { }
+    return null;
+}
+
+// Number of caption tracks, -1 when this Premiere does not let a script count them.
+function _nimbusCaptionsTrackCount(seq) {
+    return _nimbusTry(function () { return seq.captionTracks.numTracks; }, -1);
+}
+
+// True when a caption track was made by us: its name, its first caption or that caption's project item starts with nimbus-captions-.
+function _nimbusCaptionsTrackIsOurs(tr) {
+    var names = [
+        _nimbusTry(function () { return tr.name; }, ""),
+        _nimbusTry(function () { return tr.clips[0].name; }, ""),
+        _nimbusTry(function () { return tr.clips[0].projectItem.name; }, "")
+    ];
+    for (var i = 0; i < names.length; i++) if (_nimbusCaptionsIsOurs(names[i])) return true;
+    return false;
+}
+
+// What this Premiere lets a script do with caption tracks. Every field is a typeof or a count, nothing is changed.
+function nimbusCaptionsProbe() {
+    var seq = app.project ? app.project.activeSequence : null;
+    var out = { hasSequence: !!seq, appVersion: String(_nimbusTry(function () { return app.version; }, "")) };
+    out.importFiles = typeof (app.project ? app.project.importFiles : undefined);
+    out.sequenceClass = typeof Sequence;
+    out.formatSubtitle = _nimbusTry(function () { return typeof Sequence.CAPTION_FORMAT_SUBTITLE; }, "undefined");
+    out.format708 = _nimbusTry(function () { return typeof Sequence.CAPTION_FORMAT_708; }, "undefined");
+    if (!seq) return _ok(out);
+    out.createCaptionTrack = typeof seq.createCaptionTrack;
+    out.captionTracks = typeof seq.captionTracks;
+    out.captionTrackCount = _nimbusCaptionsTrackCount(seq);
+    out.clipRemove = _nimbusTry(function () { return seq.captionTracks.numTracks > 0 ? typeof seq.captionTracks[0].clips[0].remove : "no-track"; }, "unreadable");
+    out.supported = (out.createCaptionTrack === "function");
+    return _ok(out);
+}
+
+// Import an SRT (a fresh file name each time, so Premiere never serves a stale item) and build a native caption track from it,
+// replacing the previous Nimbus caption track when replace is true. One call, read back. UNVERIFIED on a real Premiere:
+// createCaptionTrack is typeof-guarded, removing the old caption clips is best effort, and the result says exactly what happened.
+function nimbusCaptionsApplySrt(srtPath, startSeconds, format, replace) {
+    var seq = app.project ? app.project.activeSequence : null;
+    if (!seq) return _err("No active sequence: open a sequence in the timeline");
+    if (typeof seq.createCaptionTrack !== "function") return _err("This Premiere cannot create caption tracks from a script (createCaptionTrack is missing; it needs 22.0 or newer)");
+    var bin = _nimbusCaptionsBin("Nimbus Captions");
+    if (!bin) return _err("Could not create the Nimbus Captions bin");
+    var pi = _nimbusCaptionsImport(bin, srtPath);
+    if (!pi) return _err("Premiere could not import the caption file " + srtPath);
+    var before = _nimbusCaptionsTrackCount(seq);
+    var doReplace = (replace === true || String(replace) === "true");
+    var removedClips = 0, emptied = 0, staleLeft = 0, t, k;
+    if (doReplace && before > 0) {
+        for (t = before - 1; t >= 0; t--) {
+            var tr = seq.captionTracks[t];
+            if (!_nimbusCaptionsTrackIsOurs(tr)) continue;
+            for (k = tr.clips.numItems - 1; k >= 0; k--) {
+                try { tr.clips[k].remove(false, false); removedClips++; } catch (eRm) { }
+            }
+            if (tr.clips.numItems === 0) emptied++; else staleLeft++;
+        }
+    }
+    var fmt = _nimbusCaptionsFormat(format);
+    var made = _nimbusCaptionsCreate(seq, pi, startSeconds, fmt), res = made.res;
+    if (!made.ok) return _err("Premiere refused the caption track: " + made.err);
+    var after = _nimbusCaptionsTrackCount(seq);
+    var cues = -1;
+    if (after > 0) cues = _nimbusTry(function () { return seq.captionTracks[after - 1].clips.numItems; }, -1);
+    var verified = (before >= 0 && after > before) || (before >= 0 && emptied > 0 && after >= before && cues > 0);
+    return _ok({ apiResult: String(res), how: made.how, tracksBefore: before, tracksAfter: after, cues: cues, verified: verified,
+                 readable: before >= 0, replaced: emptied, staleLeft: staleLeft, removedClips: removedClips,
+                 undoSteps: removedClips + 1, bin: String(bin.name) });
 }
 
 // Our overlay clips (name starts with nimbus-captions-) on every video track, optionally only those touching

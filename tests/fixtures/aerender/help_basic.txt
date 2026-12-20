@@ -1,0 +1,3 @@
+# SYNTHETIC: an older aerender without multi-frame rendering (no multi-frame flag, still has -mp).
+Usage: aerender -project <project_file> [-comp <name>] [-RStemplate <name>] [-OMtemplate <name>] [-output <path>]
+               [-s <start_frame>] [-e <end_frame>] [-i <increment>] [-mp] [-sound ON|OFF] [-reuse]

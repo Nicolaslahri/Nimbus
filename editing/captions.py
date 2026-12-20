@@ -19,11 +19,14 @@ import re
 import tempfile
 
 import video
+from . import hinglish, srtloop
 from .core import NeedsApproval, SkillError, command, tool, track as parse_track
 
 BIN = "Nimbus Graphics"
 PREFIX = "nimbus-captions-"          # every overlay file we make starts like this, so we can find and remove it
-LANGS = {"": "", "auto": "", "hinglish": "", "mixed": "", "en": "en", "english": "en", "hi": "hi", "hindi": "hi"}
+# language words -> mode: "" plain whisper auto-detect, "en", "hi", "hinglish" (see hinglish.py). "hinglish" is no longer
+# auto-detect: it asks whisper for Hindi with a Roman-script prompt and writes Roman letters (or Devanagari on request).
+LANGS = {"": "", "auto": "", "hinglish": "hinglish", "mixed": "hinglish", "en": "en", "english": "en", "hi": "hi", "hindi": "hi"}
 
 # ---- caption looks. Colours are ASS &HAABBGGRR. active = the word being said, keyword = highlighted words.
 STYLES = {
@@ -382,8 +385,12 @@ def graphics_dir() -> str:
     return d
 
 
-def transcribe_media(path: str, language: str, ctx) -> list[dict]:
-    """Words of one media file in its own time (cached on disk by video.transcribe)."""
+def transcribe_media(path: str, language: str, ctx, script: str | None = None) -> list[dict]:
+    """Words of one media file in its own time (cached on disk). language is a mode: "", en, hi or hinglish; Hindi and
+    Hinglish go through hinglish.py (Roman prompt, vocabulary, transliteration), the rest through video.transcribe."""
+    cfg = hinglish.load_config()
+    if hinglish.uses_custom(language, cfg["vocabulary"]):
+        return clean_words(hinglish.transcribe(path, language, script, ctx.progress, ctx.stopped, cfg))
     return clean_words(video.transcribe(path, ctx.progress, ctx.stopped, language))
 
 
@@ -497,22 +504,26 @@ def pick_clips(ctx, scope: str = "auto", track_name: str | None = None) -> tuple
     raise SkillError("no clips to caption: put footage on the timeline or select a clip")
 
 
-def collect_words(ctx, clips: list[dict], language: str = "") -> tuple[list[dict], list[str]]:
-    """Timeline-time words of the clips and plain notes for clips that could not be transcribed."""
-    cache: dict[str, list[dict]] = {}
+def collect_words(ctx, clips: list[dict], language: str = "", script: str | None = None) -> tuple[list[dict], list[str]]:
+    """Timeline-time words of the clips and plain notes for clips that could not be transcribed.
+    A clip can carry its own language (clip["language"] or "clip_languages" in ~/.nimbus/captions.json)."""
+    cache: dict[tuple, list[dict]] = {}
     parts, notes = [], []
+    cfg = hinglish.load_config()
     for n, c in enumerate(clips, 1):
         path = c["mediaPath"]
+        lang = hinglish.clip_mode(c, language, cfg)
+        key = (path, lang)
         try:
-            if path not in cache:
+            if key not in cache:
                 ctx.progress(f"Listening to clip {n} of {len(clips)}…")
-                cache[path] = transcribe_media(path, language, ctx)
+                cache[key] = transcribe_media(path, lang, ctx, script) if script else transcribe_media(path, lang, ctx)
         except (video.VideoError, OSError) as e:
             if str(e) == "stopped":
                 raise SkillError("stopped")
             notes.append(f"{c.get('name', 'a clip')}: {e}")
-            cache[path] = []
-        parts.append(map_words(cache[path], c))
+            cache[key] = []
+        parts.append(map_words(cache[key], c))
     return merge_clip_words(parts), notes
 
 
@@ -531,6 +542,16 @@ def _lang(v) -> str:
     if key not in LANGS:
         raise SkillError(f"language {v!r} is not one of en, hi, hinglish or auto")
     return LANGS[key]
+
+
+def _script(v) -> str | None:
+    """roman | devanagari, or None for the config default."""
+    if not v:
+        return None
+    try:
+        return hinglish.script_of(v)
+    except ValueError as e:
+        raise SkillError(str(e))
 
 
 def _plural(n: int, one: str, many: str | None = None) -> str:
@@ -552,8 +573,8 @@ def overlays_in_range(tl: dict, a: float, b: float) -> list[dict]:
     return out
 
 
-def _words_or_fail(ctx, clips, language, note):
-    words, notes = collect_words(ctx, clips, language)
+def _words_or_fail(ctx, clips, language, note, script=None):
+    words, notes = collect_words(ctx, clips, language, script)
     if not words:
         why = ("; ".join(notes) if notes else "no speech was heard")
         raise SkillError(f"no words to caption in {note}: {why}")
@@ -563,14 +584,15 @@ def _words_or_fail(ctx, clips, language, note):
 # ================================================================ burned-in styled captions
 
 def plan_burn(ctx, scope="auto", track_name=None, language="", style="yellow", mode="phrase", keywords=None,
-              auto_keywords=False, position="bottom", face=None, caps=None, font="", size=1.0, max_words=None) -> dict:
+              auto_keywords=False, position="bottom", face=None, caps=None, font="", size=1.0, max_words=None,
+              script=None) -> dict:
     """Everything decided before rendering: words, phrases, position and overlay chunks. No changes made."""
     style = (style or "yellow").lower()
     if style not in STYLES:
         raise SkillError(f"style {style!r} is not one of: " + ", ".join(STYLES))
     mode = "word" if str(mode).lower().startswith("word") else "phrase"
     clips, note = pick_clips(ctx, scope, track_name)
-    words, notes = _words_or_fail(ctx, clips, language, note)
+    words, notes = _words_or_fail(ctx, clips, language, note, script)
     tl = ctx.timeline()
     width, height = _seq_size(tl)
     vertical = height > width
@@ -587,16 +609,15 @@ def plan_burn(ctx, scope="auto", track_name=None, language="", style="yellow", m
 
 def burn_captions(ctx, scope="auto", track_name=None, language="", style="yellow", mode="phrase", keywords=None,
                   auto_keywords=False, position="bottom", face=None, caps=None, font="", size=1.0, max_words=None,
-                  replace=False, dry_run=False) -> str:
+                  replace=False, script=None) -> str:
     lang = _lang(language)
-    plan = plan_burn(ctx, scope, track_name, lang, style, mode, keywords, auto_keywords, position, face, caps, font, size, max_words)
+    plan = plan_burn(ctx, scope, track_name, lang, style, mode, keywords, auto_keywords, position, face, caps, font, size, max_words,
+                     _script(script))
     chunks, w, h = plan["chunks"], plan["width"], plan["height"]
     first, last = chunks[0]["start"], chunks[-1]["end"]
     where = ("the " + plan["pos"]["band"] + " of the frame") + (" (moved away from the face)" if plan["pos"]["moved"] else "")
     how = "word by word" if plan["mode"] == "word" else "by phrase"
     summary = f"{_plural(len(plan['words']), 'word')} in {_plural(len(chunks), 'overlay')}, {plan['style']} style {how}, {where}"
-    if dry_run:
-        return f"Plan: caption {plan['note']}: {summary}."
     existing = overlays_in_range(ctx.timeline(), first, last)
     if existing and not (replace or ctx.approved):
         raise NeedsApproval(f"Replace {_plural(len(existing), 'caption overlay')} already on the timeline with new captions?",
@@ -630,6 +651,14 @@ def burn_captions(ctx, scope="auto", track_name=None, language="", style="yellow
         bad = [p for p in res.get("placed", []) if not p.get("verified")]
         raise SkillError(f"only {res.get('verifiedCount', 0)} of {len(files)} caption overlays landed on the timeline"
                          + (f": {bad[0].get('error')}" if bad else ""))
+    # the words also go to the sequence's SRT, so "fix caption 14 to say ..." works on burned captions too
+    try:
+        srtloop.save_words(ctx, plan["words"])
+        srtloop.remember(srtloop.sequence_name(ctx), "overlay", style=plan["style"], mode=plan["mode"], position=position or "bottom",
+                         caps=plan["caps"], font=plan["font"], size=plan["size"], max_words=max_words,
+                         keywords=sorted(plan["keywords"]), auto_keywords=plan["auto_keywords"], face=face)
+    except OSError:
+        pass
     msg = (f"Added {plan['style']} captions to {plan['note']}: {summary}, on {res.get('trackName', 'a new track')} "
            f"(files are in the {BIN} bin)")
     if removed:
@@ -652,30 +681,40 @@ def write_srt(ctx, words: list[dict], name: str = "captions") -> str:
     return path
 
 
-def track_captions(ctx, scope="auto", track_name=None, language="") -> str:
+def track_captions(ctx, scope="auto", track_name=None, language="", script=None) -> str:
+    """Transcribe, save the sequence's SRT (Videos/Nimbus/Captions/<sequence>.srt) and build the native caption track from it,
+    replacing the previous Nimbus caption track. Later edits ("fix caption 14 to say ...") go through srtloop.py."""
     lang = _lang(language)
     clips, note = pick_clips(ctx, scope, track_name)
-    words, notes = _words_or_fail(ctx, clips, lang, note)
-    srt = write_srt(ctx, words)
-    cues = len(srt_cues(words))
-    with ctx.group("Add caption track"):
-        res = ctx.change("nimbusCaptionsTrackFromSrt", {"srtPath": srt, "startSeconds": 0, "format": "subtitle"}, undo_steps=2, timeout=60)
-    if res.get("verified"):
-        msg = f"Added a caption track to {note}: {_plural(cues, 'caption')} from {_plural(len(words), 'word')}"
-        if res.get("tracksBefore", 0) > 0:
-            msg += f" (there {'was' if res['tracksBefore'] == 1 else 'were'} already {res['tracksBefore']} caption track{'s' if res['tracksBefore'] != 1 else ''}; delete the old one in Premiere if it doubles up)"
+    words, notes = _words_or_fail(ctx, clips, lang, note, _script(script))
+    path, cues = srtloop.save_words(ctx, words)
+    res = srtloop.apply_native(ctx, path, cues, "Add caption track")
+    if res is None:
+        srtloop.remember(srtloop.sequence_name(ctx), "native")
+        msg = (f"Saved {_plural(len(cues), 'caption')} for {note} to {path}, but this Premiere cannot build caption tracks from a "
+               f"script: import the file yourself (File > Import), or ask for styled captions")
+    elif res.get("verified"):
+        msg = f"Added a caption track to {note}: {_plural(len(cues), 'caption')} from {_plural(len(words), 'word')}"
+        if res.get("replaced", 0):
+            msg += f" (replaced the previous Nimbus caption track)"
+        if res.get("staleLeft", 0):
+            msg += f" (an older Nimbus caption track could not be removed by script: delete it in Premiere so they do not double up)"
+        elif res.get("tracksBefore", 0) > 0 and not res.get("replaced", 0):
+            msg += (f" (there {'was' if res['tracksBefore'] == 1 else 'were'} already {res['tracksBefore']} caption "
+                    f"track{'s' if res['tracksBefore'] != 1 else ''}; delete the old one in Premiere if it doubles up)")
+        msg += f". Edit the text with 'fix caption 14 to say ...'; the file is {path}"
     else:
-        msg = (f"Sent {_plural(cues, 'caption')} for {note} to Premiere as a caption track, but Premiere would not confirm it "
-               f"(it could not count caption tracks). Check the timeline; the file is {srt}")
+        msg = (f"Sent {_plural(len(cues), 'caption')} for {note} to Premiere as a caption track, but Premiere would not confirm it "
+               f"(it could not count caption tracks). Check the timeline; the file is {path}")
     if notes:
         msg += ". Skipped: " + "; ".join(notes[:3])
     return msg + "."
 
 
-def export_srt(ctx, scope="auto", track_name=None, language="", path=None) -> str:
+def export_srt(ctx, scope="auto", track_name=None, language="", path=None, script=None) -> str:
     lang = _lang(language)
     clips, note = pick_clips(ctx, scope, track_name)
-    words, notes = _words_or_fail(ctx, clips, lang, note)
+    words, notes = _words_or_fail(ctx, clips, lang, note, _script(script))
     text = build_srt(words)
     if path:
         out = os.path.abspath(os.path.expanduser(str(path)))
@@ -722,6 +761,47 @@ def captions_add_cmd(ctx, lang=None):
     return track_captions(ctx, language=lang or "")
 
 
+_ROMAN = r"(?:english|roman|latin) (?:letters|script|alphabets?|characters)"
+_PRE = r"(?:(?:add|make|create|generate|put|write) )?(?:the |some )?"
+
+
+@command("captions_hinglish",
+         rf"{_PRE}(?:captions|subtitles) in hinglish",
+         rf"{_PRE}hindi (?:captions|subtitles) in {_ROMAN}",
+         rf"(?:write|type|caption|transcribe|subtitle) hindi in {_ROMAN}",
+         rf"{_PRE}(?:captions|subtitles) in {_ROMAN}",
+         examples=["captions in hinglish", "hindi captions in english letters", "write hindi in english letters",
+                   "make captions in roman script"], priority=1)
+def captions_hinglish_cmd(ctx):
+    return track_captions(ctx, language="hinglish", script="roman")
+
+
+@command("captions_devanagari",
+         rf"{_PRE}(?:captions|subtitles) in (?:devanagari|hindi script|hindi letters|hindi font)",
+         r"(?:write|type|caption|transcribe|subtitle) hindi in (?:devanagari|hindi script|hindi letters)",
+         rf"{_PRE}devanagari (?:captions|subtitles)",
+         examples=["captions in devanagari", "write hindi in devanagari", "add devanagari captions"], priority=1)
+def captions_devanagari_cmd(ctx):
+    return track_captions(ctx, language="hindi", script="devanagari")
+
+
+@command("captions_clip_language",
+         rf"(?:set|make|mark) (?:this|the selected|the current) clip(?:'s)?(?: caption| captions| speech)?(?: language)? (?:to|as|is) {_LANG}",
+         rf"(?:this|the selected) clip is(?: in)? {_LANG}",
+         examples=["set this clip's caption language to english", "this clip is in hindi"])
+def captions_clip_language_cmd(ctx, lang=None):
+    mode = hinglish.mode_of(lang)
+    paths = sorted({c["mediaPath"] for c in ctx.targets() if c.get("mediaPath")})
+    if not paths:
+        raise SkillError("select a clip with media first")
+    cfg = hinglish.load_config()
+    table = dict(cfg["clip_languages"])
+    for p in paths:
+        table[p] = mode
+    hinglish.save_config({"clip_languages": table})
+    return f"{_plural(len(paths), 'clip')} will be captioned as {lang}. Ask for captions again to use it."
+
+
 @command("captions_styled",
          rf"(?:add|make|create|put|burn in)(?: (?:the|some))?(?: {_LANG})? (?:styled|stylish|burned in|burnt in|burned-in|animated|tiktok|reels|shorts|viral|big) (?:captions|subtitles){_SCOPE}",
          r"(?:add|make|create) (?P<style>white|yellow|box|bold|hormozi|soft) (?:captions|subtitles)" + _SCOPE,
@@ -750,7 +830,8 @@ def captions_remove_cmd(ctx):
          r"(?:export|save|make) (?:an? )?(?:srt|subtitle file)(?: file)?",
          examples=["export captions", "save the subtitles as an srt", "make an srt"])
 def captions_srt_cmd(ctx):
-    return export_srt(ctx)
+    saved = srtloop.export_current(ctx)       # the captions you already made and fixed come first
+    return saved or export_srt(ctx)
 
 
 # ================================================================ tools the AI can call
@@ -759,7 +840,8 @@ def captions_srt_cmd(ctx):
       "Transcribe the clips (local whisper) and add captions to the timeline: a native editable caption track, or "
       "styled burned-in overlay captions with keyword highlight and face-aware position.",
       {"kind": "track (native caption track, default) | styled (burned-in overlay)",
-       "language": "en | hi | hinglish | auto (default auto)",
+       "language": "en | hi | hinglish | auto (default auto). hinglish and hi are written in Roman letters unless script says otherwise",
+       "script": "roman | devanagari (default: 'script' in ~/.nimbus/captions.json, else roman); applies to hi and hinglish",
        "scope": "auto (selected clips, else the base video track) | selected | track | all",
        "track": "with scope=track: v1, a1 ...",
        "style": "styled only: white | yellow | box | bold | hormozi | soft",
@@ -770,30 +852,26 @@ def captions_srt_cmd(ctx):
        "face_x": "face centre across the frame 0..1 (captions move off the face)", "face_y": "face centre down the frame 0..1",
        "face_w": "face width 0..1 (default 0.3)", "face_h": "face height 0..1 (default 0.4)",
        "caps": "styled only: force ALL CAPS (true/false)", "font": "styled only: font name", "size": "styled only: size multiplier, 1 = normal",
-       "max_words": "styled only: words per phrase", "replace": "styled only: replace captions already there (true/false)",
-       "dry_run": "only describe the plan (true/false)"},
+       "max_words": "styled only: words per phrase", "replace": "styled only: replace captions already there (true/false)"},
       keywords=["subtitles", "captions", "transcribe", "srt", "hinglish", "karaoke", "tiktok", "word by word", "burn in"])
 def captions_add_tool(ctx, kind="track", language="", scope="auto", track=None, style="yellow", word_by_word=False,
                       keywords=None, auto_keywords=False, position="bottom", face_x=None, face_y=None, face_w=None,
-                      face_h=None, caps=None, font="", size=1.0, max_words=None, replace=False, dry_run=False):
+                      face_h=None, caps=None, font="", size=1.0, max_words=None, replace=False, script=None):
     if str(kind or "track").lower() in ("track", "native", "srt", "subtitle", "subtitles"):
-        if _flag(dry_run):
-            clips, note = pick_clips(ctx, scope, track)
-            return f"Plan: build a caption track for {note} ({_plural(len(clips), 'clip')})."
-        return track_captions(ctx, scope, track, _lang(language))
+        return track_captions(ctx, scope, track, _lang(language), script)
     face = {"x": face_x, "y": face_y, "w": face_w if face_w is not None else 0.3, "h": face_h if face_h is not None else 0.4} \
         if face_x is not None and face_y is not None else None
     return burn_captions(ctx, scope, track, _lang(language), style or "yellow", "word" if _flag(word_by_word) else "phrase",
                          keywords, _flag(auto_keywords), position or "bottom", face,
-                         None if caps is None else _flag(caps), font or "", size or 1.0, max_words, _flag(replace), _flag(dry_run))
+                         None if caps is None else _flag(caps), font or "", size or 1.0, max_words, _flag(replace), script)
 
 
 @tool("captions_export_srt", "Transcribe the clips and save the captions as an .srt subtitle file (no timeline change).",
-      {"language": "en | hi | hinglish | auto", "scope": "auto | selected | track | all", "track": "with scope=track: v1, a1 ...",
-       "path": "where to save (a file or folder); default: Nimbus's graphics folder"},
+      {"language": "en | hi | hinglish | auto", "script": "roman | devanagari", "scope": "auto | selected | track | all",
+       "track": "with scope=track: v1, a1 ...", "path": "where to save (a file or folder); default: Nimbus's graphics folder"},
       keywords=["srt", "subtitle file", "export captions"])
-def captions_export_tool(ctx, language="", scope="auto", track=None, path=None):
-    return export_srt(ctx, scope, track, _lang(language), path)
+def captions_export_tool(ctx, language="", scope="auto", track=None, path=None, script=None):
+    return export_srt(ctx, scope, track, _lang(language), path, script)
 
 
 @tool("captions_remove", "Remove the burned-in caption overlays Nimbus added (all, or between two times). Native caption tracks stay.",
@@ -807,4 +885,5 @@ def captions_remove_tool(ctx, from_s=None, to_s=None):
 def captions_styles_tool(ctx):
     return ("Styles: " + ", ".join(f"{n} ({'caps, ' if s['caps'] else ''}{'active word highlight' if s['active'] else 'plain'})"
                                    for n, s in STYLES.items())
-            + ". Languages: en, hi, hinglish (auto-detect). Positions: bottom, middle, top; give face_x/face_y to keep text off a face.")
+            + ". Languages: en, hi, hinglish (Hindi spoken with English words, written in Roman letters; script=devanagari for Devanagari), "
+              "auto (plain whisper detect). Vocabulary and the default script live in ~/.nimbus/captions.json. Positions: bottom, middle, top; give face_x/face_y to keep text off a face.")

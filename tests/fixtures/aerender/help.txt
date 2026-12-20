@@ -1,0 +1,16 @@
+# SYNTHETIC: written from the documented aerender usage text, not recorded from a real After Effects.
+# tools/smoke_checks/ae_render.py captures the real `aerender -help` into a fixture on the laptop; replace this file with it.
+Usage: aerender -project <project_file> [-comp <name>] [-RStemplate <name>] [-OMtemplate <name>] [-output <path>]
+               [-s <start_frame>] [-e <end_frame>] [-i <increment>] [-sound ON|OFF] [-mfr ON|OFF <max_cpu_pct>]
+               [-reuse] [-continueOnMissingFootage] [-v <verbosity>] [-log <file>] [-close <mode>]
+
+-project   the project to render
+-comp      composition to render (repeat for several)
+-RStemplate  render settings template
+-OMtemplate  output module template
+-output    output file or folder, [#####] for sequences
+-s / -e    start and end frame
+-sound     ON or OFF
+-mfr       multi-frame rendering, ON or OFF and the CPU percentage
+-continueOnMissingFootage   keep rendering when footage is missing
+-v         ERRORS, ERRORS_AND_PROGRESS

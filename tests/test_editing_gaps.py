@@ -177,7 +177,8 @@ class Handlers(unittest.TestCase):
     def test_round_trips(self):
         f = fake_with_apply(two_gap_timeline())
         run_command(*match("close all gaps"), ctx=f.context())
-        self.assertLessEqual(len(f.calls), 3)   # timeline, apply, timeline read-back
+        # timeline, apply, timeline read-back (the group's own snapshot call, when present, is not ours)
+        self.assertLessEqual(len([c for c in f.calls if not c[0].startswith('nimbusSnapshot')]), 3)
 
     def test_readback_mismatch_is_reported(self):
         f = fake_with_apply(two_gap_timeline(), drift_bug=True)

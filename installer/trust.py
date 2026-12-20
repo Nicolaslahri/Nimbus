@@ -2,6 +2,7 @@
 safety.risk.classify decides. `tier_of` can only lower what the backend said, never raise it."""
 from __future__ import annotations
 
+import os
 import re
 import time
 
@@ -64,3 +65,32 @@ def apply(c: Candidate) -> Candidate:
 
 def os_critical(name: str) -> bool:
     return re.sub(r"[^a-z0-9-]", "", name.lower()) in OS_CRITICAL
+
+
+_PKG = re.compile(r"[A-Za-z0-9][A-Za-z0-9@._+-]*")
+
+
+def elevated_remove_ok(kind: str, name: str, argvs: list[list[str]]) -> bool:
+    """installed.json sits in a folder any program of the user can write, and an undo with elevate=True runs its
+    remove_argv through pkexec or UAC. So an elevated undo only runs when it still has the exact shape its backend
+    writes; anything else (a planted `sh -c ...`) is refused instead of being handed administrator rights."""
+    if not argvs or not all(isinstance(a, list) and a and all(isinstance(x, str) for x in a) for a in argvs):
+        return False
+    for a in argvs:
+        if kind in ("pacman", "aur"):
+            ok = len(a) >= 3 and a[0] == "pacman" and re.fullmatch(r"-R[sn]*", a[1]) and all(x in ("--noconfirm", "--") or _PKG.fullmatch(x) for x in a[2:])
+        elif kind == "choco":
+            ok = a == ["choco", "uninstall", name, "-y", "--no-progress"] and bool(_PKG.fullmatch(name))
+        elif kind == "flatpak":
+            ok = (a[:2] == ["flatpak", "uninstall"] and a[-1] == name and bool(_PKG.fullmatch(name))
+                  and set(a[2:-1]) <= {"--user", "--system", "-y", "--noninteractive"})
+        elif kind == "msi":
+            import ntpath
+            exe = ntpath.normcase(ntpath.normpath(a[0]))
+            roots = [ntpath.normcase(os.environ.get(v, "")) for v in ("ProgramFiles", "ProgramFiles(x86)", "ProgramData", "SystemRoot")]
+            ok = ntpath.basename(exe) in ("msiexec", "msiexec.exe") or any(r and exe.startswith(r.rstrip("\\") + "\\") for r in roots)
+        else:
+            ok = False
+        if not ok:
+            return False
+    return True

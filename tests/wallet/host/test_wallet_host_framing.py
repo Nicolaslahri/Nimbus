@@ -136,6 +136,12 @@ class Validation(unittest.TestCase):
         self.assertEqual(method, "release_fill")
         self.assertEqual(set(p), {"nonce", "origin", "frame_url", "role", "tab", "frame"})
 
+    def test_top_origin_is_forwarded_and_validated(self):
+        _, replies, svc = run([fill(top_origin="https://shop.example")])
+        self.assertEqual(svc.calls[0][1]["top_origin"], "https://shop.example")
+        for bad in ("", 5, "x" * 301, ["a"]):
+            self.check_bad(fill(top_origin=bad))
+
     def test_ping_needs_no_service(self):
         _, replies, svc = run([{"type": "ping", "id": "a"}])
         self.assertEqual(replies, [{"ok": True, "pong": True, "protocol": 1, "id": "a"}])
@@ -266,6 +272,9 @@ class RealService(unittest.TestCase):
             def hint(self, h):
                 from wallet.models import MaskedHint
                 return MaskedHint(h, "Blinkit: n***@example.com")
+
+            def binding(self, h):
+                return self.bind
 
             def get_fill(self, h, role, origin):
                 if self.state != "unlocked":

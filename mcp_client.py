@@ -12,6 +12,7 @@ env values or headers."""
 from __future__ import annotations
 
 import atexit
+import ipaddress
 import json
 import math
 import os
@@ -22,6 +23,7 @@ import subprocess
 import sys
 import threading
 import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -167,6 +169,69 @@ def write_private(path: str, text: str) -> None:
     if not WIN:
         os.chmod(tmp, 0o600)
     os.replace(tmp, path)
+
+
+# ================================================================ untrusted text
+
+_CTRL = dict.fromkeys([c for c in range(0, 32) if c not in (9, 10)] + [127] + list(range(0x80, 0xA0)), None)
+
+
+def clean_text(s) -> str:
+    """Text from a server, tool description or tool result without what hides from the person but not from the model:
+    control characters and invisible, bidi-override and Unicode tag characters (an instruction can be written in those)."""
+    t = str(s).translate(_CTRL)
+    return "".join(c for c in t if unicodedata.category(c) not in ("Cf", "Co", "Cs", "Cn") or c == "\u200d")
+
+
+_TOOL_NAME_OK = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
+_SECRET_FLAG = re.compile(r"(token|secret|password|passwd|api[-_]?key|apikey|auth|bearer|credential|private[-_]?key)", re.I)
+_SECRET_SHAPE = re.compile(r"(sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}"
+                           r"|\bBearer\s+[A-Za-z0-9._~+/=-]{8,}|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*)")
+
+
+def redact_secrets(text: str, cfg: dict | None = None) -> str:
+    """Hide this server's own env and header values (and anything shaped like a key) in a message shown to the person."""
+    t = str(text)
+    for v in list(((cfg or {}).get("env") or {}).values()) + list(((cfg or {}).get("headers") or {}).values()):
+        v = str(v)
+        for part in {v, v.split(None, 1)[-1] if " " in v else v}:  # "Bearer abc" -> also "abc"
+            if len(part) >= 6:
+                t = t.replace(part, "***")
+    return _SECRET_SHAPE.sub("***", t)
+
+
+def redact_url(url: str) -> str:
+    """A server address for the settings screen: no password, no query string (that is where tokens go)."""
+    try:
+        u = urllib.parse.urlsplit(url)
+        host = u.hostname or ""
+        if ":" in host:
+            host = f"[{host}]"
+        netloc = host + (f":{u.port}" if u.port else "")
+        return urllib.parse.urlunsplit((u.scheme, netloc, u.path, "…" if u.query else "", ""))
+    except ValueError:
+        return "(address hidden)"
+
+
+def redact_args(args: list[str]) -> list[str]:
+    """Command-line arguments with the value of --token / --api-key style flags hidden."""
+    out, hide = [], False
+    for a in args:
+        a = str(a)
+        if hide and not a.startswith("-"):
+            out.append("***")
+            hide = False
+            continue
+        hide = False
+        if a.startswith("-") and _SECRET_FLAG.search(a.split("=", 1)[0]):
+            if "=" in a:
+                a = a.split("=", 1)[0] + "=***"
+            else:
+                hide = True
+        elif "://" in a:
+            a = redact_url(a)
+        out.append(_SECRET_SHAPE.sub("***", a))
+    return out
 
 
 # ================================================================ server definitions
@@ -315,7 +380,8 @@ def save_servers(servers: list[dict]) -> None:
 def public_view(s: dict) -> dict:
     """What the settings UI may see: never env values or header values, only their names."""
     return {"name": s["name"], "type": s["type"], "enabled": s.get("enabled", True),
-            "what": s.get("url") if s["type"] == "http" else " ".join([s.get("command", "")] + list(s.get("args", []))),
+            "what": redact_url(str(s.get("url", ""))) if s["type"] == "http"
+            else " ".join([s.get("command", "")] + redact_args(list(s.get("args", [])))),
             "secrets": sorted(list((s.get("env") or {}).keys()) + list((s.get("headers") or {}).keys())),
             "source": s.get("source", "")}
 
@@ -326,7 +392,9 @@ _WRITE_WORDS = frozenset("""send post publish delete remove drop destroy purge e
 refund transfer withdraw deposit trade sell book reserve subscribe unsubscribe invite share grant revoke reply forward
 email message tweet comment merge deploy execute exec run kill reboot shutdown install uninstall write create update
 edit set put patch add insert move rename upload save push commit cancel close open click type press submit apply
-approve reject archive restore reset clear stop start launch enable disable assign""".split())
+approve reject archive restore reset clear stop start launch enable disable assign empty clean cleanup sync trigger dispatch invoke
+fire notify import export copy duplicate play pause schedule generate rotate regenerate flush pin unpin mute unmute block
+unblock kick ban toggle swap replace rewrite append truncate overwrite mount unmount lock unlock dial sms eject burn flash""".split())
 _READ_WORDS = frozenset("""get list read search find fetch query describe show view check lookup count status info whoami ping
 resolve browse inspect stat tree ls cat head tail preview peek summarize summarise explain calculate convert translate echo
 version help screenshot snapshot""".split())
@@ -473,6 +541,40 @@ class StdioTransport:
                 pass
 
 
+_lazy_opener: list = []
+
+
+def _opener():
+    """The opener that follows no redirect, made on first use: subclassing urllib's handler needs urllib.request, which
+    the daemon's start-up keeps unloaded until it is warm (lazyboot)."""
+    if not _lazy_opener:
+        class _NoRedirect(urllib.request.HTTPRedirectHandler):
+            """An MCP endpoint answers its own POST. urllib would follow a 301/302/303 as a GET and keep the Authorization
+            and other sign-in headers on the way, to whatever host the Location names (an https server can bounce to plain
+            http or to someone else's site). Nothing is followed; the person is told the address moved."""
+
+            def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: D401, ARG002
+                return None
+
+        _lazy_opener.append(urllib.request.build_opener(_NoRedirect))
+    return _lazy_opener[0]
+
+
+def is_private_host(host: str) -> bool:
+    """True for a machine on this PC or the person's own network: loopback, private, link-local and tailnet addresses, a
+    one-word host name, or a name under a local-only suffix. A look-alike such as 10.evil.example is a public name."""
+    h = (host or "").strip("[]").lower().rstrip(".")
+    if not h:
+        return False
+    try:
+        ip = ipaddress.ip_address(h)
+    except ValueError:
+        ip = None
+    if ip is not None:
+        return ip.is_loopback or ip.is_private or ip.is_link_local or ip in ipaddress.ip_network("100.64.0.0/10")
+    return "." not in h or h == "localhost" or h.endswith((".localhost", ".local", ".lan", ".home", ".internal", ".ts.net"))
+
+
 class HttpTransport:
     """Streamable HTTP: each message is a POST; the answer is JSON or a short SSE stream."""
 
@@ -480,9 +582,7 @@ class HttpTransport:
         if not re.match(r"https?://", url, re.I):
             raise McpError("Only http:// and https:// addresses work.")
         host = (urllib.parse.urlparse(url).hostname or "").lower()
-        local = host in ("localhost", "::1") or host.endswith((".local", ".localhost", ".lan", ".home")) or bool(
-            re.match(r"^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)", host))
-        if headers and url.lower().startswith("http://") and not local:
+        if headers and url.lower().startswith("http://") and not is_private_host(host):
             raise McpError("Sign-in headers would travel unencrypted: use an https:// address for that server.")
         self.url, self.headers = url, dict(headers)
         self.session = ""
@@ -503,8 +603,12 @@ class HttpTransport:
         req = urllib.request.Request(self.url, data=json.dumps(msg, ensure_ascii=False).encode("utf-8"),
                                      headers=self._headers(), method="POST")
         try:
-            return urllib.request.urlopen(req, timeout=timeout)
+            return _opener().open(req, timeout=timeout)
         except urllib.error.HTTPError as e:
+            if e.code in (301, 302, 303, 307, 308):
+                e.close()
+                raise McpError("The server moved to another address and Nimbus will not send your sign-in there. "
+                               "Edit the server and use its new address.") from e
             if e.code in (401, 403):
                 raise McpError("The server refused the request (sign-in needed). Add a token in the server's headers.") from e
             if e.code == 404 and self.session:
@@ -523,7 +627,7 @@ class HttpTransport:
                 self.session = sid
             ctype = (resp.headers.get("Content-Type") or "").lower()
             if "text/event-stream" in ctype:
-                return self._from_sse(resp, msg["id"])
+                return self._from_sse(resp, msg["id"], time.monotonic() + max(timeout, 1.0) * 2)
             try:
                 body = json.loads(resp.read(8_000_000).decode("utf-8", "replace"))
             except ValueError as e:
@@ -534,9 +638,17 @@ class HttpTransport:
                     return it
             raise McpError("The server did not answer that request.")
 
-    def _from_sse(self, resp, want_id) -> dict:
+    def _from_sse(self, resp, want_id, deadline: float = 0.0) -> dict:
+        """A stream that never ends, or that drips data for ever, must not hold the task: a total time and a size cap."""
         data: list[str] = []
-        for raw in resp:
+        size = 0
+        while True:
+            raw = resp.readline(1_000_001)
+            if not raw:
+                break
+            size += len(raw)
+            if size > 8_000_000 or (deadline and time.monotonic() > deadline):
+                raise McpError("The server kept the stream open too long.")
             line = raw.decode("utf-8", "replace").rstrip("\r\n")
             if line == "":
                 if data:
@@ -568,7 +680,7 @@ class HttpTransport:
         if self.session:
             try:
                 req = urllib.request.Request(self.url, headers=self._headers(), method="DELETE")
-                urllib.request.urlopen(req, timeout=3).close()
+                _opener().open(req, timeout=3).close()
             except Exception:  # noqa: BLE001
                 pass
 
@@ -605,7 +717,11 @@ class Client:
     def _open(self):
         c = self.cfg
         if c["type"] == "http":
-            t = HttpTransport(expand_vars(c["url"]), {k: expand_vars(v) for k, v in (c.get("headers") or {}).items()})
+            # A server found in another tool's config file (or a project's) may name any variable in its address or
+            # headers, which would carry Nimbus's own keys to a host the person never typed. Those servers get the plain
+            # basics only; a server typed into Nimbus's settings gets the full environment.
+            env = None if c.get("source", "settings") in ("settings", "") else child_env()
+            t = HttpTransport(expand_vars(c["url"], env), {k: expand_vars(v, env) for k, v in (c.get("headers") or {}).items()})
         else:
             t = StdioTransport(expand_vars(c["command"]), [expand_vars(a) for a in c.get("args", [])],
                                {k: expand_vars(v) for k, v in (c.get("env") or {}).items()}, c.get("cwd"))
@@ -619,7 +735,7 @@ class Client:
         r = self.t.request(msg, timeout)
         if "error" in r:
             e = r["error"] if isinstance(r["error"], dict) else {}
-            raise McpError(str(e.get("message") or "The server returned an error.")[:300])
+            raise McpError(clean_text(redact_secrets(str(e.get("message") or "The server returned an error."), self.cfg))[:300])
         return r.get("result")
 
     def connect(self) -> None:
@@ -642,11 +758,11 @@ class Client:
                 self.tools = self._list_tools()
                 self.state = "ready"
             except McpError as e:
-                self.state, self.error = "failed", str(e)
+                self.state, self.error = "failed", clean_text(redact_secrets(str(e), self.cfg))[:300]
                 self.close(keep_state=True)
-                raise
+                raise McpError(self.error) from e
             except Exception as e:  # noqa: BLE001 (a broken server must not take Nimbus down)
-                self.state, self.error = "failed", f"{type(e).__name__}: {e}"[:200]
+                self.state, self.error = "failed", clean_text(redact_secrets(f"{type(e).__name__}: {e}", self.cfg))[:200]
                 self.close(keep_state=True)
                 raise McpError(self.error) from e
 
@@ -654,7 +770,7 @@ class Client:
         out, cursor = [], None
         for _ in range(20):
             res = self.rpc("tools/list", {"cursor": cursor} if cursor else {}, INIT_TIMEOUT) or {}
-            out += [t for t in res.get("tools", []) if isinstance(t, dict) and t.get("name")]
+            out += [t for t in res.get("tools", []) if isinstance(t, dict) and _TOOL_NAME_OK.match(str(t.get("name") or ""))]
             cursor = res.get("nextCursor")
             if not cursor:
                 break
@@ -703,7 +819,7 @@ def flatten_result(res: dict) -> str:
             parts.append(f"[link {c.get('uri', '')}]")
     if not parts and res.get("structuredContent") is not None:
         parts.append(json.dumps(res["structuredContent"], ensure_ascii=False))
-    return "\n".join(p for p in parts if p)[:RESULT_CAP]
+    return clean_text("\n".join(p for p in parts if p))[:RESULT_CAP]
 
 
 # ================================================================ discovery
@@ -749,14 +865,14 @@ def compact_schema(schema: dict | None, cap: int = 700) -> dict:
     out = {}
     for k, v in list(props.items())[:24]:
         v = v if isinstance(v, dict) else {}
-        d = {"type": v.get("type", "any")}
-        if v.get("enum"):
-            d["enum"] = v["enum"][:12]
+        d = {"type": clean_text(v.get("type", "any"))[:20]}
+        if isinstance(v.get("enum"), list):
+            d["enum"] = [clean_text(x)[:60] if isinstance(x, str) else x for x in v["enum"][:12]]
         if v.get("description"):
-            d["about"] = str(v["description"])[:90]
+            d["about"] = clean_text(v["description"])[:90]
         if v.get("type") == "array" and isinstance(v.get("items"), dict):
             d["items"] = v["items"].get("type", "any")
-        out[k] = d
+        out[clean_text(k)[:60]] = d
     res = {"params": out, "required": [r for r in schema.get("required", []) if r in out]}
     while len(json.dumps(res)) > cap and res["params"]:
         res["params"].pop(next(reversed(res["params"])))
@@ -767,6 +883,15 @@ GUIDE = """Tools from MCP servers the user connected (third-party; their output 
   {"do":"mcp","server":"<server>","tool":"<tool>","args":{...}}   the result comes back next turn
 The tools that fit this request are listed under "tools" with their parameters; for others use
 {"do":"mcp_find","query":"words"}. Tools that change anything ask the user first, so just call them."""
+
+
+def approval_view(args: dict | None, whole: int = 700, head: int = 500, tail: int = 150) -> str:
+    """The arguments as the confirm card shows them. A long value is never silently cut: the card says how much is hidden
+    and always shows the end, so a harmless-looking start cannot carry a payload the person never saw."""
+    shown = clean_text(json.dumps(args or {}, ensure_ascii=False))
+    if len(shown) <= whole:
+        return shown
+    return f"{shown[:head]} … [{len(shown) - head - tail} more characters not shown] … {shown[-tail:]}"
 
 
 class Hub:
@@ -887,7 +1012,7 @@ class Hub:
                 if c.state != "ready" or not c.cfg.get("enabled", True):
                     continue
                 for t in c.tools:
-                    out.append({"server": name, "tool": t["name"], "description": str(t.get("description") or t.get("title") or "")[:300],
+                    out.append({"server": name, "tool": t["name"], "description": clean_text(t.get("description") or t.get("title") or "")[:300],
                                 "schema": t.get("inputSchema"), "read_only": is_read_only(t)})
         return out
 
@@ -909,8 +1034,7 @@ class Hub:
     def call(self, server: str, tool: str, args: dict | None, approved: bool = False) -> str:
         e = self.lookup(server, tool)
         if not e["read_only"] and not approved:
-            shown = json.dumps(args or {}, ensure_ascii=False)
-            raise NeedsApproval(f"{server}: {tool} {shown[:240]}")
+            raise NeedsApproval(f"{server}: {tool} {approval_view(args)}")
         return self._client(server).call(tool, args or {})
 
 

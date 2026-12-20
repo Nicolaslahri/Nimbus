@@ -38,7 +38,7 @@ const clip = (name, offline) => ({ name, start: { seconds: 0 }, end: { seconds: 
 const coll = (items, key) => Object.defineProperty(items, key, { get() { return items.length } })
 const tracks = lists => coll(lists.map(c => ({ clips: coll(c, 'numItems') })), 'numTracks')
 let head = { seconds: 7, ticks: String(7 * T) }
-let directCalls = [], ameCalls = [], frameCalls = []
+let directCalls = [], ameCalls = [], frameCalls = [], ameSeqIds = [], startCount = 0
 let directMode = 'ok'
 const seq = {
     name: 'Edit', sequenceID: 'S1',
@@ -55,10 +55,12 @@ const seq = {
 }
 const encoder = {
     launchEncoder: () => 0,
-    encodeSequence(s, out, preset, area, rm) { ameCalls.push([out, preset, area, rm]); return ' JOB-7 ' },
-    startBatch: () => 0
+    encodeSequence(s, out, preset, area, rm) { ameCalls.push([out, preset, area, rm]); ameSeqIds.push(s.sequenceID); return ' JOB-7 ' },
+    startBatch: () => { startCount++; return 0 }
 }
-const ctx = { app: { project: { activeSequence: seq }, encoder, version: '25.1', path: { fsName: 'C:/PP' } }, File, Folder, Time, $: { os: 'Windows 11' },
+const seq2 = Object.assign({}, seq, { name: 'Edit 9x16', sequenceID: 'S2', exportAsMediaDirect(out, preset, area) { directCalls.push([out, preset, area, 'S2']); fsys[norm(out)] = { size: 777 }; return 'ok' } })
+const sequences = { numSequences: 2, 0: seq, 1: seq2 }
+const ctx = { app: { project: { activeSequence: seq, name: 'Shoot.prproj', sequences }, encoder, version: '25.1', path: { fsName: 'C:/PP' } }, File, Folder, Time, $: { os: 'Windows 11' },
     Folder_userData: null, decodeURIComponent }
 ctx.Folder.userData = { fsName: 'C:/Users/me/AppData' }
 ctx.Folder.myDocuments = { fsName: 'C:/Users/me/Documents' }
@@ -143,9 +145,71 @@ r = call('nimbusExportFrame', { specJson: JSON.stringify({ outputPath: 'C:/Out/F
 assert.equal(r.success, true)
 assert.equal(r.data.format, 'jpg')
 
+// ---- prepare reports the project and sequence names (for file names and unique copy names)
+r = call('nimbusExportPrepare', { wantPresets: false })
+assert.equal(r.data.project, 'Shoot')
+assert.deepEqual(r.data.sequenceNames, ['Edit', 'Edit 9x16'])
+
+// ---- direct export of a sequence that is not the active one
+directMode = 'ok'
+r = call('nimbusExportRun', { specJson: JSON.stringify({ mode: 'direct', sequenceID: 'S2', outputPath: 'C:/Out/new/s2.mp4', presetPath: preset }) })
+assert.equal(r.success, true, JSON.stringify(r))
+assert.equal(directCalls[directCalls.length - 1][3], 'S2')
+r = call('nimbusExportRun', { specJson: JSON.stringify({ mode: 'direct', sequenceID: 'NOPE', outputPath: 'C:/Out/new/s3.mp4', presetPath: preset }) })
+assert.match(r.error, /Sequence not found/)
+
+// ---- batch: every job queued, startBatch exactly once, each job on its own sequence
+encoder.encodeSequence = (s, out, p, area, rm) => { ameCalls.push([out, p, area, rm]); ameSeqIds.push(s.sequenceID); return 'J' + ameCalls.length }
+encoder.startBatch = () => { startCount++; return 0 }
+const before = ameCalls.length
+startCount = 0
+r = call('nimbusExportBatch', { specJson: JSON.stringify({ startBatch: true, jobs: [
+    { sequenceID: '', outputPath: 'C:/Out/b/a.mp4', presetPath: preset, range: 'all', removeOnDone: true },
+    { sequenceID: 'S2', outputPath: 'C:/Out/b/b.mp4', presetPath: preset, range: 'inout' },
+    { sequenceID: 'S2', outputPath: 'C:/Out/b/c.wav', presetPath: preset, range: 'all' }] }) })
+assert.equal(r.success, true, JSON.stringify(r))
+assert.equal(r.data.queued.length, 3)
+assert.equal(startCount, 1)                          // ONE startBatch for three queues
+assert.equal(r.data.started, true)
+assert.deepEqual(ameSeqIds.slice(before), ['S1', 'S2', 'S2'])
+assert.equal(ameCalls[before + 1][2], 1)             // in/out range
+assert.equal(ameCalls[before][3], 1)                 // removeOnDone
+assert.equal(fsys['C:/Out/b'], null)                 // output folder was created
+
+// a job that cannot be queued is reported, the rest go, still one start
+startCount = 0
+r = call('nimbusExportBatch', { specJson: JSON.stringify({ jobs: [
+    { sequenceID: 'NOPE', outputPath: 'C:/Out/b/x.mp4', presetPath: preset },
+    { sequenceID: 'S2', outputPath: 'C:/Out/b/y.mp4', presetPath: 'C:/missing.epr' },
+    { sequenceID: 'S2', outputPath: 'C:/Out/b/z.mp4', presetPath: preset }] }) })
+assert.equal(r.data.queued.length, 1)
+assert.equal(r.data.queued[0].index, 2)
+assert.equal(r.data.failed.length, 2)
+assert.match(r.data.failed[0].error, /sequence not found/)
+assert.match(r.data.failed[1].error, /preset not found/)
+assert.equal(startCount, 1)
+// nothing accepted: no start at all
+startCount = 0
+r = call('nimbusExportBatch', { specJson: JSON.stringify({ jobs: [{ sequenceID: 'NOPE', outputPath: 'C:/Out/b/q.mp4', presetPath: preset }] }) })
+assert.equal(r.data.queued.length, 0)
+assert.equal(startCount, 0)
+assert.equal(r.data.started, false)
+// startBatch refusing is reported honestly
+encoder.startBatch = () => 5
+r = call('nimbusExportBatch', { specJson: JSON.stringify({ jobs: [{ sequenceID: 'S2', outputPath: 'C:/Out/b/w.mp4', presetPath: preset }] }) })
+assert.equal(r.data.started, false)
+assert.equal(r.data.startStatus, 5)
+encoder.startBatch = () => { startCount++; return 0 }
+// no encoder at all
+const savedEnc = ctx.app.encoder
+ctx.app.encoder = null
+assert.match(call('nimbusExportBatch', { specJson: JSON.stringify({ jobs: [{ outputPath: 'x', presetPath: preset }] }) }).error, /not available/)
+assert.match(call('nimbusExportBatch', { specJson: '{"jobs":[]}' }).error, /No jobs/)
+ctx.app.encoder = savedEnc
+
 // ---- no sequence
 ctx.app.project.activeSequence = null
 assert.equal(call('nimbusExportPrepare', {}).success, false)
 assert.equal(call('nimbusExportRun', { specJson: '{}' }).success, false)
 assert.equal(call('nimbusExportFrame', { specJson: '{}' }).success, false)
-console.log('Passed: export host functions (presets, offline media, direct, AME, frame)')
+console.log('Passed: export host functions (presets, offline media, direct, AME, batch, frame)')

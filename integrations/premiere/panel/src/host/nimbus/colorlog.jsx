@@ -1,5 +1,6 @@
 // Nimbus colorlog skill (editing/colorlog.py): read and set the Lumetri Color pieces that log and selective-colour
-// work needs: white balance (Temperature, Tint) and the two LUT slots (Basic Correction > Input LUT, Creative > Look).
+// work needs: white balance (Temperature, Tint) and the two LUT slots (Basic Correction > Input LUT, Creative > Look;
+// the LUT slots go through _nimbusLutSet in lut.jsx: path property + dropdown index, never a path into the dropdown).
 // ES3 ExtendScript. One bridge call does a whole operation and reads every value back, so Python only claims what
 // Premiere really holds. Lumetri lookup ideas adapted from ayushozha/AdobePremiereProMCP (MIT).
 
@@ -83,8 +84,6 @@ function _nimbusClProp(comp, names) {
     return null;
 }
 
-var NIMBUS_CL_SLOTS = { input: ["input lut", "lut"], look: ["look", "creative look"] };
-
 function _nimbusClVal(p) {
     if (!p) return null;
     try { var v = p.getValue(); return (v === undefined) ? null : v; } catch (e) { return null; }
@@ -114,13 +113,16 @@ function nimbusColorlogRead(clipsJson) {
         var row = { t: r.t, c: r.c, ok: true, name: String(r.clip.name), hasLumetri: !!comp };
         if (comp) {
             var tp = _nimbusClProp(comp, ["temperature"]), np = _nimbusClProp(comp, ["tint"]);
-            var ip = _nimbusClProp(comp, NIMBUS_CL_SLOTS.input), lp = _nimbusClProp(comp, NIMBUS_CL_SLOTS.look);
             row.temperature = _nimbusClVal(tp);
             row.tint = _nimbusClVal(np);
-            row.inputLut = _nimbusClText(_nimbusClVal(ip));
-            row.look = _nimbusClText(_nimbusClVal(lp));
-            row.hasInputSlot = !!ip;
-            row.hasLookSlot = !!lp;
+            var il = _nimbusLutRead(comp, "input"), ll = _nimbusLutRead(comp, "look");
+            // the path property only counts while the dropdown is on custom (menu 1); other menu entries are built-in looks
+            row.inputLut = il.ok ? (il.menu === 1 ? il.path : "") : "";
+            row.look = ll.ok ? (ll.menu === 1 ? ll.path : "") : "";
+            row.inputMenu = il.ok ? il.menu : null;
+            row.lookMenu = ll.ok ? ll.menu : null;
+            row.hasInputSlot = !!il.ok;
+            row.hasLookSlot = !!ll.ok;
         }
         rows.push(row);
     }
@@ -136,20 +138,13 @@ function _nimbusClSetNum(p, want) {
     return { ok: good, before: before, after: after };
 }
 
-// Point a LUT slot at a file, then read it back. verified is true only when the property now names the file.
-function _nimbusClSetLut(comp, slot, path) {
-    var p = _nimbusClProp(comp, NIMBUS_CL_SLOTS[slot] || []);
-    if (!p) return { ok: false, error: "this Lumetri Color has no " + (slot === "look" ? "Look" : "Input LUT") + " control" };
-    var before = _nimbusClText(_nimbusClVal(p));
-    var err = "";
-    try { p.setValue(String(path), true); } catch (e) { err = e.message || String(e); }
-    var after = _nimbusClText(_nimbusClVal(p));
-    var base = _nimbusClBase(path);
-    var baseNoExt = base.replace(/\.[a-z0-9]+$/, "");
-    var low = after.toLowerCase().replace(/\\/g, "/");
-    var good = after !== "" && (low.lastIndexOf(baseNoExt) >= 0 || low === String(path).toLowerCase().replace(/\\/g, "/"));
-    var out = { ok: good, before: before, after: after };
-    if (!good) out.error = err || "Premiere did not take the LUT path from a script";
+// Point a LUT slot at a file (two-property recipe in lut.jsx: path property, then dropdown index 1) and read both back.
+// ok is true only when the readback names the file; state says "unverified" when Premiere took the writes but shows
+// something else, "failed" when a write or a pre-check failed.
+function _nimbusClSetLut(clip, slot, path) {
+    var r = _nimbusLutSet(clip, slot, path);
+    var out = { ok: !!(r.ok && r.verified), before: r.before || "", after: r.shows || "", lookup: r.lookup, state: r.verified ? "verified" : (r.ok ? "unverified" : "failed") };
+    if (!out.ok) out.error = r.error || "Premiere did not take the LUT path";
     return out;
 }
 
@@ -189,9 +184,9 @@ function nimbusColorlogApply(opsJson) {
             }
         }
         if (op.lut && op.lut.path) {
-            var lr = _nimbusClSetLut(comp, op.lut.slot === "look" ? "look" : "input", op.lut.path);
+            var lr = _nimbusClSetLut(r.clip, op.lut.slot === "look" ? "look" : "input", op.lut.path);
             row.lutSlot = op.lut.slot === "look" ? "look" : "input";
-            row.lutVerified = lr.ok; row.lutBefore = lr.before; row.lutAfter = lr.after;
+            row.lutVerified = lr.ok; row.lutBefore = lr.before; row.lutAfter = lr.after; row.lutState = lr.state; row.lutLookup = lr.lookup;
             if (lr.ok) row.steps += 1; else { row.ok = false; row.lutError = lr.error; }
         }
         rows.push(row);

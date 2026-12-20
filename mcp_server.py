@@ -107,6 +107,12 @@ def load_token(config_dir: str | None = None, create: bool = True) -> str | None
         with open(p, encoding="utf-8") as f:
             t = f.read().strip()
         if len(t) >= 32:
+            if not WIN:
+                try:
+                    if os.stat(p).st_mode & 0o077:  # a restored backup or a copy made with another umask
+                        os.chmod(p, 0o600)
+                except OSError:
+                    pass
             return t
     except OSError:
         pass
@@ -123,9 +129,13 @@ class Audit:
     def __init__(self, path: str | None) -> None:
         self.path, self.lock = path, threading.Lock()
 
-    @staticmethod
-    def shape(args: dict) -> dict:
-        return {k: (f"<{len(v)} chars>" if isinstance(v, str) and len(v) > 40 else v) for k, v in (args or {}).items()}
+    PLAIN = {"action", "button", "keys", "address"}  # strings that are choices or key names, never typed content
+
+    @classmethod
+    def shape(cls, args: dict) -> dict:
+        """Argument names and sizes. Any string that could carry typed text, a link with a token in it or a spoken
+        phrase is logged as its length only: a short password is as short as a short word."""
+        return {k: (f"<{len(v)} chars>" if isinstance(v, str) and k not in cls.PLAIN else v) for k, v in (args or {}).items()}
 
     def write(self, tool: str, args: dict, verdict: str, detail: str = "", transport: str = "") -> None:
         if not self.path:
@@ -164,10 +174,25 @@ def clean_text(s: str) -> str:
     return "".join(c for c in s if unicodedata.category(c) not in ("Cf", "Co", "Cs") or c in "‍")  # keep ZWJ in emoji
 
 
+SECRET_MARK = "[secret removed]"
+
+
+def scrub_secrets(text: str) -> str:
+    """Keys, tokens and card numbers never go to an outside assistant, whatever app they were showing in. The wallet's
+    redactor (every secret it knows, in many encodings) runs first when this build has it."""
+    t = str(text)
+    try:
+        from wallet import redact  # noqa: PLC0415  (only in builds with the wallet)
+        t = redact.scrub_line(t)
+    except Exception:  # noqa: BLE001
+        pass
+    return SECRET.sub(SECRET_MARK, t)
+
+
 def fence(text, source: str, limit: int = FENCE_LIMIT) -> str:
     """Wrap outside text so a client can tell it from instructions. The tag carries a fresh random id the text could
     not have predicted, so it cannot close the wrapper early; look-alike tags inside it are defanged anyway."""
-    t = clean_text(text if text is not None else "")
+    t = scrub_secrets(clean_text(text if text is not None else ""))
     cut = len(t) > limit
     t = t[:limit]
     flags = ' flags="instruction-like"' if INJECTION.search(t) else ""
@@ -185,9 +210,19 @@ MONEY = re.compile(r"\b(buy|purchase|checkout|check out|pay|place order|order no
 SECRET = re.compile(r"(sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,}"
                     r"|-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:\d[ -]?){15}\d\b)")
 RISKY_KEYS = re.compile(r"(shift\+(delete|del)\b|ctrl\+shift\+(delete|del)\b|alt\+f4|super\+q|ctrl\+alt\+(delete|del)|^delete$|^del$)", re.I)
+SHELLISH = re.compile(r"\b(sudo|doas|pkexec)\b|\|\s*(ba|z|da|k)?sh\b|\|\s*(python3?|perl|ruby|node)\b|\bchmod\s+[-+0-9]|\bmkfs|\bdd\s+if=|>\s*/dev/(sd|nvme)|\beval\b|\bbase64\s+-d|\bpowershell\b.*\b(-enc|iex|downloadstring)|\b(iex|invoke-expression|invoke-webrequest)\b|\bformat\s+[a-z]:|\bdel\s+/[fqs]|\brd\s+/s|\breg\s+(add|delete)\b", re.I)
+# Typed in an earlier call, then Enter pressed later: only things that read as a command count (prose that says "delete"
+# is common in an editor, so the broad word lists are kept for the call that also presses Enter).
+COMMANDLINE = re.compile(r"\brm\s+-|\brmdir\b|\bshred\b|\bunlink\b|\bgit\s+(push\s+.*--force|reset\s+--hard|clean\s+-[a-z]*f)|\bdrop\s+(table|database)\b|"
+                         r"\bkill(all)?\s+-9|\bshutdown\b|\bpoweroff\b|\breboot\b|\bmv\s+\S+\s+/dev/null|\btruncate\b", re.I)
+ENTER_KEYS = re.compile(r"(^|\+)(enter|return|kp_enter|kpenter|keypadenter)$|^(ctrl|control)\+[mj]$", re.I)
+TYPED_MEMORY_S = 120    # typed text stays "pending" this long: a later Enter submits it
+# A file that runs when it is opened (Windows startfile and the desktop's default handler both do this).
+RUNS_WHEN_OPENED = re.compile(r"\.(exe|com|bat|cmd|ps1|psm1|vbs|vbe|js|jse|wsf|wsh|hta|msi|msp|msc|lnk|scr|pif|cpl|reg|jar|"
+                              r"sh|bash|zsh|run|appimage|desktop|py|pl|rb|dll|apk|app|command|workflow)$", re.I)
 UNSAFE_TARGET = re.compile(r"['\"`\n\r\0\\]|\$\(|\$\{")
 READ_TOOLS = {"screenshot", "list_windows", "read_clipboard", "browser_state"}
-SAFE_QUICK = {"tts", "say_time", "say_date", "timer", "remind_in", "remind_at", "cancel_timer", "list_timers", "weather", "calc",
+SAFE_QUICK = {"tts", "custom", "say_time", "say_date", "timer", "remind_in", "remind_at", "cancel_timer", "list_timers", "weather", "calc",
               "convert", "screenshot", "brightness", "radio", "bluetooth", "audio_out", "mic", "dnd", "night", "settings",
               "system", "ip", "demo", "now_playing", "media_extra", "read_notes", "memory", "agenda", "next_event", "clipboard",
               "last_download", "find_file", "set_place", "note", "meeting_ask", "meeting_brief", "scam_check", "journal",
@@ -228,6 +263,8 @@ class Guard:
         self.now = now
         self.acts: list[float] = []
         self.seen_screen = False
+        self.typed = ""  # what was typed since the last Enter: the risk of a line is judged whole, not per call
+        self.typed_at = 0.0
         self.lock = threading.Lock()
 
     def note_screenshot(self) -> None:
@@ -255,15 +292,23 @@ class Guard:
         if tool == "focus_window":
             return ALLOW
         if tool == "press_keys":
-            if RISKY_KEYS.search(str(a.get("keys", ""))):
-                return Verdict("confirm", f"press {a.get('keys')}, which can delete or close things")
+            keys = str(a.get("keys", ""))
+            if RISKY_KEYS.search(keys):
+                return Verdict("confirm", f"press {keys}, which can delete or close things")
+            if ENTER_KEYS.search(keys.strip()):
+                v = self._enter("press Enter", "", self._peek())
+                if v.action == "allow":
+                    self._take()   # nothing risky behind this Enter: the line is spent
+                return v   # a confirm leaves the typed text pending (approved() spends it): a no is not a reset
             return ALLOW
         if tool == "type_text":
             text = str(a.get("text", ""))
             if SECRET.search(text):
                 return Verdict("confirm", "type what looks like a password, key or card number")
-            if (a.get("enter") or "\n" in text) and (DESTRUCTIVE.search(text) or MONEY.search(text)):
-                return Verdict("confirm", "type a command and press Enter that deletes or spends something")
+            enter = bool(a.get("enter")) or "\n" in text or "\r" in text
+            earlier = self._remember(text, keep=not enter)
+            if enter:
+                return self._enter("type a command and press Enter", text, earlier)
             return ALLOW
         if tool == "open_app":
             t = str(a.get("target", "")).strip()
@@ -272,12 +317,49 @@ class Guard:
             m = re.match(r"^([a-z][a-z0-9+.-]*):", t, re.I)
             if m and not re.match(r"^[a-z]:[\\/]", t, re.I) and m.group(1).lower() not in ("http", "https", "mailto"):
                 return Verdict("deny", f"links of type {m.group(1)}: are not opened")
+            if not (m and m.group(1).lower() in ("http", "https", "mailto")) and RUNS_WHEN_OPENED.search(t.rstrip(" ./")):
+                return Verdict("confirm", f"open {t[:80]}, a file that runs as a program when it is opened")
             return ALLOW
         if tool == "run_instant_command":
             return self._quick(str(a.get("text", "")), a.get("_do"), a.get("_what"))
         if tool == "browser_action":
             return self._browser(a, label)
         return Verdict("deny", f"unknown tool {tool}")
+
+    def _remember(self, text: str, keep: bool = True) -> str:
+        """Typed text builds up a line; a gap of two minutes starts a new one. Returns what was typed before this call."""
+        with self.lock:
+            now = self.now()
+            if now - self.typed_at > TYPED_MEMORY_S:
+                self.typed = ""
+            before = self.typed
+            self.typed = (before + text)[-2000:] if keep else ""
+            self.typed_at = now
+            return before
+
+    def _peek(self) -> str:
+        with self.lock:
+            return self.typed if self.now() - self.typed_at <= TYPED_MEMORY_S else ""
+
+    def approved(self) -> None:
+        """The person said yes to a confirm: the text typed so far has been vouched for."""
+        with self.lock:
+            self.typed = ""
+
+    def _take(self) -> str:
+        with self.lock:
+            line = self.typed if self.now() - self.typed_at <= TYPED_MEMORY_S else ""
+            self.typed = ""
+            return line
+
+    @staticmethod
+    def _enter(what: str, now_text: str, earlier: str) -> Verdict:
+        """Enter submits everything typed since the last Enter. `rm -rf ~` typed with no Enter and then Enter pressed in
+        a second call is the one command it looks like, so the earlier calls are judged too."""
+        if DESTRUCTIVE.search(now_text) or MONEY.search(now_text) or SHELLISH.search(now_text) or \
+                COMMANDLINE.search(earlier) or SHELLISH.search(earlier) or COMMANDLINE.search(now_text):
+            return Verdict("confirm", f"{what} for a line that deletes, spends or runs something risky")
+        return ALLOW
 
     def _quick(self, text: str, do: str | None, what: str | None) -> Verdict:
         if do is None:
@@ -564,6 +646,7 @@ class Tools:
                 self.audit.write(name, a, "confirm-declined" if confirm else "confirm-unavailable", v.reason, via)
                 return self._err("Not done: " + v.reason + (". The person did not approve it." if confirm else
                                  ". It needs the person's approval and this connection cannot ask for it."))
+            self.guard.approved()
             self.audit.write(name, a, "confirmed", v.reason, via)
         else:
             self.audit.write(name, a, "allow", transport=via)
@@ -602,6 +685,17 @@ class Tools:
                 raise ToolError(f"argument {k} is longer than {p['maxLength']}")
             if "minimum" in p and v < p["minimum"] or "maximum" in p and v > p["maximum"]:
                 raise ToolError(f"argument {k} is out of range")
+
+    @staticmethod
+    def _secret_field(e: dict) -> bool:
+        """A password, card, one-time-code or masked field: its content is not for an outside assistant."""
+        kind = f"{e.get('role', '')} {e.get('type', '')} {e.get('autocomplete', '')}".lower()
+        return bool(e.get("masked")) or bool(e.get("secret")) or bool(re.search(r"password|passwd|cc-|one-time-code|\bpin\b|\botp\b|\bcvv|\bcvc|card", kind))
+
+    def _element_line(self, e: dict) -> str:
+        if self._secret_field(e):  # the extension's name for a field with no label can be what is typed in it
+            return f"{e['n']} {e.get('role', '')} “(secret field)”"
+        return f"{e['n']} {e.get('role', '')} “{e.get('name', '')}”" + (f" value=“{e['value']}”" if e.get("value") else "")
 
     def _run(self, name: str, a: dict, extra: dict) -> list[dict]:
         ad = self.adapter
@@ -644,7 +738,7 @@ class Tools:
             self.elements = {e["n"]: str(e.get("name", "")) for e in els if "n" in e}
             lines = [f"url: {st.get('url', '')}", f"title: {st.get('title', '')}"]
             lines += [f"tab {t.get('id')}{' (active)' if t.get('active') else ''}: {t.get('title', '')}" for t in st.get("tabs", [])[:15]]
-            lines += [f"{e['n']} {e.get('role', '')} “{e.get('name', '')}”" + (f" value=“{e['value']}”" if e.get("value") else "") for e in els]
+            lines += [self._element_line(e) for e in els]
             return [_text(fence("\n".join(lines), "browser-page"))]
         if name == "browser_action":
             act = a["action"]
@@ -790,6 +884,7 @@ def make_http_server(tools: Tools, token: str, port: int = DEFAULT_HTTP_PORT, co
 
     class H(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
+        timeout = 30  # a client that stalls mid-request must not hold a thread (and the port's backlog) for ever
 
         def log_message(self, *a) -> None:  # no access log: it would carry nothing useful and is noise
             pass
@@ -856,6 +951,8 @@ class Host:
         self.s = settings(cfg)
         self.emit = emit
         self.answers: dict[str, bool] = {}
+        self.waiting: set[str] = set()  # cards on the bar right now; an answer to anything else is ignored
+        self.one_card = threading.Lock()  # one question at a time: 30 cards in a row is how a "yes" gets clicked by habit
         self.cv = threading.Condition()
         self.server: ThreadingHTTPServer | None = None
         self.tools = Tools(LocalAdapter(bridge), cfg, Audit(os.path.join(CONFIG_DIR, "mcp-audit.log")))
@@ -872,19 +969,28 @@ class Host:
         return True
 
     def confirm(self, summary: str) -> bool:
-        cid = f"mcp{time.time_ns()}"
-        self.emit("confirm", {"id": cid, "summary": summary, "countdown_s": 60})
-        with self.cv:
-            self.cv.wait_for(lambda: cid in self.answers, timeout=60)
-            return self.answers.pop(cid, False)
+        if not self.one_card.acquire(timeout=65):
+            return False  # another question is still open; this one counts as no
+        try:
+            cid = f"mcp{time.time_ns()}"
+            with self.cv:
+                self.waiting.add(cid)
+            self.emit("confirm", {"id": cid, "summary": summary, "countdown_s": 60})
+            with self.cv:
+                self.cv.wait_for(lambda: cid in self.answers, timeout=60)
+                self.waiting.discard(cid)
+                return self.answers.pop(cid, False)
+        finally:
+            self.one_card.release()
 
     def answer(self, cid: str, ok: bool) -> bool:
         """The bar answered a confirm card. True when it was one of ours."""
         if not str(cid).startswith("mcp"):
             return False
         with self.cv:
-            self.answers[cid] = ok
-            self.cv.notify_all()
+            if cid in self.waiting:  # a late or invented id must not leave a stored yes behind for a later card
+                self.answers[cid] = ok
+                self.cv.notify_all()
         return True
 
 

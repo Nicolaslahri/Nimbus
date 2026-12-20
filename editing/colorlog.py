@@ -12,7 +12,8 @@
 Everything that decides something is plain Python and tested without Premiere: profile detection, curves, gamut
 matrices, the .cube writer, the hue-window maths, the request parser and the white-balance estimate. The Premiere side is
 integrations/premiere/panel/src/host/nimbus/colorlog.jsx (nimbusColorlog*): one call reads, one call writes and reads
-every value back. Premiere does not always accept a LUT file path from a script; when it does not, the answer says so
+every value back. A LUT slot is two Lumetri properties (a hidden path and a dropdown index), set by _nimbusLutSet in
+host/nimbus/lut.jsx and read back; when the readback does not name the file the answer says "unverified" (never "done")
 and tells the user exactly where the LUT is and which Lumetri control to point at it.
 Transfer curves are the published camera formulas (Sony, Panasonic, DJI, Fujifilm, Apple, ARRI, Canon, ITU).
 """
@@ -800,10 +801,7 @@ def generated_convert_path(profile: Profile) -> Path:
 def ensure_conversion_lut(profile: Profile, explicit: str = "") -> tuple[str, str]:
     """(path, 'given' | 'official' | 'generated'). Generates (and reuses) our approximate LUT when no official one exists."""
     if explicit:
-        p = os.path.expanduser(explicit)
-        if not os.path.isfile(p):
-            raise SkillError(f"no such LUT file: {explicit}")
-        return p, "given"
+        return validate_lut_file(explicit), "given"
     official = find_official_lut(profile)
     if official:
         return official, "official"
@@ -811,6 +809,68 @@ def ensure_conversion_lut(profile: Profile, explicit: str = "") -> tuple[str, st
     if not target.is_file():
         write_cube(target, convert_fn(profile), LUT_SIZE, f"Nimbus {profile.label} to Rec709")
     return str(target), "generated"
+
+
+LUT_EXTS = (".cube", ".look", ".3dl")
+
+
+def validate_lut_file(path: str) -> str:
+    """The expanded path of a LUT file Premiere can load, or SkillError (checked before anything is changed)."""
+    p = os.path.expanduser(str(path or "").strip())
+    if not p:
+        raise SkillError("which LUT? give a file name or path")
+    if not p.lower().endswith(LUT_EXTS):
+        raise SkillError(f"{os.path.basename(p)} is not a LUT file (need .cube, .look or .3dl)")
+    if not os.path.isfile(p):
+        raise SkillError(f"no such LUT file: {path}")
+    return p
+
+
+def list_luts(folders: list[Path] | None = None, limit: int = 3000) -> list[str]:
+    """Every LUT file in the library (and extra folders), newest folder order, capped."""
+    out: list[str] = []
+    for folder in folders or lut_folders():
+        if not folder.is_dir():
+            continue
+        for root, _dirs, files in os.walk(folder):
+            for f in sorted(files):
+                if f.lower().endswith(LUT_EXTS):
+                    out.append(os.path.join(root, f))
+                    if len(out) >= limit:
+                        return out
+    return out
+
+
+def resolve_lut(name: str, folders: list[Path] | None = None) -> str:
+    """'warm film' -> the LUT in Videos/Nimbus/LUTs (or NIMBUS_EXTRA_LUT_DIRS) it names. A real path is used as given.
+    Best match: exact name, then name starts with it, then contains it; ties go to the shorter name."""
+    text = str(name or "").strip().strip("\"'")
+    if not text:
+        raise SkillError("which LUT? give a name from " + str(LIBRARY))
+    if os.sep in text or "/" in text or "\\" in text or text.lower().endswith(LUT_EXTS):
+        direct = os.path.expanduser(text)
+        if os.path.isfile(direct):
+            return validate_lut_file(direct)
+        if os.sep not in text and "/" not in text and "\\" not in text:
+            text = os.path.splitext(text)[0]      # "Moody.cube" not at a path: look it up by name
+        else:
+            raise SkillError(f"no such LUT file: {text}")
+    want = _norm(re.sub(r"\.(?:cube|look|3dl)$", "", text, flags=re.I))
+    ranked = []
+    for f in list_luts(folders):
+        stem = _norm(os.path.splitext(os.path.basename(f))[0])
+        if stem == want:
+            ranked.append((0, len(stem), f))
+        elif want and stem.startswith(want):
+            ranked.append((1, len(stem), f))
+        elif want and want in stem:
+            ranked.append((2, len(stem), f))
+    if not ranked:
+        have = [os.path.splitext(os.path.basename(f))[0] for f in list_luts(folders)[:8]]
+        hint = ("; try " + ", ".join(have)) if have else f"; put LUT files in {LIBRARY}"
+        raise SkillError(f"no LUT called {name!r} in {LIBRARY}{hint}")
+    ranked.sort()
+    return ranked[0][2]
 
 
 # ================================================================ frames (ffmpeg)
@@ -897,6 +957,23 @@ def _apply(ctx, ops: list[dict]) -> list[dict]:
     ctx.steps += sum(int(x.get("steps", 0)) for x in rows)
     ctx.stale()
     return rows
+
+
+def _miss_text(miss: list[dict], paths: str, control: str) -> str:
+    """What to say about clips whose LUT could not be confirmed: 'unverified' when Premiere took the writes but the readback does
+    not name the file, 'not set' when a write or check failed."""
+    unv = [r for r in miss if r.get("lutState") == "unverified"]
+    bad = [r for r in miss if r not in unv]
+    out = []
+    if unv:
+        why = next((r.get("lutError") for r in unv if r.get("lutError")), "") or "the readback does not name the file"
+        out.append(f"{count_phrase(len(unv))} unverified, Premiere may not hold it ({why}). Check Lumetri Color {control}; "
+                   f"the LUT is at {paths}")
+    if bad:
+        first = next((r for r in bad if r.get("lutError")), None)
+        reason = (first or {}).get("lutError") or next((r.get("error") for r in bad if r.get("error")), "") or "Premiere did not confirm it"
+        out.append(f"{count_phrase(len(bad))} not set ({reason}). The LUT is at {paths}: in Lumetri Color open {control} > Browse and pick it")
+    return "; ".join(out)
 
 
 def _approve(ctx, summary: str, items: list[dict]):
@@ -989,13 +1066,31 @@ def _convert_summary(todo, rows, profs, luts, covered, locked) -> str:
     if done:
         msg.append(f"Set the Input LUT on {count_phrase(len(done))} ({' and '.join(names)} to Rec.709, {how[kinds[0]] if len(kinds) == 1 else 'mixed LUT sources'}), verified in Premiere")
     if miss:
-        first = next((r for r in miss if r.get("lutError")), None)
-        paths = sorted({v[0] for v in luts.values()})
-        reason = (first or {}).get("lutError") or (first or {}).get("error") or "Premiere did not confirm it"
-        msg.append(f"{count_phrase(len(miss))} not set ({reason}). The LUT is at {'; '.join(paths)}: in Lumetri Color open "
-                   "Basic Correction > Input LUT > Browse and pick it")
+        msg.append(_miss_text(miss, "; ".join(sorted({v[0] for v in luts.values()})), "Basic Correction > Input LUT"))
     if covered:
         msg.append(f"skipped {count_phrase(len(covered))} that already have an Input LUT")
+    if locked:
+        msg.append(f"skipped {count_phrase(locked)} on locked tracks")
+    return "; ".join(msg) + "."
+
+
+# ---- apply a named LUT
+
+def apply_lut(ctx, name: str, scope: str = "this", track_text: str = "", slot: str = "look") -> str:
+    """Put a LUT from the library (or a full path) on the clips. Creative > Look by default; slot="input" for Input LUT."""
+    slot = "input" if str(slot or "").lower() in ("input", "in", "basic") else "look"
+    path = resolve_lut(name)
+    clips, locked = _scope_clips(ctx, scope, track_text)
+    control = "Basic Correction > Input LUT" if slot == "input" else "Creative > Look"
+    with ctx.group("Apply LUT"):
+        rows = _apply(ctx, [dict(clip_ref(c), lut={"slot": slot, "path": path}) for c in clips])
+    done = [r for r in rows if r.get("lutVerified")]
+    miss = [r for r in rows if not r.get("lutVerified")]
+    msg = []
+    if done:
+        msg.append(f"Set {os.path.basename(path)} as the {control.split(' > ')[-1]} on {count_phrase(len(done))}, verified in Premiere")
+    if miss:
+        msg.append(_miss_text(miss, path, control))
     if locked:
         msg.append(f"skipped {count_phrase(locked)} on locked tracks")
     return "; ".join(msg) + "."
@@ -1107,8 +1202,7 @@ def selective(ctx, request: str, scope: str = "this", track_text: str = "", amou
     if done:
         msg.append(f"{what} set as the Creative Look on {count_phrase(len(done))}, verified in Premiere")
     if miss:
-        reason = next((r.get("lutError") or r.get("error") for r in miss if r.get("lutError") or r.get("error")), "Premiere did not confirm it")
-        msg.append(f"{count_phrase(len(miss))} not set ({reason}). The LUT is at {path}: in Lumetri Color open Creative > Look > Browse and pick it")
+        msg.append(_miss_text(miss, str(path), "Creative > Look"))
     if locked:
         msg.append(f"skipped {count_phrase(locked)} on locked tracks")
     return "; ".join(msg) + "."
@@ -1165,8 +1259,10 @@ def detect_all_cmd(ctx):
          r"(?: footage| clips?| shots?| video)?(?: (?:to|into|for) (?:rec\.? ?709|sdr|standard|normal))?",
          r"(?:convert|transform|put) (?:this|these|the selected|(?P<alls>all(?: the)?))(?: clips?| footage| shots?)? (?:from log )?(?:to|into|in) (?:rec\.? ?709|sdr)",
          r"apply (?:the |a )?(?:log|conversion|camera) lut(?: to (?:this|these|the selected|(?P<alls>all))(?: clips?| footage)?)?",
+         r"apply (?:this|the) lut",
+         r"make (?:it|this|these|the selected|(?P<alls>all(?: the)?))(?: clips?| footage| shots?)? (?:rec\.? ?709|sdr)",
          examples=["convert the log footage to rec 709", "fix this log clip", "convert all log footage", "apply the log lut",
-                   "convert this to rec709"])
+                   "convert this to rec709", "apply this lut", "make it rec709"])
 def convert_cmd(ctx, alls=None):
     return convert_log(ctx, "all" if alls else "this")
 
@@ -1188,6 +1284,17 @@ def balance_cmd(ctx):
                    "even out the white balance between shots"])
 def balance_all_cmd(ctx, m=None):
     return balance_white(ctx, "all", mode="match" if m else "neutral")
+
+
+_LUT_SCOPE_RX = _SCOPE_RX.replace("(?:on|for|across|in)", "(?:on|for|across|in|to)")
+
+
+@command("colorlog_apply_lut",
+         r"apply (?:the |a |my )?lut (?:named |called )?(?P<name>.+?)" + _LUT_SCOPE_RX,
+         r"(?:use|put|set) (?:the |a |my )?lut (?:named |called )?(?P<name>.+?)" + _LUT_SCOPE_RX,
+         examples=["apply lut Moody", "apply the lut warm film", "use lut teal orange on all clips"])
+def apply_lut_cmd(ctx, name, scope=None):
+    return apply_lut(ctx, name, _scope_word(scope))
 
 
 _VERBS = (r"make|turn|get|desaturate|saturate|brighten|darken|boost|warm|cool|mute|deepen|enrich|lighten|punch|pop|tone|reduce|"
@@ -1229,6 +1336,15 @@ def colorlog_detect(ctx, scope="this", track=""):
       keywords=["log", "convert", "rec709", "lut", "slog3", "clog", "vlog", "dlog", "hdr", "hlg", "flat", "camera lut", "color space transform"])
 def colorlog_convert(ctx, scope="this", track="", profile="", lut="", replace=False, apply=True):
     return convert_log(ctx, scope, track, profile, lut, bool(replace), apply is not False)
+
+
+@tool("colorlog_apply_lut", "Put a LUT file on clips as the Lumetri Creative Look (or Input LUT): a name from ~/Videos/Nimbus/LUTs or a "
+      "full path to a .cube/.look/.3dl. Verified by reading Lumetri back; says 'unverified' when Premiere does not confirm it.",
+      {"name": "LUT name (matched against the LUT library) or full file path", "scope": _SCOPE_DOC,
+       "track": "video track like V1 (scope=track)", "slot": "look (Creative > Look, default) | input (Basic Correction > Input LUT)"},
+      keywords=["lut", "look", "cube", "creative look", "grade", "apply lut", "color grade", "input lut"])
+def colorlog_apply_lut(ctx, name="", scope="this", track="", slot="look"):
+    return apply_lut(ctx, name, scope, track, slot)
 
 
 @tool("colorlog_balance", "White balance per shot: measure each clip and set Lumetri Temperature and Tint so mixed lighting comes out "

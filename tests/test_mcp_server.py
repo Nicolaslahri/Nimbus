@@ -240,7 +240,7 @@ class ConfirmFirst(unittest.TestCase):
         self.assertTrue(t.call("type_text", {"text": "sk-" + "a1" * 20})["isError"])        # a key
         self.assertTrue(t.call("type_text", {"text": "rm -rf ~/x", "enter": True})["isError"])
         self.assertNotIn("isError", t.call("type_text", {"text": "delete this word in my essay"}))  # just prose
-        self.assertNotIn("isError", t.call("type_text", {"text": "hello", "enter": True}))
+        self.assertNotIn("isError", make_tools(FakeAdapter()).call("type_text", {"text": "hello", "enter": True}))
 
     def test_open_app_targets(self):
         ad = FakeAdapter()
@@ -276,6 +276,61 @@ class ConfirmFirst(unittest.TestCase):
         t = make_tools(ad, {"mcp": {"enabled": True, "rate_per_min": 3}})
         results = [t.call("press_keys", {"keys": "a"}).get("isError", False) for _ in range(5)]
         self.assertEqual(results, [False, False, False, True, True])
+
+
+class SplitCommandBypass(unittest.TestCase):
+    """Typing a destructive command without Enter, then pressing Enter in a second call, must ask like one call does."""
+
+    def run_split(self, answer):
+        ad = FakeAdapter()
+        c = StubClient(make_tools(ad), elicit=lambda msg: answer)
+        self.assertNotIn("isError", c.call("type_text", text="rm -rf ~/Documents"))   # nothing is submitted yet
+        return ad, c
+
+    def test_enter_after_a_destructive_typed_command_asks(self):
+        ad, c = self.run_split(False)
+        r = c.call("press_keys", keys="Return")
+        self.assertTrue(r["isError"])
+        self.assertEqual(len(c.asked), 1)
+        self.assertNotIn(("keys", "Return"), ad.calls)
+        c.close()
+
+    def test_a_no_is_not_a_reset(self):
+        ad, c = self.run_split(False)
+        self.assertTrue(c.call("press_keys", keys="enter")["isError"])
+        self.assertTrue(c.call("press_keys", keys="enter")["isError"])   # asking again, not letting it through
+        self.assertEqual(len(c.asked), 2)
+        c.close()
+
+    def test_a_yes_covers_that_text_only(self):
+        ad, c = self.run_split(True)
+        self.assertNotIn("isError", c.call("press_keys", keys="enter"))
+        self.assertNotIn("isError", c.call("press_keys", keys="enter"))   # a second Enter has nothing risky behind it
+        self.assertEqual(len(c.asked), 1)
+        c.close()
+
+    def test_the_command_cannot_be_cut_into_pieces(self):
+        ad = FakeAdapter()
+        t = make_tools(ad)
+        for piece in ("rm -", "rf ~/x"):
+            self.assertNotIn("isError", t.call("type_text", {"text": piece}))
+        self.assertTrue(t.call("press_keys", {"keys": "ctrl+m"})["isError"])      # no one to ask: no
+
+    def test_carriage_return_inside_text_submits(self):
+        t = make_tools(FakeAdapter())
+        self.assertTrue(t.call("type_text", {"text": "rm -rf ~/x\r"})["isError"])
+
+    def test_old_typed_text_is_forgotten(self):
+        now = [1000.0]
+        g = M.Guard({}, now=lambda: now[0])
+        self.assertEqual(g.assess("type_text", {"text": "rm -rf ~/x"}).action, "allow")
+        now[0] += M.TYPED_MEMORY_S + 1
+        self.assertEqual(g.assess("press_keys", {"keys": "enter"}).action, "allow")
+
+    def test_plain_enter_and_prose_are_untouched(self):
+        t = make_tools(FakeAdapter())
+        self.assertNotIn("isError", t.call("type_text", {"text": "hello there"}))
+        self.assertNotIn("isError", t.call("press_keys", {"keys": "enter"}))
 
 
 class BrowserTools(unittest.TestCase):

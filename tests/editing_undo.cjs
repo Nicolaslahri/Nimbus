@@ -32,6 +32,13 @@ assert.equal(clips(r.data.before), 3)
 assert.equal(clips(r.data.after), 1)
 assert.equal(r.data.project, 'D:/p/x.prproj')
 
+// measured state per step: every step changed the sequence; dirty flag is null when this build has no app.project.dirty
+assert.equal(r.data.steps.length, 2)
+assert.deepEqual(r.data.steps.map(x => x.changed), [true, true])
+assert.equal(r.data.changedSteps, 2)
+assert.equal(r.data.dirtyBefore, null)
+assert.equal(r.data.dirtyAfter, null)
+
 r = call('nimbusUndoRun', { direction: 'redo', count: 1 })
 assert.equal(r.data.done, 1)
 assert.equal(clips(r.data.after), 2)
@@ -57,6 +64,32 @@ assert.match(r.error, /different sequence/)
 assert.equal(at, 2)
 r = call('nimbusUndoRun', { direction: 'undo', count: 1, expectProject: 'D:/p/x.prproj', expectSeq: 'S1' })
 assert.equal(r.data.done, 1)
+// a step that changes nothing is reported as unchanged, and the dirty flag is passed through when present
+at = 1
+ctx.app.project.dirty = true
+const keep = states[0]
+states[0] = states[1]          // undoing from state 1 to 0 now lands on an identical sequence
+r = call('nimbusUndoRun', { direction: 'undo', count: 1 })
+assert.equal(r.data.done, 1)
+assert.equal(r.data.steps[0].changed, false)
+assert.equal(r.data.changedSteps, 0)
+assert.equal(r.data.steps[0].dirty, true)
+assert.equal(r.data.dirtyAfter, true)
+states[0] = keep
+// a step that only adds/removes a marker leaves every clip alone but is still a change
+const mk = (name, s) => ({ name, start: t(s) })
+let markers = [mk('m1', 1)]
+seq.markers = { getFirstMarker: () => markers[0] || null, getNextMarker: m => markers[markers.indexOf(m) + 1] || null }
+at = 1
+const savedUndo = qe.project.undo
+qe.project.undo = () => { markers = []; }
+r = call('nimbusUndoRun', { direction: 'undo', count: 1 })
+assert.equal(r.data.steps[0].changed, true, 'marker removal must register as a change')
+qe.project.undo = savedUndo
+// Windows paths: backslash and case differences are the same project
+ctx.app.project.path = 'C:\\Users\\Me\\Edit.prproj'
+r = call('nimbusUndoRun', { direction: 'undo', count: 1, expectProject: 'c:/users/me/edit.prproj' })
+assert.equal(r.success, true, JSON.stringify(r))
 ctx.app.project.activeSequence = null
 assert.equal(call('nimbusUndoRun', { direction: 'undo', count: 1 }).success, false)
 console.log('Passed: editing undo (steps, redo, partial, guards)')

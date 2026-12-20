@@ -1,0 +1,3025 @@
+{
+ "version": 1,
+ "note": "Effect phrase aliases -> matchName -> params. Effect matchNames from Adobe's docs where verified:true; every param matchName is verified:false until the laptop smoke run dumps the real ones (tools/smoke_checks/ae_effects.py). A null param matchName is resolved at run time by display name.",
+ "effects": {
+  "gaussian_blur": {
+   "label": "Gaussian Blur",
+   "matchName": "ADBE Gaussian Blur 2",
+   "verified": true,
+   "aliases": [
+    "gaussian blur",
+    "blur",
+    "blur layer"
+   ],
+   "params": {
+    "blurriness": {
+     "matchName": "ADBE Gaussian Blur 2-0001",
+     "name": "Blurriness",
+     "type": "slider",
+     "unit": "px",
+     "default": 0,
+     "aliases": [
+      "amount",
+      "radius",
+      "size",
+      "strength",
+      "blur"
+     ],
+     "verified": false
+    },
+    "dimensions": {
+     "matchName": "ADBE Gaussian Blur 2-0002",
+     "name": "Blur Dimensions",
+     "type": "dropdown",
+     "unit": "",
+     "default": 1,
+     "aliases": [
+      "direction"
+     ],
+     "verified": false,
+     "options": [
+      "Horizontal and Vertical",
+      "Horizontal",
+      "Vertical"
+     ]
+    },
+    "repeat_edge": {
+     "matchName": "ADBE Gaussian Blur 2-0003",
+     "name": "Repeat Edge Pixels",
+     "type": "checkbox",
+     "unit": "",
+     "default": false,
+     "aliases": [
+      "edge",
+      "repeat edges"
+     ],
+     "verified": false
+    }
+   },
+   "default_param": "blurriness",
+   "strength_param": "blurriness"
+  },
+  "glow": {
+   "label": "Glow",
+   "matchName": "ADBE Glo2",
+   "verified": true,
+   "aliases": [
+    "glow"
+   ],
+   "params": {
+    "based_on": {
+     "matchName": "ADBE Glo2-0001",
+     "name": "Glow Based On",
+     "type": "dropdown",
+     "unit": "",
+     "default": 1,
+     "aliases": [],
+     "verified": false,
+     "options": [
+      "Color Channels",
+      "Alpha Channel"
+     ]
+    },
+    "threshold": {
+     "matchName": "ADBE Glo2-0002",
+     "name": "Glow Threshold",
+     "type": "slider",
+     "unit": "%",
+     "default": 60,
+     "aliases": [
+      "thresh"
+     ],
+     "verified": false
+    },
+    "radius": {
+     "matchName": "ADBE Glo2-0003",
+     "name": "Glow Radius",
+     "type": "slider",
+     "unit": "px",
+     "default": 10,
+     "aliases": [
+      "size",
+      "spread",
+      "blur"
+     ],
+     "verified": false
+    },
+    "intensity": {
+     "matchName": "ADBE Glo2-0004",
+     "name": "Glow Intensity",
+     "type": "slider",
+     "unit": "",
+     "default": 1,
+     "aliases": [
+      "strength",
+      "amount",
+      "power",
+      "brightness"
+     ],
+     "verified": false
+    },
+    "composite": {
+     "matchName": "ADBE Glo2-0005",
+     "name": "Composite Original",
+     "type": "dropdown",
+     "unit": "",
+     "default": 1,
+     "aliases": [],
+     "verified": false,
+     "options": [
+      "On Top",
+      "Behind",
+      "None"
+     ]
+    },
+    "operation": {
+     "matchName": "ADBE Glo2-0006",
+     "name": "Glow Operation",
+     "type": "dropdown",
+     "unit": "",
+     "default": 1,
+     "aliases": [
+      "mode"
+     ],
+     "verified": false
+    },
+    "colors": {
+     "matchName": "ADBE Glo2-0007",
+     "name": "Glow Colors",
+     "type": "dropdown",
+     "unit": "",
+     "default": 1,
+     "aliases": [],
+     "verified": false,
+     "options": [
+      "Original Colors",
+      "A & B Colors",
+      "Arbitrary Map"
+     ]
+    },
+    "color_a": {
+     "matchName": "ADBE Glo2-0012",
+     "name": "Color A",
+     "type": "color",
+     "unit": "",
+     "default": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "aliases": [
+      "colour a"
+     ],
+     "verified": false
+    },
+    "color_b": {
+     "matchName": "ADBE Glo2-0013",
+     "name": "Color B",
+     "type": "color",
+     "unit": "",
+     "default": [
+      1,
+      0.5,
+      0,
+      1
+     ],
+     "aliases": [
+      "colour b"
+     ],
+     "verified": false
+    },
+    "dimensions": {
+     "matchName": "ADBE Glo2-0014",
+     "name": "Glow Dimensions",
+     "type": "dropdown",
+     "unit": "",
+     "default": 1,
+     "aliases": [],
+     "verified": false,
+     "options": [
+      "Horizontal and Vertical",
+      "Horizontal",
+      "Vertical"
+     ]
+    }
+   },
+   "default_param": "intensity",
+   "strength_param": "intensity"
+  },
+  "fill": {
+   "label": "Fill",
+   "matchName": "ADBE Fill",
+   "verified": true,
+   "aliases": [
+    "fill",
+    "color fill",
+    "solid fill"
+   ],
+   "params": {
+    "fill_mask": {
+     "matchName": "ADBE Fill-0001",
+     "name": "Fill Mask",
+     "type": "layer",
+     "unit": "",
+     "default": null,
+     "aliases": [
+      "mask"
+     ],
+     "verified": false
+    },
+    "all_masks": {
+     "matchName": "ADBE Fill-0002",
+     "name": "All Masks",
+     "type": "checkbox",
+     "unit": "",
+     "default": false,
+     "aliases": [],
+     "verified": false
+    },
+    "color": {
+     "matchName": "ADBE Fill-0003",
+     "name": "Color",
+     "type": "color",
+     "unit": "",
+     "default": [
+      1,
+      0,
+      0,
+      1
+     ],
+     "aliases": [
+      "colour",
+      "fill color",
+      "paint"
+     ],
+     "verified": false
+    },
+    "invert": {
+     "matchName": "ADBE Fill-0004",
+     "name": "Invert",
+     "type": "checkbox",
+     "unit": "",
+     "default": false,
+     "aliases": [],
+     "verified": false
+    },
+    "horizontal_feather": {
+     "matchName": "ADBE Fill-0005",
+     "name": "Horizontal Feather",
+     "type": "slider",
+     "unit": "px",
+     "default": 0,
+     "aliases": [],
+     "verified": false
+    },
+    "vertical_feather": {
+     "matchName": "ADBE Fill-0006",
+     "name": "Vertical Feather",
+     "type": "slider",
+     "unit": "px",
+     "default": 0,
+     "aliases": [],
+     "verified": false
+    },
+    "opacity": {
+     "matchName": "ADBE Fill-0007",
+     "name": "Opacity",
+     "type": "slider",
+     "unit": "%",
+     "default": 100,
+     "aliases": [
+      "alpha"
+     ],
+     "verified": false
+    }
+   },
+   "default_param": "color",
+   "strength_param": null
+  },
+  "cc_composite": {
+   "label": "CC Composite",
+   "matchName": "CC Composite",
+   "verified": false,
+   "aliases": [
+    "cc composite"
+   ],
+   "params": {
+    "opacity": {
+     "matchName": "CC Composite-0001",
+     "name": "Opacity",
+     "type": "slider",
+     "unit": "%",
+     "default": 100,
+     "aliases": [],
+     "verified": false
+    },
+    "composite_original": {
+     "matchName": "CC Composite-0002",
+     "name": "Composite Original",
+     "type": "dropdown",
+     "unit": "",
+     "default": 1,
+     "aliases": [],
+     "verified": false
+    },
+    "rgb_only": {
+     "matchName": "CC Composite-0003",
+     "name": "RGB Only",
+     "type": "checkbox",
+     "unit": "",
+     "default": false,
+     "aliases": [],
+     "verified": false
+    }
+   },
+   "default_param": null,
+   "strength_param": null
+  },
+  "tint": {
+   "label": "Tint",
+   "matchName": "ADBE Tint",
+   "verified": true,
+   "aliases": [
+    "tint",
+    "tint it",
+    "colorize"
+   ],
+   "params": {
+    "map_black": {
+     "matchName": "ADBE Tint-0001",
+     "name": "Map Black To",
+     "type": "color",
+     "unit": "",
+     "default": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "aliases": [
+      "black",
+      "shadows color"
+     ],
+     "verified": false
+    },
+    "map_white": {
+     "matchName": "ADBE Tint-0002",
+     "name": "Map White To",
+     "type": "color",
+     "unit": "",
+     "default": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "aliases": [
+      "white",
+      "color",
+      "colour",
+      "highlights color"
+     ],
+     "verified": false
+    },
+    "amount": {
+     "matchName": "ADBE Tint-0003",
+     "name": "Amount to Tint",
+     "type": "slider",
+     "unit": "%",
+     "default": 100,
+     "aliases": [
+      "strength",
+      "intensity"
+     ],
+     "verified": false
+    }
+   },
+   "default_param": "amount",
+   "strength_param": "amount"
+  },
+  "tritone": {
+   "label": "Tritone",
+   "matchName": "ADBE Tritone",
+   "verified": false,
+   "aliases": [
+    "tritone"
+   ],
+   "params": {
+    "highlights": {
+     "matchName": "ADBE Tritone-0001",
+     "name": "Highlights",
+     "type": "color",
+     "unit": "",
+     "default": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "aliases": [],
+     "verified": false
+    },
+    "midtones": {
+     "matchName": "ADBE Tritone-0002",
+     "name": "Midtones",
+     "type": "color",
+     "unit": "",
+     "default": [
+      0.5,
+      0.5,
+      0.5,
+      1
+     ],
+     "aliases": [],
+     "verified": false
+    },
+    "shadows": {
+     "matchName": "ADBE Tritone-0003",
+     "name": "Shadows",
+     "type": "color",
+     "unit": "",
+     "default": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "aliases": [],
+     "verified": false
+    },
+    "blend": {
+     "matchName": "ADBE Tritone-0004",
+     "name": "Blend With Original",
+     "type": "slider",
+     "unit": "%",
+     "default": 0,
+     "aliases": [
+      "amount",
+      "strength"
+     ],
+     "verified": false
+    }
+   },
+   "default_param": "blend",
+   "strength_param": null
+  },
+  "drop_shadow": {
+   "label": "Drop Shadow",
+   "matchName": "ADBE Drop Shadow",
+   "verified": true,
+   "aliases": [
+    "drop shadow",
+    "shadow"
+   ],
+   "params": {
+    "color": {
+     "matchName": "ADBE Drop Shadow-0001",
+     "name": "Shadow Color",
+     "type": "color",
+     "unit": "",
+     "default": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "aliases": [
+      "colour"
+     ],
+     "verified": false
+    },
+    "opacity": {
+     "matchName": "ADBE Drop Shadow-0002",
+     "name": "Opacity",
+     "type": "slider",
+     "unit": "%",
+     "default": 50,
+     "aliases": [
+      "strength",
+      "darkness"
+     ],
+     "verified": false
+    },
+    "direction": {
+     "matchName": "ADBE Drop Shadow-0003",
+     "name": "Direction",
+     "type": "angle",
+     "unit": "deg",
+     "default": 135,
+     "aliases": [
+      "angle"
+     ],
+     "verified": false
+    },
+    "distance": {
+     "matchName": "ADBE Drop Shadow-0004",
+     "name": "Distance",
+     "type": "slider",
+     "unit": "px",
+     "default": 5,
+     "aliases": [
+      "offset"
+     ],
+     "verified": false
+    },
+    "softness": {
+     "matchName": "ADBE Drop Shadow-0005",
+     "name": "Softness",
+     "type": "slider",
+     "unit": "px",
+     "default": 5,
+     "aliases": [
+      "blur",
+      "feather"
+     ],
+     "verified": false
+    },
+    "shadow_only": {
+     "matchName": "ADBE Drop Shadow-0006",
+     "name": "Shadow Only",
+     "type": "checkbox",
+     "unit": "",
+     "default": false,
+     "aliases": [],
+     "verified": false
+    }
+   },
+   "default_param": "softness",
+   "strength_param": "opacity"
+  },
+  "turbulent_displace": {
+   "label": "Turbulent Displace",
+   "matchName": "ADBE Turbulent Displace",
+   "verified": true,
+   "aliases": [
+    "turbulent displace",
+    "turbulent displacement",
+    "turbulence",
+    "wobble"
+   ],
+   "params": {
+    "displacement": {
+     "matchName": "ADBE Turbulent Displace-0001",
+     "name": "Displacement",
+     "type": "dropdown",
+     "unit": "",
+     "default": 1,
+     "aliases": [
+      "type"
+     ],
+     "verified": false
+    },
+    "amount": {
+     "matchName": "ADBE Turbulent Displace-0002",
+     "name": "Amount",
+     "type": "slider",
+     "unit": "",
+     "default": 50,
+     "aliases": [
+      "strength",
+      "intensity"
+     ],
+     "verified": false
+    },
+    "size": {
+     "matchName": "ADBE Turbulent Displace-0003",
+     "name": "Size",
+     "type": "slider",
+     "unit": "",
+     "default": 100,
+     "aliases": [],
+     "verified": false
+    },
+    "offset": {
+     "matchName": "ADBE Turbulent Displace-0004",
+     "name": "Offset (Turbulence)",
+     "type": "point",
+     "unit": "px",
+     "default": null,
+     "aliases": [
+      "offset"
+     ],
+     "verified": false
+    },
+    "complexity": {
+     "matchName": "ADBE Turbulent Displace-0005",
+     "name": "Complexity",
+     "type": "slider",
+     "unit": "",
+     "default": 1,
+     "aliases": [],
+     "verified": false
+    },
+    "evolution": {
+     "matchName": "ADBE Turbulent Displace-0006",
+     "name": "Evolution",
+     "type": "angle",
+     "unit": "deg",
+     "default": 0,
+     "aliases": [
+      "evolve",
+      "animate"
+     ],
+     "verified": false
+    },
+    "resize_layer": {
+     "matchName": "ADBE Turbulent Displace-0009",
+     "name": "Resize Layer",
+     "type": "checkbox",
+     "unit": "",
+     "default": false,
+     "aliases": [],
+     "verified": false
+    },
+    "antialiasing": {
+     "matchName": "ADBE Turbulent Displace-0010",
+     "name": "Antialiasing for Best Quality",
+     "type": "dropdown",
+     "unit": "",
+     "default": 1,
+     "aliases": [],
+     "verified": false
+    }
+   },
+   "default_param": "amount",
+   "strength_param": "amount"
+  },
+  "fast_box_blur": {
+   "label": "Fast Box Blur",
+   "matchName": "ADBE Box Blur2",
+   "verified": true,
+   "aliases": [
+    "fast box blur",
+    "fast blur",
+    "box blur"
+   ],
+   "params": {
+    "radius": {
+     "matchName": "ADBE Box Blur2-0001",
+     "name": "Blur Radius",
+     "type": "slider",
+     "unit": "px",
+     "default": 0,
+     "aliases": [
+      "amount",
+      "blurriness",
+      "size",
+      "strength",
+      "blur"
+     ],
+     "verified": false
+    },
+    "iterations": {
+     "matchName": "ADBE Box Blur2-0002",
+     "name": "Iterations",
+     "type": "slider",
+     "unit": "",
+     "default": 1,
+     "aliases": [],
+     "verified": false
+    },
+    "dimensions": {
+     "matchName": "ADBE Box Blur2-0003",
+     "name": "Blur Dimensions",
+     "type": "dropdown",
+     "unit": "",
+     "default": 1,
+     "aliases": [
+      "direction"
+     ],
+     "verified": false
+    },
+    "repeat_edge": {
+     "matchName": "ADBE Box Blur2-0004",
+     "name": "Repeat Edge Pixels",
+     "type": "checkbox",
+     "unit": "",
+     "default": false,
+     "aliases": [],
+     "verified": false
+    }
+   },
+   "default_param": "radius",
+   "strength_param": "radius"
+  },
+  "directional_blur": {
+   "label": "Directional Blur",
+   "matchName": "ADBE Motion Blur",
+   "verified": false,
+   "aliases": [
+    "directional blur",
+    "motion streak",
+    "streak blur"
+   ],
+   "params": {
+    "direction": {
+     "matchName": "ADBE Motion Blur-0001",
+     "name": "Direction",
+     "type": "angle",
+     "unit": "deg",
+     "default": 0,
+     "aliases": [
+      "angle"
+     ],
+     "verified": false
+    },
+    "length": {
+     "matchName": "ADBE Motion Blur-0002",
+     "name": "Blur Length",
+     "type": "slider",
+     "unit": "px",
+     "default": 10,
+     "aliases": [
+      "amount",
+      "blurriness",
+      "size",
+      "strength",
+      "distance"
+     ],
+     "verified": false
+    }
+   },
+   "default_param": "length",
+   "strength_param": "length"
+  },
+  "radial_blur": {
+   "label": "Radial Blur",
+   "matchName": "ADBE Radial Blur",
+   "verified": false,
+   "aliases": [
+    "radial blur",
+    "spin blur"
+   ],
+   "params": {
+    "amount": {
+     "matchName": "ADBE Radial Blur-0001",
+     "name": "Amount",
+     "type": "slider",
+     "unit": "",
+     "default": 10,
+     "aliases": [
+      "strength",
+      "blurriness"
+     ],
+     "verified": false
+    },
+    "center": {
+     "matchName": "ADBE Radial Blur-0002",
+     "name": "Center",
+     "type": "point",
+     "unit": "px",
+     "default": null,
+     "aliases": [],
+     "verified": false
+    },
+    "type": {
+     "matchName": "ADBE Radial Blur-0003",
+     "name": "Type",
+     "type": "dropdown",
+     "unit": "",
+     "default": 1,
+     "aliases": [],
+     "verified": false,
+     "options": [
+      "Spin",
+      "Zoom"
+     ]
+    },
+    "antialiasing": {
+     "matchName": "ADBE Radial Blur-0004",
+     "name": "Antialiasing (Best Quality)",
+     "type": "dropdown",
+     "unit": "",
+     "default": 1,
+     "aliases": [],
+     "verified": false
+    }
+   },
+   "default_param": "amount",
+   "strength_param": "amount"
+  },
+  "cc_radial_fast_blur": {
+   "label": "CC Radial Fast Blur",
+   "matchName": "CC Radial Fast Blur",
+   "verified": false,
+   "aliases": [
+    "cc radial fast blur",
+    "radial fast blur",
+    "zoom blur"
+   ],
+   "params": {
+    "center": {
+     "matchName": "CC Radial Fast Blur-0001",
+     "name": "Center",
+     "type": "point",
+     "unit": "px",
+     "default": null,
+     "aliases": [],
+     "verified": false
+    },
+    "amount": {
+     "matchName": "CC Radial Fast Blur-0002",
+     "name": "Amount",
+     "type": "slider",
+     "unit": "%",
+     "default": 50,
+     "aliases": [
+      "strength",
+      "blurriness"
+     ],
+     "verified": false
+    },
+    "zoom": {
+     "matchName": "CC Radial Fast Blur-0003",
+     "name": "Zoom",
+     "type": "dropdown",
+     "unit": "",
+     "default": 1,
+     "aliases": [
+      "type"
+     ],
+     "verified": false
+    }
+   },
+   "default_param": "amount",
+   "strength_param": "amount"
+  },
+  "hue_saturation": {
+   "label": "Hue/Saturation",
+   "matchName": "ADBE HUE SATURATION",
+   "verified": false,
+   "aliases": [
+    "hue saturation",
+    "hue and saturation",
+    "saturation",
+    "hue"
+   ],
+   "params": {
+    "channel_control": {
+     "matchName": "ADBE HUE SATURATION-0001",
+     "name": "Channel Control",
+     "type": "dropdown",
+     "unit": "",
+     "default": 1,
+     "aliases": [],
+     "verified": false
+    },
+    "hue": {
+     "matchName": "ADBE HUE SATURATION-0003",
+     "name": "Master Hue",
+     "type": "angle",
+     "unit": "deg",
+     "default": 0,
+     "aliases": [
+      "master hue",
+      "shift"
+     ],
+     "verified": false
+    },
+    "saturation": {
+     "matchName": "ADBE HUE SATURATION-0004",
+     "name": "Master Saturation",
+     "type": "slider",
+     "unit": "",
+     "default": 0,
+     "aliases": [
+      "master saturation",
+      "amount",
+      "strength"
+     ],
+     "verified": false
+    },
+    "lightness": {
+     "matchName": "ADBE HUE SATURATION-0005",
+     "name": "Master Lightness",
+     "type": "slider",
+     "unit": "",
+     "default": 0,
+     "aliases": [
+      "master lightness",
+      "brightness"
+     ],
+     "verified": false
+    },
+    "colorize": {
+     "matchName": "ADBE HUE SATURATION-0006",
+     "name": "Colorize",
+     "type": "checkbox",
+     "unit": "",
+     "default": false,
+     "aliases": [],
+     "verified": false
+    },
+    "colorize_hue": {
+     "matchName": "ADBE HUE SATURATION-0007",
+     "name": "Colorize Hue",
+     "type": "angle",
+     "unit": "deg",
+     "default": 0,
+     "aliases": [],
+     "verified": false
+    },
+    "colorize_saturation": {
+     "matchName": "ADBE HUE SATURATION-0008",
+     "name": "Colorize Saturation",
+     "type": "slider",
+     "unit": "",
+     "default": 25,
+     "aliases": [],
+     "verified": false
+    },
+    "colorize_lightness": {
+     "matchName": "ADBE HUE SATURATION-0009",
+     "name": "Colorize Lightness",
+     "type": "slider",
+     "unit": "",
+     "default": 0,
+     "aliases": [],
+     "verified": false
+    }
+   },
+   "default_param": "saturation",
+   "strength_param": "saturation"
+  },
+  "curves": {
+   "label": "Curves",
+   "matchName": "ADBE CurvesCustom",
+   "verified": false,
+   "aliases": [
+    "curves"
+   ],
+   "params": {
+    "channel": {
+     "matchName": "ADBE CurvesCustom-0001",
+     "name": "Channel",
+     "type": "dropdown",
+     "unit": "",
+     "default": 1,
+     "aliases": [],
+     "verified": false,
+     "options": [
+      "RGB",
+      "Red",
+      "Green",
+      "Blue",
+      "Alpha"
+     ]
+    }
+   },
+   "default_param": null,
+   "strength_param": null
+  },
+  "levels": {
+   "label": "Levels",
+   "matchName": "ADBE Easy Levels2",
+   "verified": false,
+   "aliases": [
+    "levels"
+   ],
+   "params": {
+    "channel": {
+     "matchName": "ADBE Easy Levels2-0001",
+     "name": "Channel",
+     "type": "dropdown",
+     "unit": "",
+     "default": 1,
+     "aliases": [],
+     "verified": false
+    },
+    "input_black": {
+     "matchName": "ADBE Easy Levels2-0003",
+     "name": "Input Black",
+     "type": "slider",
+     "unit": "",
+     "default": 0,
+     "aliases": [],
+     "verified": false
+    },
+    "input_white": {
+     "matchName": "ADBE Easy Levels2-0004",
+     "name": "Input White",
+     "type": "slider",
+     "unit": "",
+     "default": 255,
+     "aliases": [],
+     "verified": false
+    },
+    "gamma": {
+     "matchName": "ADBE Easy Levels2-0005",
+     "name": "Gamma",
+     "type": "slider",
+     "unit": "",
+     "default": 1,
+     "aliases": [],
+     "verified": false
+    },
+    "output_black": {
+     "matchName": "ADBE Easy Levels2-0006",
+     "name": "Output Black",
+     "type": "slider",
+     "unit": "",
+     "default": 0,
+     "aliases": [],
+     "verified": false
+    },
+    "output_white": {
+     "matchName": "ADBE Easy Levels2-0007",
+     "name": "Output White",
+     "type": "slider",
+     "unit": "",
+     "default": 255,
+     "aliases": [],
+     "verified": false
+    }
+   },
+   "default_param": "gamma",
+   "strength_param": null
+  },
+  "lumetri": {
+   "label": "Lumetri Color",
+   "matchName": "ADBE Lumetri",
+   "verified": false,
+   "aliases": [
+    "lumetri",
+    "lumetri color"
+   ],
+   "params": {
+    "temperature": {
+     "matchName": null,
+     "name": "Temperature",
+     "type": "slider",
+     "unit": "",
+     "default": 0,
+     "aliases": [
+      "warmth"
+     ],
+     "verified": false
+    },
+    "tint": {
+     "matchName": null,
+     "name": "Tint",
+     "type": "slider",
+     "unit": "",
+     "default": 0,
+     "aliases": [],
+     "verified": false
+    },
+    "exposure": {
+     "matchName": null,
+     "name": "Exposure",
+     "type": "slider",
+     "unit": "",
+     "default": 0,
+     "aliases": [
+      "brightness"
+     ],
+     "verified": false
+    },
+    "contrast": {
+     "matchName": null,
+     "name": "Contrast",
+     "type": "slider",
+     "unit": "",
+     "default": 0,
+     "aliases": [],
+     "verified": false
+    },
+    "highlights": {
+     "matchName": null,
+     "name": "Highlights",
+     "type": "slider",
+     "unit": "",
+     "default": 0,
+     "aliases": [],
+     "verified": false
+    },
+    "shadows": {
+     "matchName": null,
+     "name": "Shadows",
+     "type": "slider",
+     "unit": "",
+     "default": 0,
+     "aliases": [],
+     "verified": false
+    },
+    "whites": {
+     "matchName": null,
+     "name": "Whites",
+     "type": "slider",
+     "unit": "",
+     "default": 0,
+     "aliases": [],
+     "verified": false
+    },
+    "blacks": {
+     "matchName": null,
+     "name": "Blacks",
+     "type": "slider",
+     "unit": "",
+     "default": 0,
+     "aliases": [],
+     "verified": false
+    },
+    "saturation": {
+     "matchName": null,
+     "name": "Saturation",
+     "type": "slider",
+     "unit": "",
+     "default": 100,
+     "aliases": [
+      "amount"
+     ],
+     "verified": false
+    }
+   },
+   "default_param": "exposure",
+   "strength_param": null
+  },
+  "exposure": {
+   "label": "Exposure",
+   "matchName": "ADBE Exposure2",
+   "verified": false,
+   "aliases": [
+    "exposure"
+   ],
+   "params": {
+    "exposure": {
+     "matchName": null,
+     "name": "Exposure",
+     "type": "slider",
+     "unit": "",
+     "default": 0,
+     "aliases": [
+      "amount",
+      "stops",
+      "strength"
+     ],
+     "verified": false
+    },
+    "offset": {
+     "matchName": null,
+     "name": "Offset",
+     "type": "slider",
+     "unit": "",
+     "default": 0,
+     "aliases": [],
+     "verified": false
+    },
+    "gamma": {
+     "matchName": null,
+     "name": "Gamma Correction",
+     "type": "slider",
+     "unit": "",
+     "default": 1,
+     "aliases": [],
+     "verified": false
+    }
+   },
+   "default_param": "exposure",
+   "strength_param": "exposure"
+  },
+  "brightness_contrast": {
+   "label": "Brightness & Contrast",
+   "matchName": "ADBE Brightness & Contrast 2",
+   "verified": true,
+   "aliases": [
+    "brightness and contrast",
+    "brightness & contrast",
+    "brightness",
+    "contrast"
+   ],
+   "params": {
+    "brightness": {
+     "matchName": "ADBE Brightness & Contrast 2-0001",
+     "name": "Brightness",
+     "type": "slider",
+     "unit": "",
+     "default": 0,
+     "aliases": [
+      "light"
+     ],
+     "verified": false
+    },
+    "contrast": {
+     "matchName": "ADBE Brightness & Contrast 2-0002",
+     "name": "Contrast",
+     "type": "slider",
+     "unit": "",
+     "default": 0,
+     "aliases": [],
+     "verified": false
+    },
+    "legacy": {
+     "matchName": "ADBE Brightness & Contrast 2-0003",
+     "name": "Use Legacy",
+     "type": "checkbox",
+     "unit": "",
+     "default": false,
+     "aliases": [],
+     "verified": false
+    }
+   },
+   "default_param": "brightness",
+   "strength_param": "contrast"
+  },
+  "invert": {
+   "label": "Invert",
+   "matchName": "ADBE Invert",
+   "verified": false,
+   "aliases": [
+    "invert",
+    "negative"
+   ],
+   "params": {
+    "channel": {
+     "matchName": "ADBE Invert-0001",
+     "name": "Channel",
+     "type": "dropdown",
+     "unit": "",
+     "default": 1,
+     "aliases": [],
+     "verified": false
+    },
+    "blend": {
+     "matchName": "ADBE Invert-0002",
+     "name": "Blend With Original",
+     "type": "slider",
+     "unit": "%",
+     "default": 0,
+     "aliases": [
+      "amount",
+      "mix"
+     ],
+     "verified": false
+    }
+   },
+   "default_param": "blend",
+   "strength_param": null
+  },
+  "gradient_ramp": {
+   "label": "Gradient Ramp",
+   "matchName": "ADBE Ramp",
+   "verified": true,
+   "aliases": [
+    "gradient ramp",
+    "ramp",
+    "gradient"
+   ],
+   "params": {
+    "start_point": {
+     "matchName": "ADBE Ramp-0001",
+     "name": "Start of Ramp",
+     "type": "point",
+     "unit": "px",
+     "default": null,
+     "aliases": [
+      "start"
+     ],
+     "verified": false
+    },
+    "start_color": {
+     "matchName": "ADBE Ramp-0002",
+     "name": "Start Color",
+     "type": "color",
+     "unit": "",
+     "default": [
+      0,
+      0,
+      0,
+      1
+     ],
+     "aliases": [
+      "color 1",
+      "color a"
+     ],
+     "verified": false
+    },
+    "end_point": {
+     "matchName": "ADBE Ramp-0003",
+     "name": "End of Ramp",
+     "type": "point",
+     "unit": "px",
+     "default": null,
+     "aliases": [
+      "end"
+     ],
+     "verified": false
+    },
+    "end_color": {
+     "matchName": "ADBE Ramp-0004",
+     "name": "End Color",
+     "type": "color",
+     "unit": "",
+     "default": [
+      1,
+      1,
+      1,
+      1
+     ],
+     "aliases": [
+      "color 2",
+      "color b"
+     ],
+     "verified": false
+    },
+    "shape": {
+     "matchName": "ADBE Ramp-0005",
+     "name": "Ramp Shape",
+     "type": "dropdown",
+     "unit": "",
+     "default": 1,
+     "aliases": [],
+     "verified": false,
+     "options": [
+      "Linear Ramp",
+      "Radial Ramp"
+     ]
+    },
+    "scatter": {
+     "matchName": "ADBE Ramp-0006",
+     "name": "Ramp Scatter",
+     "type": "slider",
+     "unit": "",
+     "default": 0,
+     "aliases": [],
+     "verified": false
+    },
+    "blend": {
+     "matchName": "ADBE Ramp-0007",
+     "name": "Blend With Original",
+     "type": "slider",
+     "unit": "%",
+     "default": 0,
+     "aliases": [
+      "amount",
+      "mix"
+     ],
+     "verified": false
+    }
+   },
+   "default_param": "blend",
+   "strength_param": null
+  },
+  "four_color_gradient": {
+   "label": "4-Color Gradient",
+   "matchName": "ADBE 4ColorGradient",
+   "verified": false,
+   "aliases": [
+    "4 color gradient",
+    "4 colour gradient",
+    "four color gradient",
+    "four colour gradient"
+   ],
+   "params": {
+    "blend": {
+     "matchName": null,
+     "name": "Blend",
+     "type": "slider",
+     "unit": "",
+     "default": 0,
+     "aliases": [
+      "amount",
+      "mix"
+     ],
+     "verified": false
+    },
+    "jitter": {
+     "matchName": null,
+     "name": "Jitter",
+     "type": "slider",
+     "unit": "%",
+     "default": 0,
+     "aliases": [],
+     "verified": false
+    },
+    "opacity": {
+     "matchName": null,
+     "name": "Opacity",
+     "type": "slider",
+     "unit": "%",
+     "default": 100,
+     "aliases": [],
+     "verified": false
+    },
+    "blending_mode": {
+     "matchName": null,
+     "name": "Blending Mode",
+     "type": "dropdown",
+     "unit": "",
+     "default": 1,
+     "aliases": [],
+     "verified": false
+    }
+   },
+   "default_param": null,
+   "strength_param": null
+  },
+  "fractal_noise": {
+   "label": "Fractal Noise",
+   "matchName": "ADBE Fractal Noise",
+   "verified": true,
+   "aliases": [
+    "fractal noise",
+    "clouds",
+    "cloud noise"
+   ],
+   "params": {
+    "fractal_type": {
+     "matchName": "ADBE Fractal Noise-0001",
+     "name": "Fractal Type",
+     "type": "dropdown",
+     "unit": "",
+     "default": 1,
+     "aliases": [],
+     "verified": false
+    },
+    "noise_type": {
+     "matchName": "ADBE Fractal Noise-0002",
+     "name": "Noise Type",
+     "type": "dropdown",
+     "unit": "",
+     "default": 1,
+     "aliases": [],
+     "verified": false
+    },
+    "invert": {
+     "matchName": "ADBE Fractal Noise-0003",
+     "name": "Invert",
+     "type": "checkbox",
+     "unit": "",
+     "default": false,
+     "aliases": [],
+     "verified": false
+    },
+    "contrast": {
+     "matchName": "ADBE Fractal Noise-0004",
+     "name": "Contrast",
+     "type": "slider",
+     "unit": "",
+     "default": 100,
+     "aliases": [],
+     "verified": false
+    },
+    "brightness": {
+     "matchName": "ADBE Fractal Noise-0005",
+     "name": "Brightness",
+     "type": "slider",
+     "unit": "",
+     "default": 0,
+     "aliases": [],
+     "verified": false
+    },
+    "overflow": {
+     "matchName": "ADBE Fractal Noise-0006",
+     "name": "Overflow",
+     "type": "dropdown",
+     "unit": "",
+     "default": 1,
+     "aliases": [],
+     "verified": false
+    },
+    "scale": {
+     "matchName": null,
+     "name": "Scale",
+     "type": "slider",
+     "unit": "",
+     "default": 100,
+     "aliases": [
+      "size"
+     ],
+     "verified": false
+    },
+    "complexity": {
+     "matchName": null,
+     "name": "Complexity",
+     "type": "slider",
+     "unit": "",
+     "default": 6,
+     "aliases": [],
+     "verified": false
+    },
+    "evolution": {
+     "matchName": null,
+     "name": "Evolution",
+     "type": "angle",
+     "unit": "deg",
+     "default": 0,
+     "aliases": [
+      "evolve",
+      "animate"
+     ],
+     "verified": false
+    },
+    "opacity": {
+     "matchName": null,
+     "name": "Opacity",
+     "type": "slider",
+     "unit": "%",
+     "default": 100,
+     "aliases": [
+      "alpha"
+     ],
+     "verified": false
+    }
+   },
+   "default_param": "contrast",
+   "strength_param": null
+  },
+  "noise": {
+   "label": "Noise",
+   "matchName": "ADBE Noise",
+   "verified": true,
+   "aliases": [
+    "noise",
+    "add noise"
+   ],
+   "params": {
+    "amount": {
+     "matchName": "ADBE Noise-0001",
+     "name": "Amount of Noise",
+     "type": "slider",
+     "unit": "%",
+     "default": 0,
+     "aliases": [
+      "strength",
+      "intensity",
+      "amount of noise"
+     ],
+     "verified": false
+    },
+    "color_noise": {
+     "matchName": "ADBE Noise-0002",
+     "name": "Use Color Noise",
+     "type": "checkbox",
+     "unit": "",
+     "default": true,
+     "aliases": [
+      "color",
+      "colour"
+     ],
+     "verified": false
+    },
+    "clipping": {
+     "matchName": "ADBE Noise-0003",
+     "name": "Clip Result Values",
+     "type": "checkbox",
+     "unit": "",
+     "default": true,
+     "aliases": [
+      "clip"
+     ],
+     "verified": false
+    }
+   },
+   "default_param": "amount",
+   "strength_param": "amount"
+  },
+  "add_grain": {
+   "label": "Add Grain",
+   "matchName": "ADBE Add Grain",
+   "verified": false,
+   "aliases": [
+    "add grain",
+    "grain",
+    "film grain"
+   ],
+   "params": {
+    "preset": {
+     "matchName": null,
+     "name": "Preset",
+     "type": "dropdown",
+     "unit": "",
+     "default": 1,
+     "aliases": [],
+     "verified": false
+    },
+    "intensity": {
+     "matchName": null,
+     "name": "Intensity",
+     "type": "slider",
+     "unit": "",
+     "default": 1,
+     "aliases": [
+      "amount",
+      "strength"
+     ],
+     "verified": false
+    },
+    "size": {
+     "matchName": null,
+     "name": "Size",
+     "type": "slider",
+     "unit": "",
+     "default": 1,
+     "aliases": [],
+     "verified": false
+    },
+    "softness": {
+     "matchName": null,
+     "name": "Softness",
+     "type": "slider",
+     "unit": "",
+     "default": 1,
+     "aliases": [],
+     "verified": false
+    }
+   },
+   "default_param": "intensity",
+   "strength_param": "intensity"
+  },
+  "vignette": {
+   "label": "CC Vignette",
+   "matchName": "CC Vignette",
+   "verified": false,
+   "aliases": [
+    "vignette",
+    "cc vignette",
+    "dark corners"
+   ],
+   "params": {
+    "amount": {
+     "matchName": "CC Vignette-0001",
+     "name": "Amount",
+     "type": "slider",
+     "unit": "",
+     "default": 50,
+     "aliases": [
+      "strength",
+      "darkness",
+      "intensity"
+     ],
+     "verified": false
+    },
+    "angle": {
+     "matchName": "CC Vignette-0002",
+     "name": "Angle of View",
+     "type": "slider",
+     "unit": "",
+     "default": 100,
+     "aliases": [],
+     "verified": false
+    },
+    "center": {
+     "matchName": "CC Vignette-0003",
+     "name": "Center",
+     "type": "point",
+     "unit": "px",
+     "default": null,
+     "aliases": [],
+     "verified": false
+    },
+    "max_amount": {
+     "matchName": null,
+     "name": "Max Amount",
+     "type": "slider",
+     "unit": "",
+     "default": 100,
+     "aliases": [],
+     "verified": false
+    },
+    "feather": {
+     "matchName": null,
+     "name": "Feather",
+     "type": "slider",
+     "unit": "",
+     "default": 0,
+     "aliases": [],
+     "verified": false
+    }
+   },
+   "default_param": "amount",
+   "strength_param": "amount"
+  },
+  "transform": {
+   "label": "Transform",
+   "matchName": "ADBE Geometry2",
+   "verified": true,
+   "aliases": [
+    "transform effect",
+    "transform"
+   ],
+   "params": {
+    "anchor_point": {
+     "matchName": "ADBE Geometry2-0001",
+     "name": "Anchor Point",
+     "type": "point",
+     "unit": "px",
+     "default": null,
+     "aliases": [
+      "anchor"
+     ],
+     "verified": false
+    },
+    "position": {
+     "matchName": "ADBE Geometry2-0002",
+     "name": "Position",
+     "type": "point",
+     "unit": "px",
+     "default": null,
+     "aliases": [],
+     "verified": false
+    },
+    "uniform_scale": {
+     "matchName": "ADBE Geometry2-0003",
+     "name": "Uniform Scale",
+     "type": "checkbox",
+     "unit": "",
+     "default": true,
+     "aliases": [],
+     "verified": false
+    },
+    "scale": {
+     "matchName": "ADBE Geometry2-0004",
+     "name": "Scale",
+     "type": "slider",
+     "unit": "%",
+     "default": 100,
+     "aliases": [
+      "scale height",
+      "size"
+     ],
+     "verified": false
+    },
+    "scale_width": {
+     "matchName": "ADBE Geometry2-0005",
+     "name": "Scale Width",
+     "type": "slider",
+     "unit": "%",
+     "default": 100,
+     "aliases": [],
+     "verified": false
+    },
+    "skew": {
+     "matchName": "ADBE Geometry2-0006",
+     "name": "Skew",
+     "type": "slider",
+     "unit": "",
+     "default": 0,
+     "aliases": [],
+     "verified": false
+    },
+    "skew_axis": {
+     "matchName": "ADBE Geometry2-0007",
+     "name": "Skew Axis",
+     "type": "angle",
+     "unit": "deg",
+     "default": 0,
+     "aliases": [],
+     "verified": false
+    },
+    "rotation": {
+     "matchName": "ADBE Geometry2-0008",
+     "name": "Rotation",
+     "type": "angle",
+     "unit": "deg",
+     "default": 0,
+     "aliases": [
+      "angle"
+     ],
+     "verified": false
+    },
+    "opacity": {
+     "matchName": "ADBE Geometry2-0009",
+     "name": "Opacity",
+     "type": "slider",
+     "unit": "%",
+     "default": 100,
+     "aliases": [
+      "alpha"
+     ],
+     "verified": false
+    }
+   },
+   "default_param": "scale",
+   "strength_param": null
+  },
+  "motion_tile": {
+   "label": "Motion Tile",
+   "matchName": "ADBE Tile",
+   "verified": true,
+   "aliases": [
+    "motion tile",
+    "tile",
+    "tiling"
+   ],
+   "params": {
+    "tile_center": {
+     "matchName": "ADBE Tile-0001",
+     "name": "Tile Center",
+     "type": "point",
+     "unit": "px",
+     "default": null,
+     "aliases": [],
+     "verified": false
+    },
+    "tile_width": {
+     "matchName": "ADBE Tile-0002",
+     "name": "Tile Width",
+     "type": "slider",
+     "unit": "%",
+     "default": 100,
+     "aliases": [
+      "width"
+     ],
+     "verified": false
+    },
+    "tile_height": {
+     "matchName": "ADBE Tile-0003",
+     "name": "Tile Height",
+     "type": "slider",
+     "unit": "%",
+     "default": 100,
+     "aliases": [
+      "height"
+     ],
+     "verified": false
+    },
+    "output_width": {
+     "matchName": "ADBE Tile-0004",
+     "name": "Output Width",
+     "type": "slider",
+     "unit": "%",
+     "default": 100,
+     "aliases": [],
+     "verified": false
+    },
+    "output_height": {
+     "matchName": "ADBE Tile-0005",
+     "name": "Output Height",
+     "type": "slider",
+     "unit": "%",
+     "default": 100,
+     "aliases": [],
+     "verified": false
+    },
+    "mirror_edges": {
+     "matchName": "ADBE Tile-0006",
+     "name": "Mirror Edges",
+     "type": "checkbox",
+     "unit": "",
+     "default": false,
+     "aliases": [
+      "mirror"
+     ],
+     "verified": false
+    },
+    "phase": {
+     "matchName": "ADBE Tile-0007",
+     "name": "Phase",
+     "type": "angle",
+     "unit": "deg",
+     "default": 0,
+     "aliases": [],
+     "verified": false
+    },
+    "horizontal_phase_shift": {
+     "matchName": "ADBE Tile-0008",
+     "name": "Horizontal Phase Shift",
+     "type": "checkbox",
+     "unit": "",
+     "default": false,
+     "aliases": [],
+     "verified": false
+    }
+   },
+   "default_param": "tile_width",
+   "strength_param": null
+  },
+  "offset": {
+   "label": "Offset",
+   "matchName": "ADBE Offset",
+   "verified": false,
+   "aliases": [
+    "offset effect",
+    "offset"
+   ],
+   "params": {
+    "shift_center": {
+     "matchName": "ADBE Offset-0001",
+     "name": "Shift Center To",
+     "type": "point",
+     "unit": "px",
+     "default": null,
+     "aliases": [
+      "shift",
+      "center"
+     ],
+     "verified": false
+    },
+    "wrap": {
+     "matchName": "ADBE Offset-0002",
+     "name": "Wrap Mode",
+     "type": "dropdown",
+     "unit": "",
+     "default": 1,
+     "aliases": [],
+     "verified": false
+    }
+   },
+   "default_param": "shift_center",
+   "strength_param": null
+  },
+  "mirror": {
+   "label": "Mirror",
+   "matchName": "ADBE Mirror",
+   "verified": false,
+   "aliases": [
+    "mirror"
+   ],
+   "params": {
+    "center": {
+     "matchName": "ADBE Mirror-0001",
+     "name": "Reflection Center",
+     "type": "point",
+     "unit": "px",
+     "default": null,
+     "aliases": [
+      "center"
+     ],
+     "verified": false
+    },
+    "angle": {
+     "matchName": "ADBE Mirror-0002",
+     "name": "Reflection Angle",
+     "type": "angle",
+     "unit": "deg",
+     "default": 0,
+     "aliases": [],
+     "verified": false
+    }
+   },
+   "default_param": "angle",
+   "strength_param": null
+  },
+  "echo": {
+   "label": "Echo",
+   "matchName": "ADBE Echo",
+   "verified": false,
+   "aliases": [
+    "echo",
+    "trails"
+   ],
+   "params": {
+    "time": {
+     "matchName": "ADBE Echo-0001",
+     "name": "Echo Time (seconds)",
+     "type": "slider",
+     "unit": "s",
+     "default": -0.033,
+     "aliases": [
+      "delay",
+      "spacing"
+     ],
+     "verified": false
+    },
+    "count": {
+     "matchName": "ADBE Echo-0002",
+     "name": "Number Of Echoes",
+     "type": "slider",
+     "unit": "",
+     "default": 8,
+     "aliases": [
+      "echoes",
+      "number"
+     ],
+     "verified": false
+    },
+    "start_intensity": {
+     "matchName": "ADBE Echo-0003",
+     "name": "Starting Intensity",
+     "type": "slider",
+     "unit": "",
+     "default": 1,
+     "aliases": [
+      "intensity"
+     ],
+     "verified": false
+    },
+    "decay": {
+     "matchName": "ADBE Echo-0004",
+     "name": "Decay",
+     "type": "slider",
+     "unit": "",
+     "default": 0.5,
+     "aliases": [],
+     "verified": false
+    },
+    "operator": {
+     "matchName": "ADBE Echo-0005",
+     "name": "Echo Operator",
+     "type": "dropdown",
+     "unit": "",
+     "default": 1,
+     "aliases": [],
+     "verified": false
+    }
+   },
+   "default_param": "count",
+   "strength_param": null
+  },
+  "posterize_time": {
+   "label": "Posterize Time",
+   "matchName": "ADBE Posterize Time",
+   "verified": true,
+   "aliases": [
+    "posterize time",
+    "posterise time",
+    "stutter",
+    "choppy"
+   ],
+   "params": {
+    "frame_rate": {
+     "matchName": "ADBE Posterize Time-0001",
+     "name": "Frame Rate",
+     "type": "slider",
+     "unit": "fps",
+     "default": 12,
+     "aliases": [
+      "fps",
+      "rate"
+     ],
+     "verified": false
+    }
+   },
+   "default_param": "frame_rate",
+   "strength_param": null
+  },
+  "set_matte": {
+   "label": "Set Matte",
+   "matchName": "ADBE Set Matte3",
+   "verified": false,
+   "aliases": [
+    "set matte"
+   ],
+   "params": {
+    "layer": {
+     "matchName": "ADBE Set Matte3-0001",
+     "name": "Take Matte From Layer",
+     "type": "layer",
+     "unit": "",
+     "default": null,
+     "aliases": [
+      "matte layer",
+      "from layer"
+     ],
+     "verified": false
+    },
+    "use_for": {
+     "matchName": "ADBE Set Matte3-0002",
+     "name": "Use For Matte",
+     "type": "dropdown",
+     "unit": "",
+     "default": 1,
+     "aliases": [],
+     "verified": false
+    },
+    "invert": {
+     "matchName": "ADBE Set Matte3-0003",
+     "name": "Invert Matte",
+     "type": "checkbox",
+     "unit": "",
+     "default": false,
+     "aliases": [],
+     "verified": false
+    },
+    "stretch": {
+     "matchName": "ADBE Set Matte3-0004",
+     "name": "Stretch Matte to Fit",
+     "type": "checkbox",
+     "unit": "",
+     "default": true,
+     "aliases": [],
+     "verified": false
+    },
+    "composite": {
+     "matchName": "ADBE Set Matte3-0005",
+     "name": "Composite Matte with Original",
+     "type": "checkbox",
+     "unit": "",
+     "default": false,
+     "aliases": [],
+     "verified": false
+    },
+    "premultiply": {
+     "matchName": "ADBE Set Matte3-0006",
+     "name": "Premultiply Matte Layer",
+     "type": "checkbox",
+     "unit": "",
+     "default": false,
+     "aliases": [],
+     "verified": false
+    }
+   },
+   "default_param": "layer",
+   "strength_param": null
+  },
+  "linear_wipe": {
+   "label": "Linear Wipe",
+   "matchName": "ADBE Linear Wipe",
+   "verified": true,
+   "aliases": [
+    "linear wipe",
+    "wipe"
+   ],
+   "params": {
+    "completion": {
+     "matchName": "ADBE Linear Wipe-0001",
+     "name": "Transition Completion",
+     "type": "slider",
+     "unit": "%",
+     "default": 0,
+     "aliases": [
+      "amount",
+      "progress"
+     ],
+     "verified": false
+    },
+    "angle": {
+     "matchName": "ADBE Linear Wipe-0002",
+     "name": "Wipe Angle",
+     "type": "angle",
+     "unit": "deg",
+     "default": 90,
+     "aliases": [
+      "direction"
+     ],
+     "verified": false
+    },
+    "feather": {
+     "matchName": "ADBE Linear Wipe-0003",
+     "name": "Feather",
+     "type": "slider",
+     "unit": "",
+     "default": 0,
+     "aliases": [
+      "softness"
+     ],
+     "verified": false
+    }
+   },
+   "default_param": "completion",
+   "strength_param": "completion"
+  },
+  "venetian_blinds": {
+   "label": "Venetian Blinds",
+   "matchName": "ADBE Venetian Blinds",
+   "verified": false,
+   "aliases": [
+    "venetian blinds",
+    "blinds"
+   ],
+   "params": {
+    "completion": {
+     "matchName": "ADBE Venetian Blinds-0001",
+     "name": "Transition Completion",
+     "type": "slider",
+     "unit": "%",
+     "default": 0,
+     "aliases": [
+      "amount",
+      "progress"
+     ],
+     "verified": false
+    },
+    "direction": {
+     "matchName": "ADBE Venetian Blinds-0002",
+     "name": "Direction",
+     "type": "angle",
+     "unit": "deg",
+     "default": 0,
+     "aliases": [
+      "angle"
+     ],
+     "verified": false
+    },
+    "width": {
+     "matchName": "ADBE Venetian Blinds-0003",
+     "name": "Width",
+     "type": "slider",
+     "unit": "px",
+     "default": 50,
+     "aliases": [],
+     "verified": false
+    },
+    "feather": {
+     "matchName": "ADBE Venetian Blinds-0004",
+     "name": "Feather",
+     "type": "slider",
+     "unit": "",
+     "default": 0,
+     "aliases": [
+      "softness"
+     ],
+     "verified": false
+    }
+   },
+   "default_param": "completion",
+   "strength_param": "completion"
+  },
+  "keylight": {
+   "label": "Keylight (1.2)",
+   "matchName": "Keylight 906",
+   "verified": true,
+   "aliases": [
+    "keylight",
+    "key out green",
+    "green screen",
+    "chroma key",
+    "remove green screen"
+   ],
+   "params": {
+    "view": {
+     "matchName": null,
+     "name": "View",
+     "type": "dropdown",
+     "unit": "",
+     "default": 1,
+     "aliases": [],
+     "verified": false
+    },
+    "screen_colour": {
+     "matchName": null,
+     "name": "Screen Colour",
+     "type": "color",
+     "unit": "",
+     "default": [
+      0,
+      1,
+      0,
+      1
+     ],
+     "aliases": [
+      "screen color",
+      "key color",
+      "color"
+     ],
+     "verified": false
+    },
+    "screen_gain": {
+     "matchName": null,
+     "name": "Screen Gain",
+     "type": "slider",
+     "unit": "",
+     "default": 100,
+     "aliases": [],
+     "verified": false
+    },
+    "screen_balance": {
+     "matchName": null,
+     "name": "Screen Balance",
+     "type": "slider",
+     "unit": "",
+     "default": 50,
+     "aliases": [],
+     "verified": false
+    }
+   },
+   "default_param": "screen_colour",
+   "strength_param": null
+  },
+  "roughen_edges": {
+   "label": "Roughen Edges",
+   "matchName": "ADBE Roughen Edges",
+   "verified": false,
+   "aliases": [
+    "roughen edges",
+    "rough edges",
+    "grunge edges"
+   ],
+   "params": {
+    "edge_type": {
+     "matchName": "ADBE Roughen Edges-0001",
+     "name": "Edge Type",
+     "type": "dropdown",
+     "unit": "",
+     "default": 1,
+     "aliases": [],
+     "verified": false
+    },
+    "border": {
+     "matchName": "ADBE Roughen Edges-0003",
+     "name": "Border",
+     "type": "slider",
+     "unit": "",
+     "default": 8,
+     "aliases": [
+      "amount"
+     ],
+     "verified": false
+    },
+    "edge_sharpness": {
+     "matchName": "ADBE Roughen Edges-0004",
+     "name": "Edge Sharpness",
+     "type": "slider",
+     "unit": "",
+     "default": 1,
+     "aliases": [],
+     "verified": false
+    },
+    "scale": {
+     "matchName": "ADBE Roughen Edges-0006",
+     "name": "Scale",
+     "type": "slider",
+     "unit": "",
+     "default": 100,
+     "aliases": [],
+     "verified": false
+    },
+    "evolution": {
+     "matchName": null,
+     "name": "Evolution",
+     "type": "angle",
+     "unit": "deg",
+     "default": 0,
+     "aliases": [
+      "evolve"
+     ],
+     "verified": false
+    }
+   },
+   "default_param": "border",
+   "strength_param": null
+  },
+  "stroke": {
+   "label": "Stroke",
+   "matchName": "ADBE Stroke",
+   "verified": true,
+   "aliases": [
+    "stroke",
+    "outline"
+   ],
+   "params": {
+    "path": {
+     "matchName": "ADBE Stroke-0001",
+     "name": "Path",
+     "type": "layer",
+     "unit": "",
+     "default": null,
+     "aliases": [],
+     "verified": false
+    },
+    "all_masks": {
+     "matchName": "ADBE Stroke-0002",
+     "name": "All Masks",
+     "type": "checkbox",
+     "unit": "",
+     "default": false,
+     "aliases": [],
+     "verified": false
+    },
+    "sequentially": {
+     "matchName": "ADBE Stroke-0003",
+     "name": "Stroke Sequentially",
+     "type": "checkbox",
+     "unit": "",
+     "default": false,
+     "aliases": [],
+     "verified": false
+    },
+    "color": {
+     "matchName": "ADBE Stroke-0004",
+     "name": "Color",
+     "type": "color",
+     "unit": "",
+     "default": [
+      1,
+      0,
+      0,
+      1
+     ],
+     "aliases": [
+      "colour"
+     ],
+     "verified": false
+    },
+    "size": {
+     "matchName": "ADBE Stroke-0005",
+     "name": "Brush Size",
+     "type": "slider",
+     "unit": "px",
+     "default": 2,
+     "aliases": [
+      "width",
+      "thickness",
+      "brush size"
+     ],
+     "verified": false
+    },
+    "hardness": {
+     "matchName": "ADBE Stroke-0006",
+     "name": "Brush Hardness",
+     "type": "slider",
+     "unit": "%",
+     "default": 75,
+     "aliases": [],
+     "verified": false
+    },
+    "opacity": {
+     "matchName": "ADBE Stroke-0007",
+     "name": "Opacity",
+     "type": "slider",
+     "unit": "",
+     "default": 1,
+     "aliases": [],
+     "verified": false
+    },
+    "start": {
+     "matchName": "ADBE Stroke-0008",
+     "name": "Start",
+     "type": "slider",
+     "unit": "%",
+     "default": 0,
+     "aliases": [],
+     "verified": false
+    },
+    "end": {
+     "matchName": "ADBE Stroke-0009",
+     "name": "End",
+     "type": "slider",
+     "unit": "%",
+     "default": 100,
+     "aliases": [],
+     "verified": false
+    },
+    "spacing": {
+     "matchName": "ADBE Stroke-0010",
+     "name": "Spacing",
+     "type": "slider",
+     "unit": "%",
+     "default": 15,
+     "aliases": [],
+     "verified": false
+    }
+   },
+   "default_param": "size",
+   "strength_param": null
+  },
+  "wave_warp": {
+   "label": "Wave Warp",
+   "matchName": "ADBE Wave Warp",
+   "verified": false,
+   "aliases": [
+    "wave warp",
+    "wave",
+    "ripple"
+   ],
+   "params": {
+    "wave_type": {
+     "matchName": "ADBE Wave Warp-0001",
+     "name": "Wave Type",
+     "type": "dropdown",
+     "unit": "",
+     "default": 1,
+     "aliases": [],
+     "verified": false
+    },
+    "height": {
+     "matchName": "ADBE Wave Warp-0002",
+     "name": "Wave Height",
+     "type": "slider",
+     "unit": "px",
+     "default": 10,
+     "aliases": [
+      "amount",
+      "strength"
+     ],
+     "verified": false
+    },
+    "width": {
+     "matchName": "ADBE Wave Warp-0003",
+     "name": "Wave Width",
+     "type": "slider",
+     "unit": "px",
+     "default": 20,
+     "aliases": [],
+     "verified": false
+    },
+    "direction": {
+     "matchName": "ADBE Wave Warp-0004",
+     "name": "Direction",
+     "type": "angle",
+     "unit": "deg",
+     "default": 90,
+     "aliases": [
+      "angle"
+     ],
+     "verified": false
+    },
+    "speed": {
+     "matchName": "ADBE Wave Warp-0005",
+     "name": "Wave Speed",
+     "type": "slider",
+     "unit": "",
+     "default": 1,
+     "aliases": [
+      "rate"
+     ],
+     "verified": false
+    },
+    "pinning": {
+     "matchName": "ADBE Wave Warp-0006",
+     "name": "Pinning",
+     "type": "dropdown",
+     "unit": "",
+     "default": 1,
+     "aliases": [],
+     "verified": false
+    },
+    "phase": {
+     "matchName": "ADBE Wave Warp-0007",
+     "name": "Phase",
+     "type": "angle",
+     "unit": "deg",
+     "default": 0,
+     "aliases": [],
+     "verified": false
+    },
+    "antialiasing": {
+     "matchName": "ADBE Wave Warp-0008",
+     "name": "Antialiasing",
+     "type": "dropdown",
+     "unit": "",
+     "default": 1,
+     "aliases": [],
+     "verified": false
+    }
+   },
+   "default_param": "height",
+   "strength_param": "height"
+  },
+  "bulge": {
+   "label": "Bulge",
+   "matchName": "ADBE Bulge",
+   "verified": false,
+   "aliases": [
+    "bulge",
+    "fisheye bulge"
+   ],
+   "params": {
+    "horizontal_radius": {
+     "matchName": "ADBE Bulge-0001",
+     "name": "Horizontal Radius",
+     "type": "slider",
+     "unit": "px",
+     "default": 100,
+     "aliases": [
+      "radius",
+      "size"
+     ],
+     "verified": false
+    },
+    "vertical_radius": {
+     "matchName": "ADBE Bulge-0002",
+     "name": "Vertical Radius",
+     "type": "slider",
+     "unit": "px",
+     "default": 100,
+     "aliases": [],
+     "verified": false
+    },
+    "center": {
+     "matchName": "ADBE Bulge-0003",
+     "name": "Bulge Center",
+     "type": "point",
+     "unit": "px",
+     "default": null,
+     "aliases": [
+      "center"
+     ],
+     "verified": false
+    },
+    "height": {
+     "matchName": "ADBE Bulge-0004",
+     "name": "Bulge Height",
+     "type": "slider",
+     "unit": "",
+     "default": 0.5,
+     "aliases": [
+      "amount",
+      "strength"
+     ],
+     "verified": false
+    },
+    "taper": {
+     "matchName": "ADBE Bulge-0005",
+     "name": "Taper Radius",
+     "type": "slider",
+     "unit": "",
+     "default": 0,
+     "aliases": [],
+     "verified": false
+    }
+   },
+   "default_param": "height",
+   "strength_param": "height"
+  },
+  "optics_compensation": {
+   "label": "Optics Compensation",
+   "matchName": "ADBE Optics Compensation",
+   "verified": false,
+   "aliases": [
+    "optics compensation",
+    "lens distortion",
+    "fix lens distortion"
+   ],
+   "params": {
+    "fov": {
+     "matchName": "ADBE Optics Compensation-0001",
+     "name": "Field Of View (FOV)",
+     "type": "slider",
+     "unit": "",
+     "default": 0,
+     "aliases": [
+      "fov",
+      "amount",
+      "strength"
+     ],
+     "verified": false
+    },
+    "reverse": {
+     "matchName": "ADBE Optics Compensation-0002",
+     "name": "Reverse Lens Distortion",
+     "type": "checkbox",
+     "unit": "",
+     "default": false,
+     "aliases": [
+      "reverse"
+     ],
+     "verified": false
+    },
+    "fov_orientation": {
+     "matchName": "ADBE Optics Compensation-0003",
+     "name": "FOV Orientation",
+     "type": "dropdown",
+     "unit": "",
+     "default": 1,
+     "aliases": [],
+     "verified": false
+    },
+    "view_center": {
+     "matchName": "ADBE Optics Compensation-0004",
+     "name": "View Center",
+     "type": "point",
+     "unit": "px",
+     "default": null,
+     "aliases": [
+      "center"
+     ],
+     "verified": false
+    }
+   },
+   "default_param": "fov",
+   "strength_param": "fov"
+  },
+  "cc_lens": {
+   "label": "CC Lens",
+   "matchName": "CC Lens",
+   "verified": false,
+   "aliases": [
+    "cc lens",
+    "lens"
+   ],
+   "params": {
+    "center": {
+     "matchName": "CC Lens-0001",
+     "name": "Center",
+     "type": "point",
+     "unit": "px",
+     "default": null,
+     "aliases": [],
+     "verified": false
+    },
+    "size": {
+     "matchName": "CC Lens-0002",
+     "name": "Size",
+     "type": "slider",
+     "unit": "",
+     "default": 100,
+     "aliases": [
+      "radius"
+     ],
+     "verified": false
+    },
+    "convergence": {
+     "matchName": "CC Lens-0003",
+     "name": "Convergence",
+     "type": "slider",
+     "unit": "",
+     "default": 100,
+     "aliases": [
+      "amount",
+      "strength"
+     ],
+     "verified": false
+    }
+   },
+   "default_param": "convergence",
+   "strength_param": "convergence"
+  },
+  "sharpen": {
+   "label": "Sharpen",
+   "matchName": "ADBE Sharpen",
+   "verified": true,
+   "aliases": [
+    "sharpen",
+    "sharpen it"
+   ],
+   "params": {
+    "amount": {
+     "matchName": "ADBE Sharpen-0001",
+     "name": "Sharpen Amount",
+     "type": "slider",
+     "unit": "",
+     "default": 0,
+     "aliases": [
+      "strength",
+      "intensity"
+     ],
+     "verified": false
+    }
+   },
+   "default_param": "amount",
+   "strength_param": "amount"
+  },
+  "unsharp_mask": {
+   "label": "Unsharp Mask",
+   "matchName": "ADBE Unsharp Mask2",
+   "verified": false,
+   "aliases": [
+    "unsharp mask",
+    "unsharp"
+   ],
+   "params": {
+    "amount": {
+     "matchName": "ADBE Unsharp Mask2-0001",
+     "name": "Amount",
+     "type": "slider",
+     "unit": "",
+     "default": 50,
+     "aliases": [
+      "strength",
+      "intensity"
+     ],
+     "verified": false
+    },
+    "radius": {
+     "matchName": "ADBE Unsharp Mask2-0002",
+     "name": "Radius",
+     "type": "slider",
+     "unit": "px",
+     "default": 1,
+     "aliases": [],
+     "verified": false
+    },
+    "threshold": {
+     "matchName": "ADBE Unsharp Mask2-0003",
+     "name": "Threshold",
+     "type": "slider",
+     "unit": "",
+     "default": 0,
+     "aliases": [],
+     "verified": false
+    }
+   },
+   "default_param": "amount",
+   "strength_param": "amount"
+  },
+  "camera_lens_blur": {
+   "label": "Camera Lens Blur",
+   "matchName": "ADBE Camera Lens Blur",
+   "verified": false,
+   "aliases": [
+    "camera lens blur",
+    "lens blur",
+    "bokeh blur",
+    "bokeh"
+   ],
+   "params": {
+    "blur_radius": {
+     "matchName": null,
+     "name": "Blur Radius",
+     "type": "slider",
+     "unit": "px",
+     "default": 0,
+     "aliases": [
+      "amount",
+      "blurriness",
+      "radius",
+      "size",
+      "strength"
+     ],
+     "verified": false
+    },
+    "iris_shape": {
+     "matchName": null,
+     "name": "Iris Shape",
+     "type": "dropdown",
+     "unit": "",
+     "default": 1,
+     "aliases": [],
+     "verified": false
+    },
+    "iris_radius": {
+     "matchName": null,
+     "name": "Iris Radius",
+     "type": "slider",
+     "unit": "",
+     "default": 0,
+     "aliases": [],
+     "verified": false
+    },
+    "blur_focal_distance": {
+     "matchName": null,
+     "name": "Blur Focal Distance",
+     "type": "slider",
+     "unit": "",
+     "default": 0,
+     "aliases": [
+      "focus",
+      "focal distance"
+     ],
+     "verified": false
+    }
+   },
+   "default_param": "blur_radius",
+   "strength_param": "blur_radius"
+  },
+  "slider_control": {
+   "label": "Slider Control",
+   "matchName": "ADBE Slider Control",
+   "verified": true,
+   "aliases": [
+    "slider control",
+    "slider",
+    "expression slider"
+   ],
+   "params": {
+    "value": {
+     "matchName": "ADBE Slider Control-0001",
+     "name": "Slider",
+     "type": "slider",
+     "unit": "",
+     "default": null,
+     "aliases": [
+      "amount",
+      "value"
+     ],
+     "verified": false
+    }
+   },
+   "default_param": "value",
+   "strength_param": null
+  },
+  "angle_control": {
+   "label": "Angle Control",
+   "matchName": "ADBE Angle Control",
+   "verified": true,
+   "aliases": [
+    "angle control",
+    "angle slider"
+   ],
+   "params": {
+    "value": {
+     "matchName": "ADBE Angle Control-0001",
+     "name": "Angle",
+     "type": "angle",
+     "unit": "",
+     "default": null,
+     "aliases": [
+      "amount",
+      "value"
+     ],
+     "verified": false
+    }
+   },
+   "default_param": "value",
+   "strength_param": null
+  },
+  "color_control": {
+   "label": "Color Control",
+   "matchName": "ADBE Color Control",
+   "verified": true,
+   "aliases": [
+    "color control",
+    "colour control"
+   ],
+   "params": {
+    "value": {
+     "matchName": "ADBE Color Control-0001",
+     "name": "Color",
+     "type": "color",
+     "unit": "",
+     "default": null,
+     "aliases": [
+      "amount",
+      "value"
+     ],
+     "verified": false
+    }
+   },
+   "default_param": "value",
+   "strength_param": null
+  },
+  "checkbox_control": {
+   "label": "Checkbox Control",
+   "matchName": "ADBE Checkbox Control",
+   "verified": true,
+   "aliases": [
+    "checkbox control",
+    "checkbox"
+   ],
+   "params": {
+    "value": {
+     "matchName": "ADBE Checkbox Control-0001",
+     "name": "Checkbox",
+     "type": "checkbox",
+     "unit": "",
+     "default": null,
+     "aliases": [
+      "amount",
+      "value"
+     ],
+     "verified": false
+    }
+   },
+   "default_param": "value",
+   "strength_param": null
+  },
+  "point_control": {
+   "label": "Point Control",
+   "matchName": "ADBE Point Control",
+   "verified": true,
+   "aliases": [
+    "point control"
+   ],
+   "params": {
+    "value": {
+     "matchName": "ADBE Point Control-0001",
+     "name": "Point",
+     "type": "point",
+     "unit": "",
+     "default": null,
+     "aliases": [
+      "amount",
+      "value"
+     ],
+     "verified": false
+    }
+   },
+   "default_param": "value",
+   "strength_param": null
+  },
+  "layer_control": {
+   "label": "Layer Control",
+   "matchName": "ADBE Layer Control",
+   "verified": true,
+   "aliases": [
+    "layer control"
+   ],
+   "params": {
+    "value": {
+     "matchName": "ADBE Layer Control-0001",
+     "name": "Layer",
+     "type": "layer",
+     "unit": "",
+     "default": null,
+     "aliases": [
+      "amount",
+      "value"
+     ],
+     "verified": false
+    }
+   },
+   "default_param": "value",
+   "strength_param": null
+  },
+  "dropdown_control": {
+   "label": "Dropdown Menu Control",
+   "matchName": "ADBE Dropdown Control",
+   "verified": true,
+   "aliases": [
+    "dropdown control",
+    "dropdown menu control",
+    "dropdown menu",
+    "dropdown"
+   ],
+   "params": {
+    "value": {
+     "matchName": "ADBE Dropdown Control-0001",
+     "name": "Menu",
+     "type": "dropdown",
+     "unit": "",
+     "default": null,
+     "aliases": [
+      "amount",
+      "value"
+     ],
+     "verified": false
+    }
+   },
+   "default_param": "value",
+   "strength_param": null
+  }
+ }
+}

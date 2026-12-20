@@ -270,8 +270,13 @@ class WalletService:
         return {"nonce": nonce, "expires_in_s": NONCE_TTL_S}
 
     def m_release_fill(self, nonce: str, origin: str, frame_url: str = "", role: str = "", tab: Optional[int] = None,
-                       frame: Optional[int] = None) -> dict:
-        """Native host only. The nonce is consumed whatever happens. The reply is the only place a secret leaves."""
+                       frame: Optional[int] = None, top_origin: str = "") -> dict:
+        """Native host only. The nonce is consumed whatever happens. The reply is the only place a secret leaves.
+
+        top_origin is the origin of the tab's top page. When the filled frame is a different origin (a payment iframe) the
+        top page must itself be one of the item's own origins: a payment iframe origin in the binding says "this gateway
+        may receive the card", not "any page that embeds this gateway may". Missing top_origin counts as "unknown" and a
+        cross-origin fill is then refused."""
         with self._mu:
             n = self._nonces.pop(nonce, None) if isinstance(nonce, str) else None
         if n is None or self._clock() >= n["exp"]:
@@ -298,6 +303,24 @@ class WalletService:
             raise refuse("locked") from None
         if not self._is_approved(n["task"], h):
             raise refuse("not_approved")
+        top = top_origin if isinstance(top_origin, str) and top_origin else None
+        if top is not None and origin_of(top) != top:
+            raise refuse("top_origin_unknown")
+        if top is None or top != origin:   # a cross-origin (payment) frame, or a caller that did not say: the top page must be bound
+            from .backends.base import check_origin as _check
+            try:
+                binding = self.backend.binding(h)
+            except NotFound:
+                self.audit.append("fill_refused", reason="not_stored", **meta)
+                raise
+            try:
+                _check(origin, r, binding)                      # the frame itself first, so its own refusal reason wins
+            except OriginRefused as e:
+                raise refuse(e.reason) from None
+            try:
+                _check(top or origin, FillRole.USERNAME, binding)   # non-payment role: payment iframe origins do not count
+            except OriginRefused:
+                raise refuse("top_origin_mismatch" if top else "top_origin_unknown") from None
         try:
             buf = self.backend.get_fill(h, r, origin)
         except OriginRefused as e:

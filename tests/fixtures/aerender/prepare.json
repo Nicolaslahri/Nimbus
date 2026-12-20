@@ -1,0 +1,7 @@
+{"_note": "SYNTHETIC: shaped like aeRenderPrepare's return value (render.jsx), not recorded from a real After Effects.",
+ "aep": "C:\\Users\\N\\Documents\\Promo Reel.aep", "project": "Promo Reel",
+ "comp": {"id": 4, "name": "Main", "width": 1920, "height": 1080, "fps": 25, "duration": 10, "frames": 250, "workStart": 1, "workEnd": 5},
+ "comps": [{"id": 4, "name": "Main", "width": 1920, "height": 1080, "fps": 25, "duration": 10, "frames": 250, "workStart": 1, "workEnd": 5},
+           {"id": 9, "name": "Lower Third", "width": 1280, "height": 720, "fps": 29.97, "duration": 5, "frames": 150, "workStart": 0, "workEnd": 5}],
+ "templates": ["Lossless", "Lossless with Alpha", "Nimbus ProRes 422", "Nimbus ProRes 4444 Alpha", "Nimbus PNG Sequence", "High Quality with Alpha"],
+ "renderSettings": ["Best Settings", "Draft Settings"], "canQueueInAME": true, "aerender": "C:\\Program Files\\Adobe\\Adobe After Effects 2026\\Support Files\\aerender.exe"}

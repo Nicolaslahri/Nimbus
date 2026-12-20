@@ -320,6 +320,9 @@ class Freeze(unittest.TestCase):
 
 class JsxHost(unittest.TestCase):
     def test_node_host_tests(self):
+        import shutil
+        if not shutil.which("node"):
+            self.skipTest("node is not installed")
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         p = subprocess.run(["node", os.path.join(root, "tests", "editing_speed.cjs")], capture_output=True, text=True, timeout=60)
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)

@@ -45,15 +45,12 @@ function _nimbusMcRazor(seq, index, time, tol, out) {
         if (time > rows[i].start + tol && time < rows[i].end - tol) hit = true;
     }
     if (!hit) return true;
-    try {
-        app.enableQE();
-        var qeSeq = qe.project.getActiveSequence();
-        var qt = qeSeq.getVideoTrackAt(index);
-        if (!qt || !qt.razor) { out.problems.push(label + ": Premiere's razor is not available"); return false; }
-        qt.razor(_nimbusMcTicks(seq, time));
-    } catch (e) { out.problems.push(label + ": razor failed (" + (e.message || e) + ")"); return false; }
-    var after = _nimbusMcRows(track), edge = false;
-    for (i = 0; i < after.length; i++) { if (Math.abs(after[i].start - time) <= tol) edge = true; }
+    var rz = _nimbusRazorAt(seq, "video", index, time);
+    if (!rz.ok) { out.problems.push(label + ": razor failed (" + rz.error + ")"); return false; }
+    if (rz.form !== "none") out.razorForm = rz.form;
+    out.undoSteps += (rz.undoSteps || 1) - 1;
+    var after = _nimbusMcRows(track), edge = false, snapped = _nimbusRazorSnapSeconds(seq, time);
+    for (i = 0; i < after.length; i++) { if (Math.abs(after[i].start - snapped) <= tol) edge = true; }
     if (after.length !== rows.length + 1 || !edge) {
         out.problems.push(label + ": the cut at " + time + " s could not be verified");
         return false;
@@ -77,7 +74,7 @@ function nimbusMulticamApply(planJson) {
     var seq = app.project ? app.project.activeSequence : null;
     if (!seq) return _err("No active sequence: open a sequence in the timeline");
     var segs = plan.segments || [], cams = plan.cams || [], i, j, k;
-    var out = { razors: 0, enabled: 0, disabled: 0, switches: 0, uncovered: [], problems: [], undoSteps: 0, verified: false };
+    var out = { razorForm: null, razors: 0, enabled: 0, disabled: 0, switches: 0, uncovered: [], problems: [], undoSteps: 0, verified: false };
     if (!segs.length || cams.length < 2) return _err("The plan needs at least two cameras and one segment");
     var tol = _nimbusMcTol(seq);
     // Preflight: every camera track exists and is unlocked; segments are in order.

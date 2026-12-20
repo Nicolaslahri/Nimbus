@@ -354,8 +354,7 @@ def check(tl: dict, prep: dict, preset: dict, start: float, end: float, folder: 
 
     w, h = int(tl.get("width") or 0), int(tl.get("height") or 0)
     if preset["key"] == "vertical" and w and h and abs(w / h - 9 / 16) > 0.02:
-        blockers.append(f"the sequence is {w}x{h}, not vertical 9x16: auto-reframe it first, or the export will not be "
-                        f"a Shorts/Reels shape (say force to export anyway)")
+        warnings.append(f"the sequence is {w}x{h}, not vertical 9x16: Nimbus makes a 9x16 copy and reframes it for the export")
     if preset["key"] in ("youtube_1080", "youtube_4k") and w and h and h > w:
         warnings.append(f"the sequence is vertical ({w}x{h}) but this is a horizontal YouTube preset: it will letterbox")
     if preset["key"] == "youtube_4k" and w and w < 3000:
@@ -479,6 +478,11 @@ def run_export(ctx, preset="youtube_1080", scope="auto", mode="auto", filename=N
     if not (prep.get("direct") or prep.get("ame")):
         raise SkillError("this Premiere version has no scripted export: use File > Export > Media")
     pr = resolve_preset(preset, prep.get("presets", []), flavor)
+    w0, h0 = int(tl.get("width") or 0), int(tl.get("height") or 0)
+    if pr["key"] == "vertical" and not dry_run and w0 and h0 and abs(w0 / h0 - 9 / 16) > 0.02:
+        # A horizontal sequence is not a reason to stop: make a properly sized 9x16 copy and export that.
+        from . import deliverables
+        return deliverables.single_vertical(ctx, scope, mode, filename, folder, wait, force)
     kind, start, end = pick_range(tl, scope)
     mode = str(mode or "auto").lower()
     if mode in ("ame", "media encoder", "queue", "encoder"):
@@ -721,7 +725,7 @@ def export_default(ctx, inout=None, ame=None):
 
 # ================================================================ tools for the AI
 
-_PRESET_HELP = ("youtube_1080 | youtube_4k | vertical (Shorts/Reels/TikTok 1080x1920, sequence must be 9:16) | prores_hq | "
+_PRESET_HELP = ("youtube_1080 | youtube_4k | vertical (Shorts/Reels/TikTok 1080x1920, another shape is copied and reframed first) | prores_hq | "
                 "prores_422 | prores_lt | prores_4444 | wav | mp3 | match_source | the name of any installed preset | path to an .epr")
 
 
@@ -732,7 +736,7 @@ _PRESET_HELP = ("youtube_1080 | youtube_4k | vertical (Shorts/Reels/TikTok 1080x
        "mode": "auto (direct) | direct | ame (Adobe Media Encoder queue, keeps Premiere free)",
        "filename": "optional file name without folder", "folder": "optional output folder",
        "wait": "true to wait for a Media Encoder job to finish (default false)",
-       "force": "true to export despite blockers such as a horizontal sequence for the vertical preset"},
+       "force": "true to export despite blockers such as offline media"},
       keywords=["render", "deliver", "youtube", "shorts", "reels", "prores", "wav", "media encoder", "master", "h264"])
 def export_sequence(ctx, preset="youtube_1080", scope="auto", mode="auto", filename=None, folder=None, wait=False, force=False):
     return run_export(ctx, preset, scope, mode, filename, folder, _truthy(wait), _truthy(force))

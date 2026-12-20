@@ -5,18 +5,24 @@ those operations back by stepping Premiere's own undo exactly that many times (o
 host/nimbus/undo.jsx), then reads the timeline back to check something really changed. It refuses when it would be
 unsafe: nothing to undo, another sequence or project is active, or the timeline was edited outside Nimbus.
 
+The group is the unit of safety (editing.core.Context.group): each history entry carries the snapshot taken before it
+and the timeline fingerprint after it. Undo steps Premiere's undo only when the group's step count is exact AND the
+timeline is still exactly as the group left it; otherwise (the count was an estimate that disagreed with the host's
+measurement, or the user edited since) it restores the group's snapshot instead and says so. It never asks for approval.
+
 Plain "undo" / "undo that" stay with premiere.match_quick (a single raw Premiere undo)."""
 from __future__ import annotations
 
+import difflib
 import hashlib
+import re
 import threading
 import time
 from collections import Counter
 
-from .core import HISTORY, NeedsApproval, SkillError, command, num, stamp, tool
+from .core import HISTORY, SkillError, command, entry_of, num, stamp, tool
 
 BURST_GAP = 20.0          # seconds: operations closer together than this belong to one "just did" burst
-MAX_STEPS_UNAPPROVED = 40  # undoing more Premiere steps than this at once asks first
 _LOCK = threading.Lock()
 # What we last saw right after our own undo/redo: {"fp", "seq", "project", "ts", "summary"}. None until then.
 _STATE: dict | None = None
@@ -95,7 +101,7 @@ def split_progress(entries: list[tuple], done: int) -> tuple[list[tuple], tuple 
             full.append(e)
             left -= e[1]
         elif left > 0:
-            return full, (e[0], e[1] - left, e[2]), left
+            return full, entry_of(e).with_steps(e[1] - left), left
         else:
             break
     return full, None, 0
@@ -155,22 +161,27 @@ def _foreign_pushes_after(ts: float) -> bool:
     return any(it[2] > ts and it[2] not in _MINE for it in list(HISTORY.items))
 
 
+def _check_seq(tl: dict) -> None:
+    st = _STATE
+    if st and st["seq"] and tl.get("id") and st["seq"] != tl.get("id"):
+        raise SkillError(f"The active sequence is now '{tl.get('name')}', but my last changes were in '{st.get('name')}'. "
+                         "Premiere's undo would hit the wrong edit, so I did not undo anything. Switch back to that sequence first.")
+
+
 def _check_safe(tl: dict, approved: bool) -> None:
-    """Refuse (SkillError) or ask (NeedsApproval) when stepping Premiere's undo could hit something that is not ours."""
+    """Refuse (SkillError) when stepping Premiere's undo could hit something that is not ours. Never asks."""
+    _check_seq(tl)
     st = _STATE
     if not st:
         return
-    if st["seq"] and tl.get("id") and st["seq"] != tl.get("id"):
-        raise SkillError(f"The active sequence is now '{tl.get('name')}', but my last changes were in '{st.get('name')}'. "
-                         "Premiere's undo would hit the wrong edit, so I did not undo anything. Switch back to that sequence first.")
     # If Nimbus changed things after we last looked, the saved fingerprint is out of date: nothing to compare with.
     if _foreign_pushes_after(st["ts"]):
         return
     if st["fp"] != fingerprint(tl) and not approved:
-        raise NeedsApproval(
-            "The timeline was edited outside Nimbus since I last touched it, so undoing could also remove your own edits.",
-            [f"Compared with how I left it: {describe_change(st.get('tl') or tl, tl)}.",
-             "Say yes to undo anyway, or no to leave the timeline alone."])
+        raise SkillError(
+            "The timeline was edited outside Nimbus since I last touched it, so undoing could also remove your own edits, "
+            f"and I have no snapshot to restore instead. Compared with how I left it: {describe_change(st.get('tl') or tl, tl)}. "
+            "I did not undo anything; use plain 'undo' to step Premiere back yourself.")
 
 
 def _run(ctx, direction: str, steps: int, expect_project: str, expect_seq: str) -> dict:
@@ -184,17 +195,39 @@ def _run(ctx, direction: str, steps: int, expect_project: str, expect_seq: str) 
 
 # ================================================================ operations
 
-def undo_ops(ctx, scope: str = "last", count: int = 1) -> str:
-    """Take back Nimbus's own operations (see plan_undo for scopes). Returns what happened, verified."""
-    with _LOCK:
-        entries = plan_undo(list(HISTORY.items), scope, count)
-    if not entries:
-        raise SkillError("Nothing to undo: I have not changed anything yet this session. Plain 'undo' steps Premiere back one action.")
-    total = sum(e[1] for e in entries)
-    if total > MAX_STEPS_UNAPPROVED and not ctx.approved:
-        raise NeedsApproval(f"Undo {len(entries)} changes ({total} Premiere steps)?", [e[0] for e in entries])
+def _snapshot_mod():
+    try:
+        from . import snapshot
+        return snapshot
+    except ImportError:
+        return None
 
+
+def _plan_mode(entries: list, cur_fp: str) -> tuple[str, str]:
+    """("restore", why) when undoing these by counting Ctrl+Z is unsafe and a snapshot can replace it, else ("step", note)."""
+    oldest, newest = entry_of(entries[-1]), entry_of(entries[0])
+    inexact = any(entry_of(e).inexact for e in entries)
+    edited = newest.fp_after is not None and cur_fp != newest.fp_after
+    snap = oldest.snapshot_id and _snapshot_mod() is not None
+    if snap and inexact:
+        return "restore", "I was not sure how many Premiere steps that took"
+    if snap and edited:
+        return "restore", "the timeline was edited since, and stepping undo could have removed your own edits"
+    if edited:
+        return "step-edited", ""
+    return "step", "inexact" if inexact else ""
+
+
+def _undo_entries(ctx, entries: list) -> str:
+    entries = [entry_of(e) for e in entries]
+    total = sum(e[1] for e in entries)
     tl = ctx.timeline(fresh=True)            # round trip 1: what is there right now
+    mode, why = _plan_mode(entries, fingerprint(tl))
+    if mode == "restore":
+        return _restore_entries(ctx, entries, tl, why)
+    if mode == "step-edited" and not ctx.approved:
+        raise SkillError("The timeline was edited outside Nimbus since my last change and I have no snapshot to restore, so "
+                         "undoing could also remove your own edits. I did not undo anything; use plain 'undo' to step back yourself.")
     _check_safe(tl, ctx.approved)
     st = _STATE or {}
     r = _run(ctx, "undo", total, st.get("project", ""), st.get("seq") or "")   # round trip 2: undo + before/after
@@ -207,7 +240,7 @@ def undo_ops(ctx, scope: str = "last", count: int = 1) -> str:
         # drop what was really undone from our history; keep what is left of a partly undone entry
         keep = len(HISTORY.items) - len(full) - (1 if partial else 0)
         HISTORY.items = HISTORY.items[:max(0, keep)] + ([partial] if partial else [])
-        undone = list(reversed(full)) + ([(partial[0], partial_done, partial[2])] if partial else [])
+        undone = list(reversed(full)) + ([entry_of(partial).with_steps(partial_done)] if partial else [])
         _REDO.append({"entries": undone, "ts": stamp()})
     ctx.stale()
     if after:
@@ -220,6 +253,8 @@ def undo_ops(ctx, scope: str = "last", count: int = 1) -> str:
     out += f" ({_steps(done)} in Premiere)."
     if done < total:
         out += f" Premiere only stepped back {done} of {total} ({r.get('stoppedBecause') or 'it ran out of undo history'}); the rest stays in my history."
+    if why == "inexact":
+        out += " The step count was an estimate, so double-check the timeline."
     if before and after:
         if fingerprint(before) != fingerprint(after):
             out += f" Checked: {describe_change(before, after)}."
@@ -228,6 +263,80 @@ def undo_ops(ctx, scope: str = "last", count: int = 1) -> str:
     else:
         out += " I could not read the timeline back to confirm."
     return out
+
+
+def _restore_entries(ctx, entries: list, tl: dict, why: str) -> str:
+    """Take the entries back by restoring the snapshot made before the oldest one (no Ctrl+Z counting)."""
+    snap_mod = _snapshot_mod()
+    _check_seq(tl)
+    sid = entries[-1].snapshot_id
+    redo_id = None
+    try:                                   # keep the current state so 'redo' can come back to it
+        redo_id = snap_mod.ensure(ctx, "Before undo")
+    except Exception:
+        redo_id = None
+    try:
+        snap_mod.restore(ctx, sid)
+    except SkillError:
+        raise
+    except Exception as e:
+        raise SkillError(f"I could not restore the snapshot ({e}); nothing was changed.") from e
+    with _LOCK:
+        HISTORY.items = HISTORY.items[:max(0, len(HISTORY.items) - len(entries))]
+        _REDO.append({"entries": list(reversed(entries)), "ts": time.time(), "snapshot": redo_id})
+    ctx.stale()
+    after = None
+    try:
+        after = ctx.timeline(fresh=True)
+        remember(after, "")
+    except Exception:
+        pass
+    names = ", ".join(f"'{e[0]}'" for e in entries)
+    out = f"Restored the snapshot from before {names} instead of stepping undo, because {why}."
+    out += " Anything you edited by hand after that point is not in it." if "edited" in why else ""
+    if after is not None:
+        out += f" Checked: {describe_change(tl, after)}."
+    else:
+        out += " I could not read the timeline back to confirm."
+    return out
+
+
+def undo_ops(ctx, scope: str = "last", count: int = 1) -> str:
+    """Take back Nimbus's own operations (see plan_undo for scopes). Returns what happened, verified."""
+    with _LOCK:
+        entries = plan_undo(list(HISTORY.items), scope, count)
+    if not entries:
+        raise SkillError("Nothing to undo: I have not changed anything yet this session. Plain 'undo' steps Premiere back one action.")
+    return _undo_entries(ctx, entries)
+
+
+def match_label(items: list, query: str) -> int | None:
+    """Index in items of the history label that best fits `query` (fuzzy), newest wins ties; None when nothing fits."""
+    q = re.sub(r"\s+", " ", query.strip().lower()).strip(" .!?")
+    q = re.sub(r"^(?:the|my|that|your)\s+", "", q)
+    q = re.sub(r"\s+(?:edit|change|step|operation|move)$", "", q)
+    best, best_i = 0.0, None
+    for i, e in enumerate(items):
+        lab = str(e[0]).lower()
+        score = difflib.SequenceMatcher(None, q, lab).ratio()
+        if q and (q in lab or lab in q):
+            score = max(score, 0.85)
+        elif q and set(q.split()) & set(lab.split()):
+            score = max(score, 0.55 * len(set(q.split()) & set(lab.split())) / max(len(set(q.split())), 1) + 0.3)
+        if score >= best and score >= 0.6:
+            best, best_i = score, i
+    return best_i
+
+
+def undo_to(ctx, label: str) -> str:
+    """'go back to before the <label>': take back that operation and everything after it."""
+    with _LOCK:
+        items = list(HISTORY.items)
+    i = match_label(items, label)
+    if i is None:
+        have = ", ".join(f"'{e[0]}'" for e in reversed(items[-5:])) or "nothing yet"
+        raise SkillError(f"I could not find a change of mine that matches '{label}'. Recent ones: {have}.")
+    return _undo_entries(ctx, list(reversed(items[i:])))
 
 
 def redo_ops(ctx) -> str:
@@ -240,6 +349,8 @@ def redo_ops(ctx) -> str:
         with _LOCK:
             _REDO.clear()
         raise SkillError("I made a newer change after that undo, so Premiere dropped its redo history. The undone work cannot be redone; ask me to do it again.")
+    if batch.get("snapshot"):
+        return _redo_snapshot(ctx, batch)
     tl = ctx.timeline(fresh=True)
     st = _STATE
     if st and st["fp"] != fingerprint(tl):
@@ -263,13 +374,13 @@ def redo_ops(ctx) -> str:
                 back.append(e)
                 left -= e[1]
             elif left > 0:
-                back.append((e[0], left, e[2]))
-                rest.append((e[0], e[1] - left, e[2]))
+                back.append(entry_of(e).with_steps(left))
+                rest.append(entry_of(e).with_steps(e[1] - left))
                 left = 0
             else:
                 rest.append(e)
         for e in back:
-            HISTORY.push(e[0], e[1])
+            HISTORY.push(e[0], e[1], snapshot_id=getattr(e, "snapshot_id", None))
         _MINE.update(it[2] for it in HISTORY.items[-len(back):])
         if rest:
             _REDO.append({"entries": rest, "ts": batch["ts"]})
@@ -283,6 +394,30 @@ def redo_ops(ctx) -> str:
         out += (f" Checked: {describe_change(before, after)}." if fingerprint(before) != fingerprint(after)
                 else " I could not confirm it: the clips look identical before and after.")
     return out
+
+
+def _redo_snapshot(ctx, batch: dict) -> str:
+    snap_mod = _snapshot_mod()
+    if snap_mod is None:
+        raise SkillError("Snapshots are not available, so I cannot redo that.")
+    try:
+        snap_mod.restore(ctx, batch["snapshot"])
+    except SkillError:
+        raise
+    except Exception as e:
+        raise SkillError(f"I could not restore the state from before the undo ({e}); nothing was changed.") from e
+    with _LOCK:
+        if batch in _REDO:
+            _REDO.remove(batch)
+        for e in batch["entries"]:
+            HISTORY.push(e[0], e[1], snapshot_id=getattr(e, "snapshot_id", None), ts=None)
+        _MINE.update(it[2] for it in HISTORY.items[-len(batch["entries"]):])
+    ctx.stale()
+    try:
+        remember(ctx.timeline(fresh=True), "")
+    except Exception:
+        pass
+    return "Redid " + ", ".join(f"'{e[0]}'" for e in batch["entries"]) + " by restoring the state from just before the undo."
 
 
 def history_ops() -> str:
@@ -311,6 +446,13 @@ def undo_count_cmd(ctx, n="1"):
     return undo_ops(ctx, "count", max(1, int(num(n, 1) or 1)))
 
 
+@command("undo_to", r"(?:go|take (?:it|that|this)|put (?:it|that|this)) back to (?:before|prior to) (?:the |my |that |your )?(?P<label>.+)",
+         r"(?:revert|roll back|rewind) to (?:before|prior to) (?:the |my |that |your )?(?P<label>.+)",
+         examples=["go back to before the fade out", "roll back to before the zoom"])
+def undo_to_cmd(ctx, label):
+    return undo_to(ctx, label)
+
+
 @command("undo_redo", r"redo(?: that| it| the last (?:thing|edit|change))?", r"redo what you (?:just )?undid", r"put (?:that|it) back",
          r"bring (?:that|it) back",
          examples=["redo", "redo that", "put it back", "redo what you just undid"])
@@ -329,11 +471,14 @@ def undo_history_cmd(ctx):
 
 @tool("undo_revert", "Undo Nimbus's own recent timeline changes safely (verified; refuses if the timeline was edited elsewhere). "
       "scope last = newest change, recent = everything just done in one go, count = the newest N changes.",
-      {"scope": "last|recent|count", "count": "number of changes when scope=count"},
+      {"scope": "last|recent|count|to", "count": "number of changes when scope=count",
+       "label": "scope=to: take back the change whose label matches this, and everything after it"},
       keywords=["undo", "revert", "take back", "rollback", "undo everything"])
-def undo_revert_tool(ctx, scope="last", count=1):
+def undo_revert_tool(ctx, scope="last", count=1, label=""):
+    if scope == "to" or (label and scope == "last"):
+        return undo_to(ctx, str(label))
     if scope not in ("last", "recent", "count"):
-        raise SkillError("scope must be last, recent or count")
+        raise SkillError("scope must be last, recent, count or to")
     return undo_ops(ctx, scope, int(num(count, 1) or 1))
 
 

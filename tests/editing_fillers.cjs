@@ -52,6 +52,7 @@ function world(video, audio, opts = {}) {
     const ctx = { Time, app: { project, enableQE() {} },
         qe: { project: { getActiveSequence: () => qeSeq, getAudioTransitionByName: name => (name === 'Constant Power' ? { name } : null) } } }
     vm.runInNewContext(host(), ctx)
+    if (opts.rewrite) ctx._nimbusRippleClose = undefined   // force the rewrite fallback (no native ripple)
     const run = (fn, args) => JSON.parse(ctx.mcpDispatch(fn, JSON.stringify(args)))
     return { seq, fades, project, apply: plan => run('nimbusFillersApply', { planJson: JSON.stringify(plan) }), dup: suffix => run('nimbusFillersDuplicate', { suffix }) }
 }
@@ -59,9 +60,9 @@ const spans = tr => tr.clips.map(c => [c.name, +c._st.s.toFixed(3), +c._st.e.toF
 const both = (ranges, fadeFrames = 1) => ({ ranges, fadeFrames, tracks: [{ type: 'video', index: 0 }, { type: 'audio', index: 0 }] })
 
 // 1. two ranges cut from a linked pair: razor, delete, one move per clip, holes closed on both tracks, music untouched elsewhere
-{
+for (const rewrite of [true, false]) {
     const v1 = makeTrack('V1', [['A', 0, 10], ['B', 10, 20]]), a1 = makeTrack('A1', [['A', 0, 10], ['B', 10, 20]])
-    const w = world([v1], [a1])
+    const w = world([v1], [a1], { rewrite })
     const r = w.apply(both([{ start: 2, end: 2.6 }, { start: 12, end: 12.4 }]))
     assert.equal(r.success, true, JSON.stringify(r))
     assert.equal(r.data.verified, true, JSON.stringify(r.data))
@@ -69,7 +70,9 @@ const both = (ranges, fadeFrames = 1) => ({ ranges, fadeFrames, tracks: [{ type:
     assert.deepEqual(spans(a1), spans(v1))
     assert.equal(+r.data.removedSeconds.toFixed(3), 1.0)
     assert.equal(v1.clips[1]._st.i.toFixed(3), '2.600', 'in point kept when a piece moves')
-    assert.equal(r.data.movedClips, 6, 'three moved pieces per track, each moved once')
+    if (rewrite) { assert.equal(r.data.movedClips, 6, 'three moved pieces per track, each moved once'); assert.equal(r.data.rippleMethod, null) }
+    else { assert.ok(r.data.movedClips >= 6, 'native ripple closes range by range'); assert.ok(r.data.rippleMethod, 'native method reported') }
+    assert.equal(r.data.razorForm, 'ticks', 'the razor form that verified is reported')
     // crossfades: one per join on the audio track only, Constant Power, at the start of the following piece, right to left
     assert.equal(w.fades.length, 2)
     assert.deepEqual(w.fades.map(f => f.clip), [3, 1])

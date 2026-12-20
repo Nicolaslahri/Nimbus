@@ -105,7 +105,7 @@ def handle(req: object, backend, token: str | None = None) -> dict:
     """Pure request -> reply. `backend` has instant(text), ai(text, timeout) and status() (see DaemonBackend)."""
     if not isinstance(req, dict):
         return reply(False, USAGE, error="request must be a JSON object")
-    if token is not None and not hmac.compare_digest(str(req.get("token", "")), token):
+    if token is not None and not hmac.compare_digest(str(req.get("token", "")).encode(), token.encode()):
         return reply(False, DENIED, error="bad token")
     if req.get("v", PROTOCOL) != PROTOCOL:
         return reply(False, USAGE, error=f"protocol {req.get('v')} not supported (this is {PROTOCOL})")

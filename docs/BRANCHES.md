@@ -133,6 +133,7 @@ Each line gives the branch and its latest commit.
 - `agents/win-perf-hotpath`: 7fc5fdb Windows hot paths: cache PowerShell path, window owner exe, no-WMI and Bluetooth lookups; in-process toasts; psutil top CPU/RAM
 - `agents/win-perf-startup`: e662029 Force offscreen Qt in UI tests so no real windows open
 - `agents/win-premiere-win`: f99c8dc Keep the browser exclusion in Windows Premiere window detection
+- `agents/premiere2`: 35e9ea2 Premiere editing round 2: capability table, razor ladder, snapshots, notes, deliverables, ingest, export check, SRT loop, After Effects handoff, smoke script (built on mocks, not yet run on a real Premiere; hash is the base, newer commits follow)
 - `agents/win-quick-cmds`: 04d0890 Windows quick commands: OneDrive-aware screenshot folder, CPU/RAM top users via psutil, real sleep instead of hibernate, clean GPU process names
 - `agents/win-screenshots`: 0a730f2 Windows screen capture: mss backend with Pillow fallback, PrintWindow, cursor, benchmark
 - `agents/win-setup-win`: 3004ac4 Setup checklist on Windows: detect mic, ffmpeg and voice packages, fix buttons, safer Claude sign-in

@@ -43,10 +43,10 @@ class MemoryTest(unittest.TestCase):
         self.assertEqual(memory.clean(), 2)
 
     def test_importance(self):
-        memory.remember("Their email is a@b.co", "learned")
+        memory.remember("Their birthday is in March", "learned")
         memory.remember("Watched a film", "learned")
         imps = {f["text"]: f["importance"] for f in self.raw()["facts"]}
-        self.assertEqual(imps["Their email is a@b.co"], 3)
+        self.assertEqual(imps["Their birthday is in March"], 3)
         self.assertEqual(imps["Watched a film"], 1)
 
     def test_cap_drops_lowest_score_not_oldest(self):

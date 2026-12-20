@@ -1,0 +1,14 @@
+# SYNTHETIC: written from the documented PROGRESS line format (frame 25 fps), not recorded.
+PROGRESS:  Launching After Effects...
+PROGRESS:  Rendering Composition Main...
+PROGRESS:  Start: 0:00:00:00
+PROGRESS:  End: 0:00:00:04
+PROGRESS:  Duration: 0:00:00:05
+PROGRESS:  Frame Rate: 25.00 (comp)
+PROGRESS:  0:00:00:00 (1): 0 Seconds
+PROGRESS:  0:00:00:01 (2): 0 Seconds
+PROGRESS:  0:00:00:02 (3): 0 Seconds
+PROGRESS:  0:00:00:03 (4): 0 Seconds
+PROGRESS:  0:00:00:04 (5): 1 Seconds
+PROGRESS:  Total Time Elapsed: 2 Seconds
+PROGRESS:  Output To: C:\Users\N\Videos\Nimbus\AE Renders\Promo_Main_2026-12-20.mov

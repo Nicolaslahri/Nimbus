@@ -1,0 +1,6 @@
+# SYNTHETIC: a render that keeps going with missing footage (-continueOnMissingFootage), not recorded.
+PROGRESS:  Rendering Composition Main...
+PROGRESS:  0:00:01:05 (36): 0 Seconds
+After Effects warning: 1 missing file: C:\Footage\gone.mov
+PROGRESS:  0:00:01:06 (37): 0 Seconds
+PROGRESS:  Total Time Elapsed: 0:01:05

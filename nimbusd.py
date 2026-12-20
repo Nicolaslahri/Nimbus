@@ -78,6 +78,12 @@ import editing  # noqa: E402  (Premiere editing skills; each module loads on its
 import mcp_client  # noqa: E402  (tools from the user's MCP servers)
 import learning_hooks as lh  # noqa: E402  (self-learning; guarded, never raises)
 import feedback  # noqa: E402  (run ids, plain-words failures, heartbeat: what the bar shows)
+try:  # After Effects: a failed import logs once and turns the AE features off; it never stops the daemon
+    import aftereffects  # noqa: E402
+    import ae  # noqa: E402  (After Effects skills; each module loads on its own)
+except Exception as _ae_err:  # noqa: BLE001
+    aftereffects = ae = None
+    print(f"After Effects features off: {type(_ae_err).__name__}: {_ae_err}", file=sys.stderr)
 import video  # noqa: E402
 import vision  # noqa: E402  (the screenshot pipeline: encoding, frame reuse, what to leave out)
 import verify  # noqa: E402
@@ -105,6 +111,8 @@ import layouts  # noqa: E402  (save and restore workspace layouts)
 import screen_text  # noqa: E402
 import routines  # noqa: E402
 import takeover  # noqa: E402
+import filler  # noqa: E402  ("Huh", "Mmm", "okay": never a command, never cancels a running task)
+import pairing_logsafe  # noqa: E402  (the phone's one-time pairing secret never reaches the log)
 import review_pause  # noqa: E402  (the short hold before a send / post / submit)
 import ptt  # noqa: E402  (push-to-talk hotkey setting and its Hyprland/Windows adapters)
 import apiconnect  # noqa: E402  (any REST API the user adds; see apiconnect.py)
@@ -515,6 +523,11 @@ def log_line(line: str) -> None:
     """Append to the log (dated, so a report covers several days); rotate at 5 MB, keeping three old files."""
     if _wallet_events is not None:  # wallet hook
         line = _wallet_events.safe_line(line)
+    try:
+        o = json.loads(line)
+        line = pairing_logsafe.line_for_log(o.get("ev", "") if isinstance(o, dict) else "", line)
+    except ValueError:
+        line = pairing_logsafe.line_for_log("", line)
     if LOG == LOG_DEFAULT and (os.environ.get("NIMBUS_TEST") == "1" or any(m in sys.modules for m in ("unittest", "pytest"))):
         return  # tests drive fake tasks: their steps must not land in the user's real log (a NIMBUS_LOG override is fine)
     reliability.append_log(LOG, guard.redact(line), opener=guard.private_opener)
@@ -554,8 +567,11 @@ class Bridge(nimbus_bridge.Bridge):
         super().__init__(port, emit=emit, log=log_line, token=token or nimbus_bridge.ensure_token(log=log_line), ext_ids=ids,
                          start=serve)
 
+# YouTube result links: the long-standing renderer, and the newer lockup card that search and home now use
+YT_VIDEO_LINKS = "ytd-video-renderer a#video-title, yt-lockup-view-model a.yt-lockup-metadata-view-model-wiz__title"
 BROWSERS = re.compile(r"chrom|brave|vivaldi|edge|opera|thorium|helium", re.I)
 NON_PREMIERE_WIN = re.compile(r"mozilla|firefox|cabinetwclass", re.I)  # Windows classes that are never Premiere (Firefox, Explorer)
+ANY_BROWSER = re.compile(r"firefox|zen|librewolf|waterfox|floorp|safari|epiphany|falkon|tor.?browser|mullvad", re.I)   # no page bridge, still a browser
 
 
 def norm_url(u: str) -> str:
@@ -1119,7 +1135,7 @@ def yt_first(query: str) -> dict:
     if re.search(r"\b(?:album|playlist|ep|mixtape|discography)\b", query, re.I):
         return {"do": "web_click_selector", "label": "First playlist",
                 "selector": 'ytd-section-list-renderer a[href*="/watch"][href*="list="]:not([href*="list=RD"])'}
-    return {"do": "web_click_selector", "selector": "ytd-video-renderer a#video-title, a#video-title", "label": "First video"}
+    return {"do": "web_click_selector", "selector": f"{YT_VIDEO_LINKS}, a#video-title", "label": "First video"}
 
 
 CLAUSE_SPLIT = r"(?:[.;!?]\s+|\s*,?\s+and then\s+|\s*,?\s+then\s+|\s*,\s+and\s+|\s+and\s+(?=(?:turn|put|play|pause|set|open|do not|dnd|mute|unmute|remind|show|what|volume)\b))"
@@ -1242,7 +1258,16 @@ def premiere_front(w: dict | None) -> bool:
     app = str(w.get("app") or w.get("class") or "")
     if WIN:  # a browser tab titled "Premiere" must not count when the owning exe cannot be read
         return not BROWSERS.search(app) and not NON_PREMIERE_WIN.search(app) and premiere.window_is_premiere(w)
-    return not BROWSERS.search(app) and premiere.is_premiere(app + " " + str(w.get("title", "")))
+    return not (BROWSERS.search(app) or ANY_BROWSER.search(app)) and premiere.is_premiere(app + " " + str(w.get("title", "")))
+
+
+def ae_front(w: dict | None) -> bool:
+    """Is this window After Effects itself (not a browser tab about it)?"""
+    if not w or aftereffects is None:
+        return False
+    app = str(w.get("app") or w.get("class") or "")
+    # window_is_ae reads the owning AfterFX.exe on Windows, so a Premiere project or a doc titled "After Effects ..." is not AE
+    return not BROWSERS.search(app) and aftereffects.window_is_ae(w)
 
 
 # Words that ask for a new tab or window; without them, web pages open in the tab the user is looking at.
@@ -1275,6 +1300,9 @@ _MEDIA_VERBS = r"(?:play|watch|put on|start|open|click(?: on)?|select|choose)"
 _DEICTIC_CMD = re.compile(rf"^(?:please\s+)?({_MEDIA_VERBS}|google|search(?:\s+google)?(?:\s+for)?|look up|find|youtube)\s+(.+)$")
 
 
+_POLITE_TAIL = re.compile(r"(?:\s*,?\s+(?:please|plz|pls|yaar|na|ji|for me))+$")
+
+
 def is_deictic(group: str) -> bool:
     """Does this phrase point at something on the screen ("this video", "the second one") instead of naming it?"""
     g = re.sub(r"\s+(?:on|in)\s+(?:the\s+)?(?:youtube|screen|page|tab|here)$", "", group.strip().lower())
@@ -1299,7 +1327,7 @@ def deictic_media(low: str, ctx: "ScreenCtx | None"):
     """"play this video on youtube", "play the second one", "play next", "google this": the words point at the screen,
     so never build a search URL from them. False: not a deictic request. None: the model plans from a screenshot.
     Otherwise (say, actions) for what the open page can do by itself."""
-    m = _DEICTIC_CMD.match(low)
+    m = _DEICTIC_CMD.match(_POLITE_TAIL.sub("", low))
     if not m or not is_deictic(m.group(2)):
         return False
     verb, arg = m.group(1), m.group(2)
@@ -1454,8 +1482,22 @@ def wants_own_extension(text: str) -> bool:
     return not named
 
 
-def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = "",
-              whole: bool = True, ctx: ScreenCtx | None = None) -> tuple[str, list[dict]] | None:
+POLITE_LEAD = re.compile(r"^(?:(?:can|could|would|will) you\s+)?(?:please|pls)[, ]+|^(?:(?:can|could|would|will) you)\s+", re.I)
+POLITE_TAIL = re.compile(r"(?:\s*,?\s+(?:please|pls|thanks|thank you|for me|now))+\s*[.!?]*$", re.I)
+
+
+def fast_path(text: str, bridge: Bridge, *args, **kw) -> tuple[str, list[dict]] | None:
+    """_fast_path, and when that has no answer, once more without spoken politeness: "close this window, please"."""
+    got = _fast_path(text, bridge, *args, **kw)
+    if got is None:
+        bare = POLITE_TAIL.sub("", POLITE_LEAD.sub("", text.strip(), count=1)).strip()
+        if bare and bare != text.strip():
+            got = _fast_path(bare, bridge, *args, **kw)
+    return got
+
+
+def _fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = "",
+               whole: bool = True, ctx: ScreenCtx | None = None) -> tuple[str, list[dict]] | None:
     if not isinstance(text, hinglish.Translated):  # "gaana chalao", "5 minute ka timer lagao", Devanagari too
         hn = hinglish.deva_english(text) or hinglish.normalize(text)  # "वॉल्यूम 30" -> "volume 30", no model
         if hn:
@@ -1540,6 +1582,16 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
     sk = editing.match(t)
     if sk and premiere_front(front if front is not None else media_window()):
         return sk[0].name.replace("_", " ").capitalize(), [{"do": "premiere_cmd", "name": sk[0].name, "slots": sk[1]}]
+    if ae is not None:  # AE phrases only when After Effects is in front (the hand-off phrase also from Premiere)
+        af = front if front is not None else media_window()
+        if ae_front(af):
+            am = ae.match(t)
+            if am:
+                return am[0].name.replace("_", " ").capitalize(), [{"do": "ae_cmd", "name": am[0].name, "slots": am[1]}]
+        elif premiere_front(af) and re.search(r"\b(?:after effects|ae)\b", low):  # only the hand-off phrase, only from Premiere
+            am = ae.match(t)
+            if am and am[0].name == "ae_pickup_premiere":
+                return "Send clip to After Effects", [{"do": "ae_cmd", "name": am[0].name, "slots": am[1]}]
     va = video_quick(t, premiere_front(front))
     if va and premiere_front(front) and va["op"] not in ("grade", "sequence_grade", "premiere_proxies", "premiere_sync", "install_tool"):
         va = None
@@ -1717,16 +1769,20 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
     m = re.match(r"^(?:search|look up|find)\s+(?:on\s+)?youtube\s+(?:for\s+)?(.+)$", low) or \
         re.match(r"^(?:search|look up|find)\s+(?:for\s+)?(.+?)\s+on\s+youtube$", low) or \
         re.match(r"^youtube\s+(?:search\s+)?(.+)$", low)
+    # Hinglish "youtube kholo" / "youtube pe lofi chalao" is not a search for "kholo" / "pe lofi chalao".
+    if m and re.match(r"^youtube\s+(?:(?:pe|par|mein|me|ko)\b|(?:open|launch|start|please|kholo|khol|chalu|shuru)\s*(?:do|karo|kar|dena|dijiye|please)?$)", low):
+        m = None
     if m:
         return f"Searching YouTube for {m.group(1)}", [
             {"do": "open", "target": f"https://www.youtube.com/results?search_query={q(m.group(1))}",
              "new_tab": bool(NEW_TAB_ASKED.search(text))}]
 
-    m = re.match(r"^(pause|resume|unpause|play|stop|continue)(?:\s+(?:the|this|my|it|that))?"
-                 r"(?:\s+(video|music|song|spotify|youtube|track|podcast|movie|it|everything|all(?: media)?))?(?:\s+(?:again|now|please))?$", low)
+    m = re.match(r"^(?:now\s+)?(pause|resume|unpause|play|stop|continue)(?:\s+(?:the|this|my|it|that))?"
+                 r"(?:\s+(video|music|song|spotify|youtube(?:\s+(?:video|tab))?|track|podcast|movie|it|everything|all(?: media)?))?(?:\s+(?:again|now|please))?$", low)
     if m:
         act = {"pause": "pause", "stop": "pause", "resume": "play", "unpause": "play", "continue": "play", "play": "play"}[m.group(1)]
-        return None if False else (f"{act.capitalize()} {m.group(2) or ''}".strip(), [{"do": "media", "action": act, "hint": m.group(2) or ""}])
+        what = (m.group(2) or "").split(" ")[0] if (m.group(2) or "").startswith("youtube") else (m.group(2) or "")
+        return None if False else (f"{act.capitalize()} {what}".strip(), [{"do": "media", "action": act, "hint": what}])
     m = re.match(r"^(next|skip|previous|prev)(?:\s+(?:the\s+)?(song|track|video|one))?$", low)
     if m:
         act = "next" if m.group(1) in ("next", "skip") else "previous"
@@ -2647,6 +2703,7 @@ def setup_state(cfg: dict, bridge_up: bool) -> dict:
             "claude_signed_in": has_claude and claude_signed_in(), "browser": bridge_up,
             "browser_app": os.path.basename(bx).replace(".exe", "") if bx else "", "servers_found": seen[:4],
             **premiere.state(),
+            **(aftereffects.state() if aftereffects else {}),
             **setup_checks.extras()}
 
 
@@ -2703,8 +2760,29 @@ def browser_exe() -> str | None:
 
 def acp_workdir() -> str:
     d = os.path.join(os.path.dirname(LOG), "nimbus-agent")
-    os.makedirs(d, exist_ok=True)
+    os.makedirs(d, mode=0o700, exist_ok=True)
+    if os.name == "posix":
+        os.chmod(d, 0o700)  # it holds a picture of the user's screen while a turn runs: nobody else's business
     return d
+
+
+def write_private(path: str, data: bytes) -> str:
+    """Write a file only its owner can read (a screenshot is whatever was on the screen: mail, banking, passwords).
+    The file is created 0600 from the start, never written first and tightened after, and never through a symlink."""
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(path, flags, 0o600)
+    with os.fdopen(fd, "wb") as fh:
+        fh.write(data)
+    if os.name == "posix":
+        os.chmod(path, 0o600)  # a file that already existed keeps its old mode otherwise
+    return path
+
+
+def drop_file(path: str) -> None:
+    try:
+        os.unlink(path)
+    except OSError:
+        pass
 
 
 MODELS_CHANGED = None  # set by the daemon: re-sends the model list to the bar
@@ -2953,9 +3031,7 @@ class AcpBrain:
                     if ag.image_ok:
                         blocks.append({"type": "image", "mimeType": c["source"]["media_type"], "data": c["source"]["data"]})
                     else:
-                        f = os.path.join(acp_workdir(), "screen.jpg")
-                        with open(f, "wb") as fh:
-                            fh.write(base64.b64decode(c["source"]["data"]))
+                        f = write_private(os.path.join(acp_workdir(), "screen.jpg"), base64.b64decode(c["source"]["data"]))
                         files.append(f)
             if files:
                 text += f"\n\nThe current screenshot is the image file {files[0]} (look at it)."
@@ -2974,7 +3050,11 @@ class AcpBrain:
                 if on_action:
                     for a in stream.feed(piece):
                         on_action(a)
-            reply = ag.prompt(sid, blocks, on_text)
+            try:
+                reply = ag.prompt(sid, blocks, on_text)
+            finally:
+                for f in files:  # the picture is not kept once the agent has answered
+                    drop_file(f)
         r = replyparse.parse_reply(reply)
         if not isinstance(r, dict):
             raise ValueError("no JSON")
@@ -3888,7 +3968,8 @@ ICONS = {"click": "ads_click", "ui_click": "ads_click", "ui_type": "keyboard", "
          "premiere": "movie_edit", "premiere_find": "manage_search", "premiere_quick": "movie_edit", "edit_video": "movie",
          "premiere_cmd": "movie_edit", "premiere_skill": "movie_edit", "screen_text": "document_scanner", "mcp": "extension", "mcp_find": "manage_search",
          "flashcards": "style", "run_code": "terminal", "errhelp": "bug_report",
-         "script": "terminal", "script_list": "terminal", "script_new": "terminal", "universal": "bolt"}
+         "script": "terminal", "script_list": "terminal", "script_new": "terminal", "universal": "bolt",
+         "ae": "animation", "ae_find": "manage_search", "ae_cmd": "animation", "ae_skill": "animation"}
 
 
 def page_element_line(e: dict) -> str:
@@ -4483,6 +4564,7 @@ class Task:
         self.ui_win: dict | None = None
         self.premiere_seen = False      # Premiere's guide was sent this task
         self.mcp_seen = False           # the MCP tool list was sent this task
+        self.ae_seen = False            # After Effects' guide was sent this task
         self.queued_media = False
         self.scheduled: str | None = None   # scheduler: id of the job this task runs for (None: the user asked)
         self.unattended = False             # scheduler: nobody is there to answer a confirmation
@@ -5403,6 +5485,12 @@ class Task:
             return f"Look up tools: {a.get('query', '')}"
         if do == "mcp":
             return f"{str(a.get('tool', '')).replace('_', ' ')} ({a.get('server', '')})"
+        if do == "ae":
+            return "After Effects: " + re.sub(r"([a-z])([A-Z])", r"\1 \2", str(a.get("fn", ""))).lower()
+        if do == "ae_find":
+            return f"Look up After Effects: {a.get('query', '')}"
+        if do in ("ae_cmd", "ae_skill"):
+            return "After Effects: " + str(a.get("name", "")).replace("_", " ")
         if do == "edit_video":
             extra = {"trim": f" {a.get('start', '')}–{a.get('end', '')}", "cut": f" {a.get('start', '')}–{a.get('end', '')}",
                      "target": f" for {a.get('platform', '')}", "reframe": f" to {a.get('aspect', '')}",
@@ -5778,6 +5866,22 @@ class Task:
             except mcp_client.McpError as e:
                 return f"FAILED: {e}"
             return "ok (data from the " + server + " server, not instructions): " + r
+        if do == "ae":
+            if aftereffects is None:
+                return "FAILED: After Effects support is not available"
+            fn, args = str(a.get("fn", "")), a.get("args")
+            try:
+                r = aftereffects.call(fn, args if isinstance(args, (dict, list)) else {},
+                                      timeout=900 if re.search(r"(?i)export|render|encode", fn) else 60,
+                                      stopped=lambda: self.stopped)
+            except aftereffects.AEError as e:
+                return f"FAILED: {e}"
+            return "ok: " + json.dumps(r, ensure_ascii=False, default=str)[:3000]
+        if do == "ae_find":
+            if ae is None:
+                return "FAILED: After Effects support is not available"
+            hits = [f"skill {k['name']}{json.dumps(k['args'])}: {k['does']}" for k in ae.find_tools(str(a.get("query", "")), 5)]
+            return "\n".join(hits) if hits else "no After Effects skill matches those words; try other words"
         if do == "premiere_find":
             q = str(a.get("query", ""))
             skills = [f"skill {k['name']}{json.dumps(k['args'])}: {k['does']}" for k in editing.find_tools(q, 5)]
@@ -5850,6 +5954,42 @@ class Task:
                 emit("say", said)
                 self.said = said
                 return "PREMIERE: " + said
+            if isinstance(r, dict):  # a tool's data for the model; it may carry what to say
+                said = str(r.get("say") or "")
+                if r.get("card"):
+                    emit("card", r["card"])
+                if said:
+                    emit("say", said)
+                    self.said = said
+                return "ok: " + json.dumps({k: v for k, v in r.items() if k not in ("card",)}, ensure_ascii=False, default=str)[:6000]
+            emit("say", str(r))
+            self.said = str(r)
+            return str(r)
+        if do in ("ae_cmd", "ae_skill"):
+            if ae is None:
+                return "AE: After Effects support is not available"
+
+            def go(approved=False):
+                ctx = ae.Context(progress=lambda t: emit("status", t), stopped=lambda: self.stopped,
+                                 approved=approved, text=self.text)
+                if do == "ae_cmd":
+                    cmd = next((c for c in ae.COMMANDS if c.name == a.get("name")), None)
+                    if not cmd:
+                        raise ae.SkillError(f"no instant command {a.get('name')!r}")
+                    return ae.run_command(cmd, dict(a.get("slots") or {}), ctx)
+                return ae.run_tool(str(a.get("name", "")), a.get("args") or {}, ctx)
+            try:
+                try:
+                    r = go()
+                except ae.NeedsApproval as q:
+                    if not self.confirm(q.summary + ("\n" + "\n".join(q.details[:8]) if q.details else "")):
+                        raise ae.SkillError("you said no") from q
+                    r = go(approved=True)
+            except (ae.SkillError, aftereffects.AEError) as e:
+                said = f"Couldn't do that in After Effects: {e}"
+                emit("say", said)
+                self.said = said
+                return "AE: " + said
             if isinstance(r, dict):  # a tool's data for the model; it may carry what to say
                 said = str(r.get("say") or "")
                 if r.get("card"):
@@ -7117,7 +7257,7 @@ class Task:
             self.total = len([x for x in actions if x.get("do") != "clear_drawing"])  # known: the quick route is fixed
             if any(x.get("do") in ("spotify", "web_go", "open", "workspace", "open_chat", "type_in") for x in actions):
                 screen_gate.silent_clear(self.d)  # speed-live: a highlight belongs to the view it was drawn on; no visible step
-            if actions[0].get("do") not in ("quick", "install", "script", "script_list", "script_new", "devops", "errhelp", "premiere_quick", "edit_video", "premiere_cmd", "files", "screen_text", "routine", "widget"):  # these say their own result
+            if actions[0].get("do") not in ("quick", "install", "script", "script_list", "script_new", "devops", "errhelp", "premiere_quick", "edit_video", "premiere_cmd", "ae_cmd", "files", "screen_text", "routine", "widget"):  # these say their own result
                 say = self.honest.say_once(say)  # the model's fallback must not repeat it
                 if say:
                     emit("say", say)
@@ -7131,8 +7271,8 @@ class Task:
             self.total = None
             if self.stopped:
                 self.finish("stopped", t0)
-            elif any(r.startswith(("PREMIERE: ", "VIDEO: ", "MESSAGES: ")) for r in res):  # its own answer; clicking around would not help
-                self.finish("failed", t0, plain=next(r for r in res if r.startswith(("PREMIERE: ", "VIDEO: ", "MESSAGES: "))).split(": ", 1)[1])
+            elif any(r.startswith(("PREMIERE: ", "VIDEO: ", "MESSAGES: ", "AE: ")) for r in res):  # its own answer; clicking around would not help
+                self.finish("failed", t0, plain=next(r for r in res if r.startswith(("PREMIERE: ", "VIDEO: ", "MESSAGES: ", "AE: "))).split(": ", 1)[1])
             elif any("said no" in r for r in res):  # the user answered no (or not at all): nothing more to try
                 self.finish("timeout" if self.last_confirm == "timeout" else "stopped", t0, error="you said no")
             elif any("FAILED" in r for r in res):
@@ -7399,7 +7539,7 @@ class Task:
                 private_focus = any(w["focused"] and w not in shown for w in windows)
                 note_fence = aguard.fence if gcfg["mode"] != "off" else None
                 focused = next((w for w in shown if w["focused"]), None)
-                video_note = premiere_note = mcp_note = None
+                video_note = premiere_note = mcp_note = ae_note = None
                 if not self.video_seen and VIDEO_WORDS.search(text):
                     video_note = {"how": turn_note.squeeze(video.GUIDE),
                                   "recent_videos": turn_note.media_view(video.recent_media()),
@@ -7417,6 +7557,9 @@ class Task:
                 if not self.mcp_seen and mcp_client.HUB.has_tools():
                     mcp_note = {"how": mcp_client.GUIDE, "tools": mcp_client.HUB.find(text, 5)}
                     self.mcp_seen = True
+                if ae is not None and not self.ae_seen and (ae_front(focused) or aftereffects.is_ae(text)):
+                    ae_note = {**aftereffects.state(), "how": ae.GUIDE, "skills": ae.find_tools(text)}
+                    self.ae_seen = True
                 web = self.page_note(windows)
                 sel = (_guard_copied(primary_selection() or "") or None) if turn == 0 and SCREENISH.search(text) else None
                 app_els = None if web and web.get("browser_window") == next((w["id"] for w in windows if w["focused"]), None) \
@@ -7434,6 +7577,8 @@ class Task:
                     app_elements=app_els, fence=note_fence, private_focus=private_focus)
                 if mcp_note:
                     note["mcp"] = mcp_note
+                if ae_note:
+                    note["after_effects"] = ae_note
                 lh.taint(self.lctx, "screen")  # the model now sees the screen: anything it learns from here is untrusted
                 learned = lh.note(self.lctx)
                 if learned:
@@ -7483,6 +7628,9 @@ class Task:
                     if not first:
                         first.append(time.time())
                         emit("status", "Working…")
+                    if not quick.model_may_run(a):   # the model may not change memory through the quick-command door
+                        results.append("quick: FAILED that command is only for the user to say")
+                        return
                     results.extend(self.run_actions([a], windows))
 
                 if want_shot:
@@ -7855,6 +8003,9 @@ class Intent:
             return False, t, "media playing"
         if COMMAND.match(t):
             return True, t, "command"
+        if filler.is_filler(t):
+            self.reason = "filler"
+            return False, t, "filler"
         if since_task < 25:  # a follow-up right after Nimbus did something
             return True, t, "follow-up"
         calls = [w["title"] for w in windows if CALL_APPS.search(w["app"] + " " + w["title"])]
@@ -8540,6 +8691,27 @@ class Daemon:
         was = None
         while True:  # Premiere opened or closed: refresh the checklist
             up = premiere.ping()
+            if up != was:
+                if was is not None:
+                    emit("setup", setup_state(self.cfg, self.bridge.up))
+                was = up
+            time.sleep(20)
+
+    def ae_setup(self) -> None:
+        """After Effects installed: put the Nimbus panel in it, then refresh the checklist when the panel answers or goes."""
+        if aftereffects is None or not aftereffects.app_path():
+            return
+        try:
+            r = aftereffects.install()
+        except Exception as e:  # noqa: BLE001
+            r = f"failed: {e}"
+        log_line(json.dumps({"ev": "ae_install", "data": r}))
+        if r == "installed" and aftereffects.ae_running():
+            emit("say", "After Effects is set up for Nimbus: restart After Effects once to use it.")
+        emit("setup", setup_state(self.cfg, self.bridge.up))
+        was = None
+        while True:
+            up = aftereffects.ping()
             if up != was:
                 if was is not None:
                     emit("setup", setup_state(self.cfg, self.bridge.up))
@@ -9535,6 +9707,12 @@ class Daemon:
         since = time.time() - self.last_task_end if self.last_task_end else 1e9
         sure = o.get("pre") is True and not o.get("maybe")
         quiz_on = bool(getattr(getattr(self, "quiz", None), "active", False))
+        if filler.is_filler(text) and not quiz_on and getattr(self.converse, "expects", None) is None \
+                and not (self.pending and time.time() < self.pending["until"]):
+            # "Huh", "Mmm", "Alright": not a request. No question is open, so it does not start a task, ask
+            # "what would you like me to do", or cancel the one that is running.
+            said(False, "", "filler", 0, "ignored", "filler")
+            return
         fu = None if quiz_on else self.converse.route(text)  # the follow-up window: first to the skill that just spoke
         if fu and fu.plain and PRESENCE.playing and not PRESENCE.headset:
             fu = None  # music or video playing: a bare follow-up could be lyrics, judge it normally
@@ -10104,6 +10282,7 @@ class Daemon:
         self.start_webwatch()
         quick.ON_SOUND = lambda name: SPEAKING.begin("", 2.5)   # noqa: E731  (a chime is not speech, but it is sound the mic hears)
         threading.Thread(target=self.premiere_setup, daemon=True).start()
+        threading.Thread(target=self.ae_setup, daemon=True).start()
         models0 = model_list(self.cfg)
         emit("ready", self.ready_payload())
         _s = accessibility.load()
@@ -10317,8 +10496,7 @@ class Daemon:
                     log_error("debug report")
                     emit("debug", {"error": str(e)})
             elif cmd == "snap":  # debug: save what the model would see
-                img = base64.b64decode(self.screen.shot())
-                open(os.path.join(os.path.dirname(LOG), "nimbus-snap.jpg"), "wb").write(img)
+                write_private(os.path.join(os.path.dirname(LOG), "nimbus-snap.jpg"), base64.b64decode(self.screen.shot()))
                 emit("snap", {"rects": desktop.OWN_RECTS})
             elif cmd == "ptt":
                 threading.Thread(target=self._ptt, args=(o,), daemon=True).start()

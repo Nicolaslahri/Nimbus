@@ -291,5 +291,40 @@ class Smoke(unittest.TestCase):
         self.assertIn("RESULT: 1 check(s) failed", lines[-1])
 
 
+class RemoteWindows(unittest.TestCase):
+    """Nimbus on one machine, Premiere on the Windows laptop: path translation and the skipped local checks."""
+
+    def setUp(self):
+        for name, value in (("HOST", "100.64.0.9"), ("PATHS", [("/mnt/DriveD/", "D:\\"), ("C:\\Share\\", "/srv/share/")])):
+            p = patch.object(premiere, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_linux_prefix_to_drive_letter(self):
+        self.assertEqual(premiere.map_path("/mnt/DriveD/A/b c.mp4"), "D:\\A\\b c.mp4")
+
+    def test_windows_source_prefix_ignores_case_and_slash_direction(self):
+        self.assertEqual(premiere.map_path("c:/share/clip.mov"), "/srv/share/clip.mov")
+        self.assertEqual(premiere.map_path("C:\\SHARE\\sub\\clip.mov"), "/srv/share/sub/clip.mov")
+
+    def test_unmapped_path_raises_plain_message(self):
+        with self.assertRaisesRegex(premiere.PremiereError, "cannot see E:"):
+            premiere.map_path("E:\\x.mp4")
+
+    def test_install_and_exe_detection_are_skipped_for_a_remote_host(self):
+        with patch.object(premiere, "WIN", True):
+            self.assertEqual(premiere.app_path(), "")
+            self.assertFalse(premiere.premiere_running())
+            self.assertIn("not on this machine", premiere.install())
+
+    def test_local_windows_keeps_exe_detection(self):
+        with tempfile.TemporaryDirectory() as root, patch.object(premiere, "HOST", "127.0.0.1"), \
+             patch.object(premiere, "WIN", True), patch.dict(os.environ, {"ProgramFiles": root, "ProgramW6432": root}):
+            exe = os.path.join(root, "Adobe", "Adobe Premiere Pro 2026", premiere.PREMIERE_EXE)
+            os.makedirs(os.path.dirname(exe))
+            open(exe, "wb").close()
+            self.assertEqual(os.path.normcase(premiere.app_path()), os.path.normcase(exe))
+
+
 if __name__ == "__main__":
     unittest.main()

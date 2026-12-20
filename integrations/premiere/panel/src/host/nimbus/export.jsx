@@ -9,6 +9,18 @@ function _nimbusExportIsWin() {
     return /Win/.test(String(_nimbusTry(function () { return $.os; }, "")));
 }
 
+// A sequence by id (a deliverable copy is not the active one), else the active sequence.
+function _nimbusExportSeq(sequenceID) {
+    if (!app.project) return null;
+    var want = String(sequenceID || "");
+    if (!want) return app.project.activeSequence;
+    for (var i = 0; i < app.project.sequences.numSequences; i++) {
+        var s = app.project.sequences[i];
+        if (String(s.sequenceID || "") === want) return s;
+    }
+    return null;
+}
+
 function _nimbusExportSize(path) {
     return Number(_nimbusTry(function () { var f = new File(String(path)); return f.exists ? f.length : 0; }, 0));
 }
@@ -89,7 +101,14 @@ function nimbusExportPrepare(extraDirsJson, wantPresets) {
         }
     }
     var enc = _nimbusTry(function () { return app.encoder; }, null);
+    var names = _nimbusTry(function () {
+        var list = [];
+        for (var q = 0; q < app.project.sequences.numSequences; q++) list.push(String(app.project.sequences[q].name));
+        return list;
+    }, []);
     return _ok({
+        project: String(_nimbusTry(function () { return app.project.name; }, "")).replace(/\.prproj$/i, ""),
+        sequenceNames: names,
         sequence: { name: String(seq.name), id: String(_nimbusTry(function () { return seq.sequenceID; }, "")) },
         version: String(_nimbusTry(function () { return app.version; }, "")),
         os: _nimbusExportIsWin() ? "win" : "mac",
@@ -106,8 +125,8 @@ function nimbusExportRun(specJson) {
     var spec;
     try { spec = JSON.parse(String(specJson || "{}")); } catch (e) { return _err("Invalid export request: " + e.message); }
     if (!app.project) return _err("No project is open");
-    var seq = app.project.activeSequence;
-    if (!seq) return _err("No active sequence");
+    var seq = _nimbusExportSeq(spec.sequenceID);
+    if (!seq) return _err(spec.sequenceID ? "Sequence not found: " + spec.sequenceID : "No active sequence");
     if (!spec.outputPath) return _err("outputPath is required");
     if (!spec.presetPath) return _err("presetPath is required");
     var preset = new File(String(spec.presetPath));
@@ -133,6 +152,11 @@ function nimbusExportRun(specJson) {
     }
 
     if (typeof seq.exportAsMediaDirect !== "function") return _err("Direct export is not available in this Premiere version: use Media Encoder");
+    // A deliverable copy is not the sequence on screen: bring it up first (UNVERIFIED that exportAsMediaDirect needs it; harmless when not).
+    if (spec.sequenceID) {
+        var cur = app.project.activeSequence;
+        if (!cur || String(cur.sequenceID || "") !== String(spec.sequenceID)) _nimbusTry(function () { return _mcpActivateSequenceAndVerify(seq); }, null);
+    }
     var started2 = (new Date()).getTime();
     var raw;
     try { raw = seq.exportAsMediaDirect(out.fsName, preset.fsName, area); }
@@ -189,4 +213,48 @@ function nimbusExportFrame(specJson) {
     var size = _nimbusExportSize(out.fsName);
     if (size <= 0) return _err("Premiere did not write the frame to " + out.fsName);
     return _ok({ outputPath: String(out.fsName), bytes: size, seconds: at, method: method, verified: true, playheadRestored: moved, format: fmt });
+}
+
+// ---- nimbusExportBatch: queue N jobs in Adobe Media Encoder, then start the queue ONCE
+
+// specJson: {jobs: [{sequenceID, outputPath, presetPath, range: "all"|"inout"|"workarea", removeOnDone}], startBatch: true}
+// Each job names its own sequence (a deliverable copy is not the active one). A job that cannot be queued is reported
+// in failed[] and the rest still go; app.encoder.startBatch() runs once after the last queue call, only when at least
+// one job was accepted. Returns {queued: [{index, jobID, outputPath}], failed: [{index, error}], started, startStatus}.
+function nimbusExportBatch(specJson) {
+    var spec;
+    try { spec = JSON.parse(String(specJson || "{}")); } catch (e) { return _err("Invalid batch request: " + e.message); }
+    if (!app.project) return _err("No project is open");
+    var jobs = spec.jobs || [];
+    if (!jobs.length) return _err("No jobs to queue");
+    var enc = _nimbusTry(function () { return app.encoder; }, null);
+    if (!enc || typeof enc.encodeSequence !== "function" || typeof enc.startBatch !== "function")
+        return _err("Adobe Media Encoder export is not available in this Premiere version");
+    var launched = enc.launchEncoder();
+    if (launched !== undefined && launched !== 0 && launched !== true) return _err("Could not launch Adobe Media Encoder (status " + launched + ")");
+    var queued = [], failed = [];
+    for (var i = 0; i < jobs.length; i++) {
+        var j = jobs[i];
+        var seq = _nimbusExportSeq(j.sequenceID);
+        if (!seq) { failed.push({ index: i, error: "sequence not found" }); continue; }
+        var preset = new File(String(j.presetPath || ""));
+        if (!preset.exists) { failed.push({ index: i, error: "preset not found: " + j.presetPath }); continue; }
+        var out = new File(String(j.outputPath || ""));
+        var dir = out.parent;
+        if (dir && !dir.exists) { try { dir.create(); } catch (e2) {} }
+        if (dir && !dir.exists) { failed.push({ index: i, error: "cannot create " + dir.fsName }); continue; }
+        var area = j.range === "inout" ? 1 : (j.range === "workarea" ? 2 : 0);
+        var id;
+        try { id = enc.encodeSequence(seq, out.fsName, preset.fsName, area, j.removeOnDone ? 1 : 0); }
+        catch (e3) { failed.push({ index: i, error: "Media Encoder refused the job: " + e3.message }); continue; }
+        id = (typeof id === "string") ? id.replace(/^\s+|\s+$/g, "") : "";
+        if (!id || id === "0") { failed.push({ index: i, error: "Media Encoder did not accept the job (no job ID returned)" }); continue; }
+        queued.push({ index: i, jobID: id, outputPath: String(out.fsName) });
+    }
+    var started = false, status = null;
+    if (queued.length && spec.startBatch !== false) {
+        status = enc.startBatch();
+        started = (status === undefined || status === 0 || status === true);
+    }
+    return _ok({ queued: queued, failed: failed, started: started, startStatus: status === undefined ? null : status });
 }
