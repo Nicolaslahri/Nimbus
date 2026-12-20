@@ -24,6 +24,7 @@ Item {
         { g: "Talking", n: "Starting up", scene: "ignition", ms: 2600, label: "Starting", text: "Getting ready…" },
         { g: "Talking", n: "Resting", scene: "ready", ms: 2400 },
         { g: "Talking", n: "Idle: the eyes", scene: "ready", ms: 16500, eyes: true },
+        { g: "Talking", n: "Things still running", scene: "ready", ms: 7000, sats: true, eyes: true },
         { g: "Talking", n: "The orb’s menu", scene: "ready", ms: 6000, menu: true },
         { g: "Talking", n: "Asleep", scene: "dormant", ms: 2400 },
         { g: "Talking", n: "Waking", scene: "waking", ms: 1800, label: "Yes?", text: "I heard my name." },
@@ -353,6 +354,22 @@ Item {
         glyph: root.now.glyph || ""
         fraction: root.now.timer ? 1 - root.beatT / 20            // drains fast here so the track can be seen moving
                  : root.now.job ? Math.min(0.99, 0.61 + Math.floor(root.beatT / 1.2) / 100) : -1
+    }
+    // ---- what keeps running: satellites. The one the orb is showing right now is not doubled as a satellite.
+    readonly property var running: [
+        { id: "timer", kind: "timer", label: "Focus timer", total: 1500, left0: 1438, beat: "Timer" },
+        { id: "music", kind: "music", label: "Heartless · WhoMadeWho", beat: "Now playing" },
+        { id: "job", kind: "job", label: "Rendering Coast · Final", pct0: 0.41, beat: "A long job" },
+        { id: "failed", kind: "failed", label: "Back up Projects", beat: "Could not finish" }
+    ]
+    Satellites {
+        anchors.fill: parent
+        cx: root.ox; cy: root.oy; r: root.orbD / 2 * (bubble.r / (root.orbD / 2)); tint: orb.accent; clock: root.clock
+        family: face.status === FontLoader.Ready ? face.font.family : "Rubik"
+        mirrored: bubble.side === "left"
+        shown: root.now.sats !== false && !root.menuOpen && !root.settingsOpen && (root.now.sats === true || ["Working", "Answers", "Panels"].indexOf(root.now.g) >= 0)
+        items: root.running.filter(x => x.beat !== root.now.n && (root.now.sats === true || x.id !== "failed"))
+        onChosen: id => root.go(root.beats.findIndex(b => b.n === root.running.find(x => x.id === id).beat))
     }
     // ---- the orb's menu, and the settings window that grows out of the orb
     property bool menuOpen: now.menu === true
