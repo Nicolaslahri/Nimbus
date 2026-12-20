@@ -94,7 +94,17 @@ def _stamped(b: Box, src: Sources, source: str) -> Box:
 
 
 def resolve(anchor: dict, src: Sources, shape: str = "") -> Resolved:
-    """One anchor -> Resolved. Named kinds win over a px the model also gave."""
+    """One anchor -> Resolved. Named kinds win over a px the model also gave; when the name is not found and the
+    model also gave a px, that px is used (before this the whole draw failed and nothing appeared on screen)."""
+    try:
+        return _resolve(anchor, src, shape)
+    except Unresolved as e:
+        if "px" in anchor and any(k in anchor for k in ("n", "mark", "win", "text")):
+            return _resolve({k: v for k, v in anchor.items() if k in ("px", "wh")}, src, shape)
+        raise e
+
+
+def _resolve(anchor: dict, src: Sources, shape: str = "") -> Resolved:
     if "n" in anchor:
         b = src.dom(anchor["n"]) if src.dom else None
         if b is None:
@@ -129,7 +139,8 @@ def resolve(anchor: dict, src: Sources, shape: str = "") -> Resolved:
             return _with_window(Resolved(_stamped(b, src, "a11y" if b.source != "dom" else "dom"), "text", label=q), src)
         b = match_words(q, src.words() if src.words else [], near, anchor.get("nth", 1))
         if b is None:
-            raise Unresolved(f"text \"{q}\" not found on screen (target not found)", anchor)
+            how = "" if src.words else " (this screen has no text search: use px [x,y] or rect [x,y,w,h] from the screenshot)"
+            raise Unresolved(f"text \"{q}\" not found on screen (target not found){how}", anchor)
         return _with_window(Resolved(_stamped(b, src, "ocr"), "text", label=q), src)
     if "px" in anchor:
         px, py = anchor["px"]

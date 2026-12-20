@@ -99,7 +99,14 @@ Scope {
                     d: modelData; mon: win.mon
                     family: ov.family; mono: ov.mono; reduced: ov.reducedMotion
                     onAction: (o) => ov.toDaemon(o)
-                    Component.onCompleted: if (modelData.leaving) fadeOut()
+                    // tell the daemon this drawing is really on a window of this monitor: a draw only counts as done then
+                    Component.onCompleted: {
+                        if (modelData.leaving) fadeOut()
+                        else {
+                            const id = modelData.id, nm = win.modelData.name
+                            Qt.callLater(function() { if (win.visible) ov.toDaemon({ cmd: "draw_shown", id: id, screen: nm }) })
+                        }
+                    }
                 }
             }
 

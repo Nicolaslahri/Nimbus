@@ -10234,7 +10234,7 @@ class Daemon:
                     emit("models", {"models": model_list(self.cfg), "model": self.model})
                     emit("setup", setup_state(self.cfg, self.bridge.up))
                 threading.Thread(target=go_key, daemon=True).start()
-            elif cmd in ("draw_cleared", "draw_click", "draw_step", "draw_expired", "ink_done", "pen_cancel"):
+            elif cmd in ("draw_shown", "draw_cleared", "draw_click", "draw_step", "draw_expired", "ink_done", "pen_cancel"):
                 drawing_host.cmd(self, o)   # the overlay reports a click, step, expiry or finished pen stroke
             elif cmd == "mcp":  # settings: tools from MCP servers (list / add / remove / toggle / import / test)
                 def go_mcp(o=o):
