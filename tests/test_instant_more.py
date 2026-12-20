@@ -193,3 +193,17 @@ class WiredIntoFastPath(unittest.TestCase):
     def test_looks_and_select_all_are_left_alone(self):
         self.assertEqual(self.dos("select all"), ["key"])
         self.assertIsNone(self.dos("click the blue button"))
+
+
+class SameSafeLabelTwice(unittest.TestCase):
+    """Owner test 2026-12-20: YouTube has "Shorts" in the sidebar and the mini guide; click-by-text gave up."""
+
+    def test_duplicate_safe_link_picks_one(self):
+        import instant_more as I
+        els = [{"n": 1, "role": "link", "name": "Shorts"}, {"n": 2, "role": "link", "name": "Shorts"}]
+        self.assertEqual(I.find_element(els, "shorts")["n"], 1)
+
+    def test_duplicate_risky_stays_ambiguous(self):
+        import instant_more as I
+        els = [{"n": 1, "role": "button", "name": "Delete"}, {"n": 2, "role": "button", "name": "Delete"}]
+        self.assertIsNone(I.find_element(els, "delete"))

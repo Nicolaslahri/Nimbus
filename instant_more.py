@@ -144,7 +144,18 @@ def find_element(elements, text: str):
 
     exact = [(e, n) for e, n in cands if n == want]
     if exact:
-        return only(exact)   # two controls with the same label: ambiguous, never a guess
+        one = only(exact)
+        if one is not None or _RISKY.search(want):
+            return one   # a risky label seen twice stays ambiguous: never a guess
+        # Same safe label twice (YouTube shows "Shorts" in the sidebar and the mini guide): when they all go to the same
+        # place (same link, or same role with no link), any of them does the job; take the one on screen first.
+        hrefs = {str(e.get("href") or "") for e, _ in exact}
+        roles = {str(e.get("role") or "").lower() for e, _ in exact}
+        # links (navigation) with one label go to one place; two buttons with one label may do different things
+        if roles <= {"link", "tab"} and len(hrefs) == 1:
+            seen = [e for e, _ in exact if e.get("inView") or e.get("visible") or e.get("in_view")]
+            return (seen or [exact[0][0]])[0]
+        return None
     safe = [(e, n) for e, n in cands if not _RISKY.search(n)]
     pat = re.compile(rf"(?:^|\s){re.escape(want)}(?:\s|$)")
     inside = [(e, n) for e, n in safe if pat.search(n)]

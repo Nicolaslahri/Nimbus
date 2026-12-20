@@ -1603,6 +1603,11 @@ def window_cmd(what: str, target: str = "", ws: str = "") -> str:
         journal.note_window_change("move", address=sel)
     elif what in ("maximize", "fullscreen"):
         journal.note_window_change("mode", address=sel)
+    if what == "focus":
+        if not sel:
+            raise RuntimeError(f"no window like {target}")
+        d(f'hl.dsp.focus({{{win}}})')
+        return f"Switched to {target}"
     if what == "minimize":
         d(f'hl.dsp.window.move({{workspace="special:minimized", follow=false{", " + win if win else ""}}})')
         _hide_empty_special()
@@ -2564,6 +2569,38 @@ def _pinwin(m):
         return None
     t = m.group(0).lower()
     return {"do": "window", "what": "unpin" if "unpin" in t else "pin", "target": "", "ws": ""}
+
+
+def _open_window_like(name: str) -> bool:
+    """A window whose class or title contains `name` is open right now (Hyprland only; else False)."""
+    if WIN or not os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
+        return False
+    want = re.sub(r"[^a-z0-9]", "", name.lower())
+    if len(want) < 3:
+        return False
+    try:
+        import desktop
+        for c in json.loads(sh("hyprctl", "clients", "-j") or "[]"):
+            if desktop.is_own_window(c):
+                continue
+            if want in re.sub(r"[^a-z0-9]", "", c.get("class", "").lower()) or \
+                    want in re.sub(r"[^a-z0-9]", "", c.get("title", "").lower()):
+                return True
+    except Exception:  # noqa: BLE001
+        return False
+    return False
+
+
+@rule(r"^(?:switch|go|jump|flip)\s+(?:back\s+)?to\s+(?:the\s+|my\s+)?(.+?)(?:\s+(?:app|window))?$|"
+      r"^(?:take me|bring me)\s+(?:back\s+)?to\s+(?:the\s+|my\s+)?(.+?)(?:\s+(?:app|window))?$|"
+      r"^(?:bring up|show me|focus(?: on)?)\s+(?:the\s+|my\s+)?(.+?)(?:\s+(?:app|window))$")
+def _switch_window(m):
+    """"go back to Claude", "switch to Spotify": focus that open window at once, no model. Only when such a window is
+    open: "go to youtube" (a site) and "go to settings" fall through to the other rules."""
+    name = next(g for g in m.groups() if g)
+    if not _open_window_like(name):
+        return None
+    return {"do": "window", "what": "focus", "target": name}
 
 
 @rule(r"^(?:force (?:quit|close)|kill)\s+(?:the\s+)?(.+?)(?:\s+app)?$")

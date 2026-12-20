@@ -284,3 +284,14 @@ class EmptyScratchpadIsPutAway(unittest.TestCase):
         with mock.patch.object(quick, "sh", fake_sh):
             quick._hide_empty_special()
         self.assertEqual(calls, [])
+
+
+class SwitchToOpenWindow(unittest.TestCase):
+    """Owner test 2026-12-20: "go back to Claude" took 4 s through the model."""
+
+    def test_focus_only_when_open(self):
+        from unittest import mock
+        import quick
+        with mock.patch.object(quick, "_open_window_like", lambda n: n == "claude"):
+            self.assertEqual(quick.match("go back to claude")[1], {"do": "window", "what": "focus", "target": "claude"})
+            self.assertIsNone((quick.match("switch to blender") or (None, None))[1] if quick.match("switch to blender") and quick.match("switch to blender")[1].get("what") == "focus" else None)
