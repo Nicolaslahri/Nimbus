@@ -1,7 +1,9 @@
-// The orb's own beads gather into a figure: numerals (a timer) or a small picture (the sky). Nothing is drawn behind
-// them, so the desktop still shows through. Each bead is a little spring: when the figure changes (a second ticks
+// The orb turns into the thing itself: its beads leave the globe and become numerals (a timer) or a picture (the
+// sky). There is no orb behind them and nothing else drawn, so the desktop shows through. The figure may be wider
+// than the orb was. Each bead is a little spring: when the figure changes (a second ticks
 // by) the beads slide to their new places instead of being redrawn.
 import QtQuick
+import QtQuick.Window
 
 Item {
     id: form
@@ -11,6 +13,7 @@ Item {
     property color tint: "#8fe5ff"
     property color tint2: "#b9a8ff"
     property real clock: 0
+    property real fraction: -1          // 0..1 lights a bead track under the numerals (time left); < 0 hides it
     property bool active: text !== "" || glyph !== ""
     property real m: active ? 1 : 0     // 0 scattered in the orb, 1 gathered
     Behavior on m { NumberAnimation { duration: form.active ? 900 : 500; easing.type: Easing.InOutCubic } }
@@ -21,7 +24,7 @@ Item {
     Canvas {
         id: ink
         anchors.centerIn: parent
-        width: Math.round(form.orbD * 1.3); height: width
+        width: Math.round(form.orbD * 1.7); height: width
         property real dt: 0.016
         property string key: ""
         property var beads: []          // [x, y, tx, ty, seed, live]
@@ -29,10 +32,10 @@ Item {
             const pi = Math.PI
             g.fillStyle = "#ffffff"; g.strokeStyle = "#ffffff"; g.lineCap = "round"
             if (form.text !== "") {
-                const px = Math.round((form.text.length > 5 ? 40 : form.text.length > 4 ? 50 : 60) * u)
-                g.font = "700 " + px + "px sans-serif"
+                const px = Math.round((form.text.length > 5 ? 56 : form.text.length > 4 ? 68 : 80) * u)
+                g.font = "300 " + px + "px sans-serif"       // light numerals: a bead or two wide, like the orb's strands
                 g.textAlign = "center"; g.textBaseline = "middle"
-                g.fillText(form.text, c, c + 1)
+                g.fillText(form.text, c, c - 4 * u)
                 return false
             }
             function sun(x, y, r) {
@@ -51,7 +54,7 @@ Item {
                 g.fillRect(x - 16 * k, y + 2 * k - grow, 35 * k, 14 * k + 2 * grow)
             }
             const k = form.glyph
-            g.translate(c, c); g.scale(1.45, 1.45); g.translate(-c, -c)
+            g.translate(c, c); g.scale(2.05, 2.05); g.translate(-c, -c)
             if (k === "sun") sun(c, c, 19 * u)
             else if (k === "moon") {
                 g.beginPath(); g.arc(c, c, 26 * u, 0, 2 * pi); g.fill()
@@ -75,8 +78,10 @@ Item {
             if (key !== id && form.active) {
                 key = id
                 const outline = figure(g, u, c)
-                const map = g.getImageData(0, 0, w, w), px = map.data, mw = map.width
-                const k = mw / w, stepPx = Math.max(2, Math.round((outline ? 3.0 : 3.1) * u * k))
+                // the backing store is in device pixels: ask for all of it, then map back to logical ones
+                const dpr = Screen.devicePixelRatio
+                const map = g.getImageData(0, 0, Math.round(w * dpr), Math.round(w * dpr)), px = map.data, mw = map.width
+                const k = mw / w, stepPx = Math.max(2, Math.round((outline ? 3.3 : 2.9) * u * k))
                 const on = (x, y) => x >= 0 && y >= 0 && x < mw && y < mw && px[(y * mw + x) * 4 + 3] > 90
                 const pts = []
                 for (let y = 0; y < mw; y += stepPx) for (let x = 0; x < mw; x += stepPx) {
@@ -96,19 +101,28 @@ Item {
                     }
                     if (best >= 0) { used[best] = true; const b = old[best]; next.push([b[0], b[1], pts[i][0], pts[i][1], b[4], 1]) }
                     else {
-                        const a = Math.random() * 2 * pi, rr = form.orbD * (0.18 + 0.3 * Math.random())
-                        next.push([c + Math.cos(a) * rr, c + Math.sin(a) * rr, pts[i][0], pts[i][1], Math.random(), 1])
+                        next.push([c, c, pts[i][0], pts[i][1], Math.random(), 0])
                     }
                 }
                 beads = next
             }
             const m = form.m, c1 = String(form.tint), c2 = String(form.tint2)
+            if (form.fraction >= 0 && m > 0.3) {
+                const n = 44, x0 = c - 62 * u, x1 = c + 62 * u, y = c + 40 * u, lit = Math.round(n * Math.min(1, form.fraction))
+                for (let i = 0; i <= n; i++) {
+                    const on = i <= lit, head = i === lit
+                    g.globalAlpha = (on ? 0.9 : 0.22) * Math.min(1, (m - 0.3) * 2.5)
+                    g.fillStyle = head ? "#ffffff" : on ? c1 : "#aab4c8"
+                    g.beginPath(); g.arc(x0 + (x1 - x0) * i / n, y + Math.sin(T * 2 + i * 0.5) * (on ? 0.6 : 0), (head ? 2.3 : on ? 1.2 : 0.9) * Math.max(0.8, u), 0, 2 * pi); g.fill()
+                }
+            }
             const pull = Math.min(1, dt * 9)
             for (let i = 0; i < beads.length; i++) {
                 const b = beads[i], sd = b[4]
-                // scattered: a slow swirl inside the orb. gathered: the figure, breathing a little.
-                const a = sd * 2 * pi + T * (0.5 + sd), rr = form.orbD * (0.16 + 0.26 * sd)
-                const hx = c + Math.cos(a) * rr, hy = c + Math.sin(a) * rr
+                // scattered: a place on the turning globe the orb was. gathered: the figure, breathing a little.
+                const lat = Math.asin(2 * ((i * 0.618034) % 1) - 1), lon = i * 2.39996 + T * 0.5
+                const hx = c + Math.cos(lat) * Math.sin(lon) * form.orbD * 0.43, hy = c + Math.sin(lat) * form.orbD * 0.43
+                if (!b[5]) { b[0] = hx; b[1] = hy; b[5] = 1 }
                 const e = Math.max(0, Math.min(1, m * 1.35 - 0.35 * sd)), s = e * e * (3 - 2 * e)
                 const gx = hx + (b[2] - hx) * s + Math.sin(T * 1.6 + sd * 40) * 0.45
                 const gy = hy + (b[3] - hy) * s + Math.cos(T * 1.3 + sd * 31) * 0.45

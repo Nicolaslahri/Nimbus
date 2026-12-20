@@ -28,7 +28,7 @@ Item {
         { scene: "vault",        ms: 5200, label: "Permission", text: "Move both clips to Archive?", actions: ["Deny", "Allow once"] },
         { scene: "complete",     ms: 2600, label: "Done", text: "Moved both clips to Archive." },
         // the orb becomes the widget, out of its own beads: nothing is drawn behind them
-        { scene: "countdown",    ms: 6500, label: "Focus timer", text: "I’ll tell you when it’s up.", actions: ["Cancel", "Pause"], timer: 1500 },
+        { scene: "ready",        ms: 6500, label: "Focus timer", text: "I’ll tell you when it’s up.", actions: ["Cancel", "Pause"], timer: 1500 },
         { scene: "ready",        ms: 5600, label: "Lisbon · tomorrow", value: "22°", sub: "Sunny spells  ·  high 24°  ·  low 15°", glyph: "partly" },
         { scene: "eq",           ms: 6500, label: "Now playing", text: "Heartless (Alex Wann Remix)", sub: "WhoMadeWho", transport: ["previous", "pause", "next"], song: [204, 345] },
         { scene: "complete",     ms: 4600, label: "18% of 240", value: "43.2", actions: ["Copy"] },
@@ -68,7 +68,9 @@ Item {
 
     StrandPill {
         id: bubble
-        cx: root.ox; cy: root.oy; r: root.orbD / 2
+        cx: root.ox; cy: root.oy
+        r: root.orbD / 2 * (root.now.timer ? 1.12 : root.now.glyph ? 1.06 : 1)      // the strands start at the figure's edge
+        Behavior on r { NumberAnimation { duration: 400; easing.type: Easing.OutCubic } }
         clock: root.clock
         tint: orb.accent
         readonly property bool inputBusy: false
@@ -93,8 +95,9 @@ Item {
     Arc.ArcView {
         id: orb
         x: root.ox - width / 2; y: root.oy - height / 2
-        opacity: 1 - 0.9 * beads.m * (root.now.timer ? 0 : 1)      // the globe steps back while its beads are the picture
-        Behavior on opacity { NumberAnimation { duration: 300 } }
+        // the orb is not always a globe: while it is a figure (numerals, the sky) the globe is gone, its beads are the figure
+        opacity: beads.active ? 0 : 1
+        Behavior on opacity { NumberAnimation { duration: beads.active ? 420 : 620; easing.type: Easing.InOutSine } }
         hero: true
         orbD: root.orbD
         showTitle: false
@@ -121,6 +124,7 @@ Item {
             return Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0")
         }
         glyph: root.now.glyph || ""
+        fraction: root.now.timer ? 1 - root.beatT / 20 : -1       // drains fast here so the track can be seen moving
     }
     MouseArea {
         x: root.ox - root.orbD / 2; y: root.oy - root.orbD / 2; width: root.orbD; height: root.orbD
