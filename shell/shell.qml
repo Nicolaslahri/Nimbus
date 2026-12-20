@@ -1688,8 +1688,8 @@ ShellRoot {
         exclusionMode: ExclusionMode.Ignore
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.namespace: "nimbus-bloom"
-        WlrLayershell.keyboardFocus: bloomHost.keyboardExclusive || repoStack.wantsKeys || walletHostObj.wantsKeys ? WlrKeyboardFocus.Exclusive
-                                   : bloomHost.keyboardWanted || premiereHostObj.shown ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
+        WlrLayershell.keyboardFocus: bloomHost.keyboardExclusive ? WlrKeyboardFocus.Exclusive
+                                   : bloomHost.keyboardWanted || repoStack.wantsKeys || walletHostObj.wantsKeys || premiereHostObj.shown ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
         // Clickable: the orb's ellipse, the pill, and (while the menu is open) the whole screen so a click away closes it.
         mask: Region {
             Region { shape: bloomStage.menuOpen ? RegionShape.Rect : RegionShape.Ellipse; item: bloomHost.hitItems.length > 0 ? bloomHost.hitItems[0] : null }
@@ -1731,8 +1731,7 @@ ShellRoot {
         exclusionMode: ExclusionMode.Ignore
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.namespace: "nimbus"
-        WlrLayershell.keyboardFocus: repoStack.wantsKeys ? WlrKeyboardFocus.Exclusive
-                                   : (wizard.open || premiereHostObj.shown) ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
+        WlrLayershell.keyboardFocus: (repoStack.wantsKeys || wizard.open || premiereHostObj.shown) ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
         mask: Region {
             Region { item: root.extraHit.length > 0 ? root.extraHit[0] : null }
             Region { item: root.extraHit.length > 1 ? root.extraHit[1] : null }

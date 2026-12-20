@@ -599,7 +599,9 @@ Item {
         return JSON.stringify(BB.hitList(l))
     }
     Binding { target: stage.host; property: "keyboardWanted"; value: stage.typing || stage._menuOpen || stage.beat.wantsKeys === true }
-    Binding { target: stage.host; property: "keyboardExclusive"; value: stage.beat.exclusive === true }
+    // Exclusive keyboard focus blocks every other window on Hyprland until the pill goes (live 2026-12-21: "it wont let me
+    // click anywhere on my pc till press done"). Only a field the user is typing a secret into (password, code) takes it.
+    Binding { target: stage.host; property: "keyboardExclusive"; value: stage.beat.exclusive === true && (stage.beat.secret === true || stage.beat.input === true) }
 
     Keys.onReleased: e => { if (onb.keyUp(e)) e.accepted = true }
     Keys.onPressed: e => {
