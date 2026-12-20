@@ -56,7 +56,7 @@ Item {
     readonly property real canvasSize: hero ? Math.round(orbD * Hero.CANVAS_K) : Math.min(width, height)
     readonly property int targetFps: Hero.fpsFor(scene, hover > 0.01, idleFps, reducedMotion)
     readonly property var entry: Scenes.get(scene)
-    readonly property string title: entry.titleFor ? entry.titleFor(scrollDir) : entry.title
+    readonly property string title: entry.title
     readonly property string subtitle: entry.subtitle
     readonly property color accent: Qt.rgba(entry.accent[0] / 255, entry.accent[1] / 255, entry.accent[2] / 255, 1)
     readonly property real frameMs: _frameMs          // smoothed JS time per painted frame
