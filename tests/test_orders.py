@@ -220,3 +220,13 @@ class Words(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NotEveryWhereIsAParcel(unittest.TestCase):
+    """Owner report 2026-12-20: "where is the freefall chat" answered "Mail needs a one-time setup" three times."""
+
+    def test_the_chat_is_not_an_order(self):
+        for t in ("where is the free fall chat", "Nimbus, where is the free fall chat?", "where is the settings tab"):
+            self.assertIsNone(orders.match(t), t)
+        self.assertIsNotNone(orders.match("where is my headphones"))
+        self.assertIsNotNone(orders.match("where is the package"))

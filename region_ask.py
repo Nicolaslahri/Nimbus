@@ -133,6 +133,12 @@ def match_trigger(text: str) -> str | None:
     m = _TRIGGER.match(text or "")
     if not m:
         return None
+    # "highlight the freefall chat in Claude", "circle the send button": a named thing for Nimbus to find and mark,
+    # not a request for the user to drag a region. Only "circle this", "select an area ..." starts the drag.
+    raw_rest = m.group("rest").strip()
+    if raw_rest and not re.match(r"(?:this|that|it|here|an? (?:area|region|part|bit|section)|something|some text|"
+                                 r"(?:a |the )?(?:area|region|part|selection)|and\b|then\b|to\b|so\b)", raw_rest, re.I):
+        return None
     rest = re.sub(r"^(?:(?:this|that|it|an? (?:area|region|part)|something|and|then|to|so)\b\W*)+", "", m.group("rest"), flags=re.I)
     return rest.strip()
 

@@ -235,3 +235,14 @@ class Hooks(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NamedTargetIsNotADrag(unittest.TestCase):
+    """Owner report 2026-12-20: "Highlight freefall chat in Claude" opened the drag-a-region picker."""
+
+    def test_named_target(self):
+        import region_ask as R
+        for t in ("Highlight free fall for Linux in Cloud Chat.", "Highlight freefall chat in Claude", "circle the send button"):
+            self.assertIsNone(R.match_trigger(t), t)
+        for t in ("circle this", "select an area", "highlight", "circle this and translate it"):
+            self.assertIsNotNone(R.match_trigger(t), t)

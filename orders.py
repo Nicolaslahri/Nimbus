@@ -662,7 +662,10 @@ def match(text: str) -> dict | None:
     m = WHERE.match(t)
     if m and not re.search(r"\b(?:keys?|phone|wallet|mouse|cursor|window|file|download|car|mind|money|meeting|call|event|appointment|lecture|class|standup|deadline|interview|party|session|game|match)\b", m.group(1), re.I):
         item = re.sub(r"\b(?:package|parcel|order|delivery|shipment)\b", "", m.group(1), flags=re.I).strip()
-        if _words(item) or re.search(r"package|parcel|order|delivery|shipment", m.group(1), re.I):
+        # "where is the freefall chat" is not a parcel: without a package word only "my <thing>" counts
+        pkg = re.search(r"package|parcel|order|delivery|shipment|courier|amazon|flipkart", t, re.I)
+        mine = re.search(r"\bmy\b", t, re.I)
+        if (pkg or mine) and (_words(item) or pkg):
             return {"do": "orders", "scan": False, "query": item}
     return None
 
