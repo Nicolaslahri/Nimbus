@@ -16,6 +16,7 @@ Providers are plain callables (see FollowSources) so tests drive it without a de
 """
 from __future__ import annotations
 
+import re
 import time
 from dataclasses import dataclass, replace
 from typing import Callable
@@ -46,6 +47,10 @@ class FollowSources:
 
 def _same(a: Box, b: Box) -> bool:
     return abs(a.x - b.x) < EPS and abs(a.y - b.y) < EPS and abs(a.w - b.w) < EPS and abs(a.h - b.h) < EPS
+
+
+def _is_addr(a: str) -> bool:
+    return bool(re.fullmatch(r"0x[0-9a-f]+", a or ""))
 
 
 def _overlap(a: Box, b: Box) -> bool:
@@ -262,6 +267,8 @@ class FollowTracker:
         n = 0
         self._poll_restore()
         for addr in {norm_addr(d.window) for d in self._all() if d.window}:
+            if not _is_addr(addr):      # not a compositor address (a class word, "active"): nothing to ask about
+                continue
             if self.src.window_box and self.src.window_box(addr) is None:
                 c = self._gone[addr] = self._gone.get(addr, 0) + 1
                 if c >= MISSES:

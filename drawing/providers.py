@@ -67,12 +67,16 @@ def marks_named(marks: list[dict], screen: str = "") -> Callable[[str], list[Box
 
 
 def windows_provider(clients: list[dict], active: str = "", screen: str = "") -> Callable[[str], Box | None]:
-    by = {c["address"]: c for c in clients if c.get("mapped", True)}
+    from .resolve_win import WinResolver
+    res = WinResolver(clients, active, screen)
+    return res.box
 
-    def get(which: str) -> Box | None:
-        c = by.get(active if which == "active" else which)
-        return Box(c["at"][0], c["at"][1], c["size"][0], c["size"][1], screen, "win") if c else None
-    return get
+
+def window_address_provider(clients: list[dict], active: str = "") -> Callable[[str], str]:
+    """"active" | address | class or title word -> the real window address ("" when no mapped window matches)."""
+    from .resolve_win import WinResolver
+    res = WinResolver(clients, active)
+    return lambda which: str((res.find(which) or {}).get("address", ""))
 
 
 def window_at_provider(clients: list[dict], screen: str = "") -> Callable[[float, float], tuple[str, Box] | None]:
@@ -197,6 +201,7 @@ def build_sources(shot: ShotMap, *, page=None, win=None, marks=None, clients=Non
     if clients is not None:
         src.windows = windows_provider(clients, active, name)
         src.window_at = window_at_provider(clients, name)
+        src.window_addr = window_address_provider(clients, active)
     src.words = words or (ocr_provider(image_path, shot) if image_path else None) or (screen_ocr_provider(shot) if screen_ocr else None)
     src.dom_id, src.dom_by_id = dom_id, dom_by_id
     boxes: list[Box] = []

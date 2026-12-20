@@ -23,6 +23,8 @@ PAD_BOX = 4.0
 PAD_SPOT = 12.0
 MAX_HITS = 64
 HIT_PAD = 8.0
+EDGE_INSET = 2.0       # hit rects stay this far inside the monitor: never over a panel / bar at the very edge
+DEFAULT_STROKE = 5.0   # layout points at 1x; the QML adds a dark casing and a soft glow around it
 K_BEZIER = 0.5523
 
 
@@ -213,7 +215,7 @@ def build(spec: dict, at: Resolved | None, to: Resolved | None, mon: Monitor, sc
     color = spec.get("color") or tokens.DEFAULT_COLOR.get(shape, "cyan")
     sc = float(spec.get("scale", 1.0))
     shift = spec.get("shift") or [0, 0]
-    wpt = (spec["width"] * scale if "width" in spec else 4.0) * sc
+    wpt = (spec["width"] * scale if "width" in spec else DEFAULT_STROKE) * sc
     r = Rendered()
     mbox = mon.box()
     tb = at.box if at else None
@@ -224,8 +226,26 @@ def build(spec: dict, at: Resolved | None, to: Resolved | None, mon: Monitor, sc
     fn(r, spec, tb, to, mon, mbox, color, wpt, scale, sc, blur_src)
     if r.box is None and tb is not None:
         r.box = tb
-    r.hits = cap_hits(r.hits)
+    r.hits = cap_hits(clip_hits(r.hits, mbox, at.box if at is not None and at.kind == "win" and shape in _OUTLINES else None))
     return r
+
+
+_OUTLINES = ("box", "rbox", "circle", "ellipse", "underline", "highlight")
+
+
+def clip_hits(rects: list[list[float]], mbox: Box, window: Box | None = None) -> list[list[float]]:
+    """Click rects only where the drawing may take clicks: inside the monitor (inset a little) and, for a drawing
+    that outlines a whole window, inside that window. Without this the edge bands of a box around a maximized
+    window sit over the user's bar / panel and swallow their clicks (and a click there dismissed the drawing)."""
+    lim = [mbox.x + EDGE_INSET, mbox.y + EDGE_INSET, mbox.x2 - EDGE_INSET, mbox.y2 - EDGE_INSET]
+    if window is not None:
+        lim = [max(lim[0], window.x), max(lim[1], window.y), min(lim[2], window.x2), min(lim[3], window.y2)]
+    out = []
+    for x, y, w, h in rects:
+        x0, y0, x1, y1 = max(x, lim[0]), max(y, lim[1]), min(x + w, lim[2]), min(y + h, lim[3])
+        if x1 - x0 > 0.5 and y1 - y0 > 0.5:
+            out.append([x0, y0, x1 - x0, y1 - y0])
+    return out
 
 
 def _stroke(r: Rendered, d: str, ln: float, w: float, c: str, **kw) -> None:

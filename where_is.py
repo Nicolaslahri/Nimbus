@@ -27,11 +27,26 @@ EXPLICIT = [  # a cue that this is about the screen
     re.compile(r"^(?:find|locate|spot)\s+(?:the |my |a )?(.+?)\s+(?:on|in)\s+(?:the |my |this )?(?:screen|page|window|display|desktop)$", re.I),
     re.compile(r"^where(?:'s| is| are) (?:the |my |a )?(.+?)\s+(?:on|in)\s+(?:the |my |this )?(?:screen|page|window|display|desktop)$", re.I),
 ]
+BARE_APP = re.compile(r"^where(?:'s| is| are) (?:the |my )?([\w.+-]+(?: [\w.+-]+)?) (?:window|app|application)$", re.I)   # "where is claude window"
 BARE = re.compile(r"^where(?:'s| is| are) (?:the |my )(.+)$", re.I)   # "where is the clock": needs the article and few words
+
+
+# Things that are not words printed on the screen: the clock is digits in a bar, the battery an icon, a window is a
+# frame. Reading the screen for these word-for-word finds a look-alike ("clock" -> "Clone"), so OCR never answers them.
+SEMANTIC = re.compile(
+    r"^(?:the |my )?(?:clock|time|date|battery|volume|sound|audio|brightness|wi-?fi|network|bluetooth|tray|system tray|"
+    r"status ?bar|task ?bar|top ?bar|menu ?bar|bar|panel|dock|launcher|notifications?|wallpaper|background|desktop|cursor|"
+    r"mouse(?: pointer)?|workspaces?|(?:active|focused|current|open|main) window|windows?|screen|monitor)$", re.I)
+WINDOW_WORDS = re.compile(r"\s+(?:window|app|application|program)$", re.I)
+
+
+def is_semantic(target: str) -> bool:
+    return bool(SEMANTIC.match(" ".join(target.split())))
 
 
 def parse(text: str) -> str | None:
     """The thing to find, or None when this is not a 'where is it on my screen' request."""
+    text = " ".join(text.split())
     t = LEAD.sub("", text.strip()).strip().rstrip(".!?").strip()
     t = re.sub(r"(?:\s*,?\s+(?:please|pls|thanks|thank you|for me|now))+$", "", t, flags=re.I).strip()
     if not t or len(t) > 90:
@@ -40,6 +55,9 @@ def parse(text: str) -> str | None:
         m = rx.match(t)
         if m:
             return _clean(m.group(1))
+    m = BARE_APP.match(t)
+    if m:
+        return _clean(m.group(1) + " window")
     m = BARE.match(t)
     if m and len(m.group(1).split()) <= 4 and not NOT_UI.search(t):
         return _clean(m.group(1))
@@ -55,19 +73,30 @@ def _clean(target: str) -> str | None:
     return target
 
 
+SECONDS = 60.0   # a where-is answer stays a minute: long enough to look up from what you were doing
+
+
 def action_for(box, screen, target: str, shape: str = "circle") -> dict | None:
     """A draw action in screenshot pixels around a layout-point box, or None when it is off this screenshot."""
     try:
-        px, py = screen.to_image(box.x, box.y)
-        k = getattr(screen, "k", 1.0) or 1.0
-        w, h = max(8, round(box.w * k)), max(8, round(box.h * k))
+        # float pixels, not screen.to_image's rounded ints: on a downscaled screenshot one pixel is more than one
+        # layout point, so rounding the corner and the size separately drew the ring off the word's centre
+        from drawing.geometry import ShotMap
+        sm = screen if hasattr(screen, "image_rects") else ShotMap.of(screen)
+        parts = sm.image_rects(box)
+        if not parts:
+            return None
+        px, py, w, h = max(parts, key=lambda r: r[2] * r[3])
         iw, ih = getattr(screen, "iw", 0), getattr(screen, "ih", 0)
         if iw and (px >= iw or py >= ih or px + w < 0 or py + h < 0):
             return None
-        px, py = max(0, px), max(0, py)
+        px, py = px - (max(8.0, w) - w) / 2, py - (max(8.0, h) - h) / 2     # a tiny box grows around its centre
+        w, h = max(8.0, w), max(8.0, h)
+        px, py = round(min(max(0.0, px), max(0.0, (iw or px + w) - w)), 1), round(min(max(0.0, py), max(0.0, (ih or py + h) - h)), 1)
+        w, h = round(w, 1), round(h, 1)
     except (ValueError, TypeError, AttributeError):
         return None
-    return {"do": "draw", "shape": shape, "at": {"px": [px, py], "wh": [w, h]}, "label": target}
+    return {"do": "draw", "shape": shape, "at": {"px": [px, py], "wh": [w, h]}, "label": target, "seconds": SECONDS}
 
 
 def locate(target: str, finders: list[tuple[str, Callable[[str], object]]], budget: float = 1.5):
@@ -137,7 +166,7 @@ def window_finder(windows: list[dict]):
     from drawing.geometry import Box
 
     def find(target: str):
-        t = target.lower().strip()
+        t = WINDOW_WORDS.sub("", target.lower().strip()).strip() or target.lower().strip()
         if len(t) < 3:
             return None
         best = None
@@ -174,7 +203,7 @@ def ocr_finder(shot_fn: Callable[[], str], shot_map, backend: Callable | None = 
                 os.unlink(path)
             except OSError:
                 pass
-        return ro.match_words(target, words)
+        return ro.match_words(target, words, strict=True)
     return find
 
 
@@ -205,7 +234,7 @@ def handle(task, t0: float, emit, shot_map_fn: Callable | None = None) -> bool:
     if focused:
         finders.append(("a11y", lambda t, f=a11y_finder(focused): timeboxed(lambda: f(t), 1.2)))
     finders.append(("window", window_finder(windows)))
-    if shot_map_fn:
+    if shot_map_fn and not is_semantic(target):
         finders.append(("ocr", ocr_finder(task.screen.shot, shot_map_fn())))
     got = locate(target, finders)
     act = action_for(got[1], task.screen, target, "box" if got and got[0] == "window" else "circle") if got else None

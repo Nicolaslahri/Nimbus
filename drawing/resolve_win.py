@@ -59,6 +59,10 @@ class WinResolver:
         c = self.find(which)
         return _box(c, self.screen, stamp) if c else None
 
+    def address(self, which: str) -> str:
+        c = self.find(which)
+        return str(c["address"]) if c else ""
+
     def at(self, x: float, y: float) -> tuple[str, Box] | None:
         """Topmost window under a layout point (focusHistoryID 0 is the front)."""
         for c in sorted(self.clients, key=lambda c: c.get("focusHistoryID", 99)):

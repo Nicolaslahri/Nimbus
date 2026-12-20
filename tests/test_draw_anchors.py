@@ -233,7 +233,7 @@ class Chain(unittest.TestCase):
     def test_win_and_mark(self):
         s = self.srcs()
         r = resolve({"win": "active"}, s)
-        self.assertEqual((r.box.x, r.window), (800, "active"))
+        self.assertEqual((r.box.x, r.window), (800, "0xb"))   # the real address, never the word "active"
         mid = next(iter(resolve_a11y.A11yResolver(resolve_a11y.flatten(TREE, (50, 50))).by_id))
         self.assertIsNotNone(resolve({"mark": mid}, s).box)
 

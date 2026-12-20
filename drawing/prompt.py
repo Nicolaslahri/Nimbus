@@ -17,7 +17,7 @@ Shapes: {SHAPES}.
   badge: "num":1.. at the target's corner. callout: "text" beside the target with a leader line. label: short tag.
   ink: "points":[[x,y],...] a freehand sketch in screenshot px. blur: ONLY when the user asks to hide private info.
   Optional: "color" cyan|violet|danger|ink|dim (amber is for caution only) or #hex, "width", "size", "fill":0-1,
-  "font":"ui"|"mono"|"hand", "seconds" (0 = until dismissed, default 30), "label" (shown on hover), "animate".
+  "font":"ui"|"mono"|"hand", "seconds" (0 = until dismissed, default 60), "label" (shown on hover), "animate".
 Several shapes in one action: {"do":"draw","shapes":[...]}. Keep drawings few and calm.
 For a tutorial send one action with shapes sharing a "group" and "step":1..n (one thing to click per step, a short
 callout or badge each); the user clicks the target or says next. Do not do the steps for them.

@@ -58,6 +58,7 @@ class Sources:
     named: Callable[[str], list[Box]] | None = None             # DOM / a11y elements whose name matches text
     windows: Callable[[str], Box | None] | None = None          # "active" | address -> window box
     window_at: Callable[[float, float], tuple[str, Box] | None] | None = None   # layout point -> (address, box)
+    window_addr: Callable[[str], str] | None = None             # "active" | class/title word | address -> the real address
     words: Callable[[], list[Word]] | None = None               # OCR word boxes (layout points)
     elements: Callable[[], list[Box]] | None = None             # every known element box, for snapping
     labels: dict = field(default_factory=dict)                  # id -> element name, for context lines
@@ -86,6 +87,28 @@ def _with_window(r: Resolved, src: Sources) -> Resolved:
         if hit:
             r.window, r.window_box = hit[0], hit[1]
     return r
+
+
+def _real_address(which, box: Box, src: Sources) -> str:
+    """The compositor address of the window a {"win": ...} anchor named. Following asks the compositor about this
+    address, so it must be the real one: "active" or a class word is not an address, and following it would find no
+    such window, count two misses and drop the drawing a second after it appeared."""
+    addr = ""
+    if src.window_addr:
+        try:
+            addr = src.window_addr(str(which)) or ""
+        except Exception:  # noqa: BLE001
+            addr = ""
+    if not addr and re.fullmatch(r"(?:0x)?[0-9a-fA-F]{6,}", str(which).strip()):
+        addr = str(which).strip()
+    if not addr and src.window_at:
+        try:
+            hit = src.window_at(box.cx, box.cy)
+        except Exception:  # noqa: BLE001
+            hit = None
+        if hit and abs(hit[1].x - box.x) < 1 and abs(hit[1].y - box.y) < 1 and abs(hit[1].w - box.w) < 1:
+            addr = hit[0]
+    return addr
 
 
 def _stamped(b: Box, src: Sources, source: str) -> Box:
@@ -121,7 +144,7 @@ def _resolve(anchor: dict, src: Sources, shape: str = "") -> Resolved:
         b = src.windows(anchor["win"]) if src.windows else None
         if b is None:
             raise Unresolved(f"window {anchor['win']} not found (target not found)", anchor)
-        return Resolved(_stamped(b, src, "win"), "win", window=str(anchor["win"]), window_box=b)
+        return Resolved(_stamped(b, src, "win"), "win", window=_real_address(anchor["win"], b, src), window_box=b)
     if "text" in anchor:
         q = anchor["text"]
         near_px = anchor.get("near")
@@ -194,7 +217,7 @@ def compose(shot: ShotMap, dom=None, a11y=None, ocr=None, win=None, now: Callabl
     if parts:
         src.named = lambda t: [b for f in parts for b in f(t)]
     if win is not None:
-        src.windows, src.window_at = win.box, win.at
+        src.windows, src.window_at, src.window_addr = win.box, win.at, win.address
     if ocr is not None:
         src.words = ocr.words
 
