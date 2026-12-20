@@ -25,15 +25,18 @@ if __name__ == "__main__":
     view.setColor(QColor("#06070b") if SHOTS else QColor(Qt.transparent))
     if not SHOTS:
         view.setFlags(Qt.Window | Qt.FramelessWindowHint)
-    view.setSource(QUrl.fromLocalFile(str(Path(__file__).with_name("Bloom.qml").resolve())))
+    SETTINGS = "--settings" in sys.argv          # the settings window study instead of the bar
+    view.setSource(QUrl.fromLocalFile(str(Path(__file__).with_name("SettingsStudy.qml" if SETTINGS else "Bloom.qml").resolve())))
     root = view.rootObject()
     if not root:
         raise SystemExit("\n".join(e.toString() for e in view.errors()))
     view.engine().quit.connect(app.quit)
-    view.resize(1280, 760)
+    W = 1180 if SETTINGS else 1280
+    view.resize(W, 760)
+    if SETTINGS: view.setTitle("Nimbus settings study")
     if not SHOTS:      # a fixed size, so tiling compositors float it
         from PySide6.QtCore import QSize
-        view.setMinimumSize(QSize(1280, 760)); view.setMaximumSize(QSize(1280, 760))
+        view.setMinimumSize(QSize(W, 760)); view.setMaximumSize(QSize(W, 760))
     view.show()
     if not SHOTS:
         sys.exit(app.exec())
