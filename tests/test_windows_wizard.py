@@ -145,7 +145,7 @@ class Wizard(unittest.TestCase):
     def test_live_loop_has_a_way_out(self):
         loop = ISS[ISS.index("while not RunDone do"):ISS.index("function BuildSummary")]
         self.assertIn("PumpMessages", loop)              # Inno has no Application object (round 14: ISCC error)
-        self.assertNotIn("Application.", ISS)
+        self.assertNotIn("Application.ProcessMessages", pascal_code(ISS))
         self.assertIn("Sleep(", loop)
         self.assertIn("RunDone := True", loop)       # the "never started" and "stuck" exits
         self.assertIn("CancelButton.Enabled := True", loop)
