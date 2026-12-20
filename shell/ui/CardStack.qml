@@ -60,7 +60,7 @@ FocusScope {
         }
         for (var k in seen) if (!ids[k]) { delete seen[k]; delete faded[k]; delete pinnedIds[k] }
         faded = faded; pinnedIds = pinnedIds
-        if (live.length <= maxVisible) showAll = false
+        if (live && live.length <= maxVisible) showAll = false
     }
 
     function focusFirst() { var it = list.itemAt(0); if (it) it.forceActiveFocus() }

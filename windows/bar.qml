@@ -706,6 +706,7 @@ Item {
     Timer {
         id: dockTimer; interval: 3000
         onTriggered: if (root.card && (root.card.type === "timer" || root.card.type === "reminder" || root.card.type === "media")) {
+            if (stage.pillHovered) { restart(); return }
             liveUpsert(root.card); root.card = null
         }
     }
@@ -775,7 +776,7 @@ Item {
             if (lives && liveHas(d.id)) liveUpsert(d)
             root.card = d
             dockTimer.stop()
-            if (lives) dockTimer.restart()
+            if (lives) { dockTimer.interval = 10000; dockTimer.restart() }
             root.openBar(); root.trayShown = true
             cardFade.interval = d.type === "job_countdown" ? ((d.countdown_s || 30) + 10) * 1000 : d.type === "job_held" || d.type === "job_missed" ? 60000 : d.type === "actions" ? 30000 : d.type === "sticky" ? (d.pinned ? 86400000 : 120000) : (d.type === "ring" || d.type === "scamguard" || d.type === "widget" || d.annotate) ? 120000 : (d.type === "timer" || d.type === "reminder" || d.type === "media") ? 20000 : 14000
             cardFade.restart()

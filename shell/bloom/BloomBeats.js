@@ -108,6 +108,28 @@ function listRows(items, max) {
 }
 
 // ---- cards (ui.card = the daemon's `card` event, d.type is the kind)
+// Only the selected result may replace the globe. A pending card behind
+// a permission, focus session or setup step must never swallow its controls.
+function glance(d, b) {
+    if (!d || b.needsAnswer || b.exclusive || d.countdown || d.alert || d.error ||
+        d.urgency === "high" || d.actions?.length || d.annotate) return null
+    switch (b.id) {
+    case "timer": case "reminder":
+        return d.type === b.id && (d.ends || d.at) ? d : null
+    case "now-playing": case "rain": case "weather": case "a-sum": case "converting":
+        return d
+    case "the-time": return Object.assign({}, d, { icon: "schedule" })
+    case "this-computer": return d.rows?.[0]?.pct !== undefined ? d : null
+    case "your-day":
+        if (!["notes", "agenda", "inbox", "mail"].includes(d.type)) return null
+        return Object.assign({}, d, { items: d.items || d.rows || [] })
+    case "an-answer":
+        if (d.type === "answer" && str(d.text).trim() && str(d.text).length <= 14) return d
+        if (d.type === "info" && ["calendar_today","event","mark_email_read"].includes(d.icon)) return d
+    }
+    return null
+}
+
 function fromCard(d, ui) {
     var mine = MB.card(d, ui)           // Modes and Notices: meeting, focus, the notification digest (modes_Beats.js)
     if (mine) return mine
@@ -332,7 +354,14 @@ function computeBeat(ui, ctx) {
             sub: Math.round(num(td.tokens) / 1000) + "k tokens  ·  " + money(mo.cost) + " this month", dismissable: true })
     }
     // 5. a result card
-    if (ui.card && ui.showResults !== false && !ctx.care) { var cb = fromCard(ui.card, ui); if (!cb.skip) return cb }
+    if (ui.card && ui.showResults !== false && !ctx.care) {
+        var cb = fromCard(ui.card, ui)
+        if (!cb.skip) {
+            var face = glance(ui.card, cb)
+            if (face && !ui.hc) cb.glance = face
+            return cb
+        }
+    }
     if (ui.card && ui.showResults !== false && ctx.care) return ctx.care     // ctx.care: the eye / stretch / water / break reminders (onboarding-care/care_beats.js)
     var own2 = CW.fromUi(ui, ctx)       // folder access, setup test, Premiere, a cart warning: cards_beats.js
     if (own2) return own2

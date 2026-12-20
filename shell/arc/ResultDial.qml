@@ -9,6 +9,8 @@ Item {
     required property var payload
     property var dataIn: payload || ({})
     readonly property string kind: HL.dialKind(dataIn)
+    property int maxFps: 30
+    property bool paused: false
     property bool interactive: false
     readonly property bool controls: interactive && width >= 108
     readonly property bool copyable: kind === "calc" || kind === "convert"
@@ -53,7 +55,8 @@ Item {
     readonly property string value: {
         switch (kind) {
         case "timer": case "reminder": return clock(Math.ceil(remaining))
-        case "clock": case "date": case "event": case "inbox": return dataIn.title || ""
+        case "clock": case "date": case "event": return dataIn.title || ""
+        case "inbox": return String(dataIn.title || "").match(/^\d+/)?.[0] || String(dataIn.items?.length || 0)
         case "answer": return String(dataIn.text || "")
         case "agenda": return dataIn.items?.[0] === "Nothing planned" ? "0" : String(dataIn.items?.length || 0)
         case "mail": return String(dataIn.title || "").match(/^\d+/)?.[0] || String(dataIn.items?.length || 0)
@@ -72,14 +75,15 @@ Item {
     }
     // Never elide a digit. The surrounding card keeps the exact source and
     // result if a line can't fit here at a readable size.
+    readonly property int readableSize: Math.max(11, Math.round(width * .08))
     TextMetrics {
         id: sourceWidth
-        font.family: face.family; font.pixelSize: 11; font.weight: Font.DemiBold
+        font.family: face.family; font.pixelSize: face.readableSize; font.weight: Font.DemiBold
         text: face.copyable ? face.label : ""
     }
     TextMetrics {
         id: resultWidth
-        font.family: face.family; font.pixelSize: 11; font.weight: Font.Medium
+        font.family: face.family; font.pixelSize: face.readableSize; font.weight: Font.Medium
         font.features: { "tnum": 1 }
         text: face.copyable ? face.value : ""
     }
@@ -111,18 +115,19 @@ Item {
     }
     function showCopied() { if (controls && copyable) copied.restart() }
     Timer { id: copied; interval: 1350 }
+    onPausedChanged: if (!paused) now = Date.now()/1000
     onVisibleChanged: if (visible) now = Date.now()/1000
     Timer {
         interval: 250; repeat: true
-        running: face.visible && (face.countdown || face.playing)
+        running: face.visible && !face.paused && (face.countdown || face.playing)
         onTriggered: face.now = Date.now()/1000
     }
     Timer {
         // Advance by real elapsed time even when the compositor drops frames.
         property real previous: 0
-        interval: face.interactive ? 16 : 33
+        interval: Math.ceil(1000 / Math.max(1, Math.min(30, face.maxFps)))
         repeat: true
-        running: face.visible && face.flowing && !face.reduced
+        running: face.visible && !face.paused && face.flowing && !face.reduced
         onRunningChanged: previous = Date.now()
         onTriggered: {
             const ms = Date.now()
@@ -166,7 +171,7 @@ Item {
         height: face.width*.13; verticalAlignment: Text.AlignVCenter
         text: face.copyable ? face.shownLabel : face.label.toUpperCase(); textFormat: Text.PlainText; elide: Text.ElideRight
         font.family: face.family; font.pixelSize: Math.max(8,face.width*(face.copyable ? .10 : .068))
-        fontSizeMode: Text.HorizontalFit; minimumPixelSize: face.copyable ? 11 : 9
+        fontSizeMode: Text.HorizontalFit; minimumPixelSize: face.copyable ? face.readableSize : 9
         font.letterSpacing: face.copyable ? 0 : face.width*.007; font.weight: Font.DemiBold
         color: face.currency ? "#ffcb8d" : face.kind==="system" ? "#78efcf" : "#94e9ff"
     }
@@ -177,13 +182,14 @@ Item {
         height: face.width*.26; verticalAlignment: Text.AlignVCenter
         text: face.shownValue; textFormat: Text.PlainText; elide: Text.ElideRight
         font.family: face.family; font.pixelSize: face.width*(face.crowded ? .13 : face.kind === "calc" ? .20 : face.analog ? .14 : .21)
-        fontSizeMode: Text.HorizontalFit; minimumPixelSize: face.copyable ? 11 : 9
+        fontSizeMode: Text.HorizontalFit; minimumPixelSize: face.crowded ? 12 : face.copyable ? face.readableSize : 9
         font.weight: Font.Medium; font.features: { "tnum": 1 }
         color: "#f1f7ff"
     }
     Text {
         anchors.centerIn: parent
         anchors.verticalCenterOffset: face.width*(face.crowded ? .04 : face.analog ? .253 : face.calendar ? .116 : face.sky ? .204 : .187)
+        visible: face.kind !== "notes"
         width: parent.width*.49; horizontalAlignment: Text.AlignHCenter
         text: {
             switch(face.kind) {
@@ -192,7 +198,7 @@ Item {
             case "timer": case "reminder": return face.dataIn.label || ""
             case "clock": case "date": case "event": return face.dataIn.text || ""
             case "agenda": return "Events"
-            case "mail": return "Messages"
+            case "inbox": case "mail": return "Messages"
             case "notes": return face.dataIn.added ? "Saved" : "Items"
             case "job": return face.dataIn.stage || ""
             case "convert": return face.controls ? "" : face.currency ? "Currency" : "Units"

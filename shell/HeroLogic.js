@@ -126,7 +126,7 @@ function dialKind(d) {
         if (d.icon === "calendar_month") return "agenda"
         if (d.icon === "mail") return "mail"
     }
-    return ["timer","media","weather","calc","convert","system","reminder","ring","notes","shot","job"].includes(d.type) ? d.type : ""
+    return ["timer","media","weather","calc","convert","system","reminder","ring","notes","shot","job","agenda","mail","inbox"].includes(d.type) ? d.type : ""
 }
 
 function dialVisible(ui, arc, d) {
@@ -169,5 +169,10 @@ function compactDecimal(value) {
     const approximate = /[1-9]/.test(sig.slice(3))
     let mantissa = Math.round(Number((sig + "000").slice(0,4)) / 10)
     if (mantissa === 1000) { mantissa = 100; exponent++ }
-    return (approximate ? "≈" : "") + match[1] + (mantissa / 100) + "e" + exponent
+    const prefix = (approximate ? "≈" : "") + match[1]
+    if (exponent >= 3 && exponent < 15) {
+        const group = Math.floor(exponent / 3)
+        return prefix + (mantissa / Math.pow(10, 2 - exponent % 3)) + ["", "K", "M", "B", "T"][group]
+    }
+    return prefix + (mantissa / 100) + "e" + exponent
 }

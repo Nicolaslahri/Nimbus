@@ -44,11 +44,20 @@ Item {
     readonly property var orbView: orb
     readonly property var beadsItem: beads
     readonly property var eyesItem: eyes
-    readonly property bool pillHovered: pill.hovered
+    readonly property bool pillHovered: pill.hovered || (glance !== null && orbHover.hovered)
+    readonly property var glance: beat?.glance || null
+    property bool details: false
+    readonly property bool compact: !!glance && !details
+    // Keep the animated envelope / calendar next to its list of entries.
+    readonly property bool showDial: compact || (!!glance && beatId === "your-day")
+    // Keep details open through position and playback updates to the same song.
+    readonly property string resultKey: glance ? JSON.stringify([beatId, glance.id, glance.title, glance.expr, glance.result, glance.from, glance.to, glance.label, glance.text]) : ""
+    onResultKeyChanged: details = false
     function openTyping() { _menuOpen = false; panel = ""; intent("toggle", { open: true }) }
     function openMenu(on) { _menuOpen = on !== false; if (_menuOpen) Qt.callLater(() => menu.focusBead(0)) }
     function closeAll() {
         if (_menuOpen) { _menuOpen = false; return }
+        if (details) { details = false; return }
         if (panel !== "") { panel = ""; intent("dismiss", {}); return }
         intent("dismiss", {})
     }
@@ -195,7 +204,8 @@ Item {
         progress: stage.mediaProgress
         countdown: stage.cd ? Math.max(0, Math.min(1, stage.cdLeft / stage.cd.total)) : -1
         dismissable: stage.beat.dismissable === true
-        shown: stage.active && (input || text !== "" || value !== "" || rows.length > 0 || panel !== "" || label !== "" || transport.length > 0)
+        enabled: shown
+        shown: stage.active && !stage.compact && (input || text !== "" || value !== "" || rows.length > 0 || panel !== "" || label !== "" || transport.length > 0)
         onAction: name => { const t = stage.transportByName(name); stage.runAct(t || stage.actByName(name)) }
         onPicked: i => { const r = (stage.beat.rows || [])[i]; if (r && r.pick) stage.runAct(r.pick) }
         onSubmitted: s => {
@@ -257,7 +267,7 @@ Item {
     Arc.ArcView {
         id: orb
         x: stage.orbCenter.x - width / 2; y: stage.orbCenter.y - height / 2
-        opacity: (beads.active || code.on || eyes.active ? 0 : 1) * (stage.ui.idleDim === true && stage.beatId === "resting" ? 0.78 : 1)
+        opacity: (stage.showDial || beads.active || code.on || eyes.active ? 0 : 1) * (stage.ui.idleDim === true && stage.beatId === "resting" ? 0.78 : 1)
         Behavior on opacity { enabled: !stage.offscreen; NumberAnimation { duration: beads.active ? 420 : 620; easing.type: Easing.InOutSine } }
         hero: true
         orbD: stage.orbD
@@ -282,6 +292,27 @@ Item {
         progress: stage.arc && !stage.sim ? stage.arc.progress : 0
         extra: stage.cd ? ({ cdLeft: stage.cdLeft, cdTotal: stage.cd.total, fraction: 1 - stage.cdLeft / stage.cd.total, filled: Math.floor(6 * (1 - stage.cdLeft / stage.cd.total)) })
                : (stage.arc && !stage.sim ? stage.arc.extra : ({}))
+    }
+    // One renderer for glanceable results on both hosts. Keep the previous
+    // face alive only through the exit so the last frame can dissolve.
+    Arc.ResultDial {
+        id: dial
+        objectName: "glanceDial"
+        width: stage.orbD; height: width
+        anchors.centerIn: orb
+        family: stage.host.fontFamily
+        maxFps: stage.maxFps
+        reduced: stage.ui.reducedMotion === true || stage.offscreen
+        paused: !stage.active || stage.offscreen
+        interactive: stage.compact
+        property var previous: null
+        onOpacityChanged: if (opacity === 0 && !stage.showDial) previous = null
+        payload: stage.showDial ? stage.glance : previous
+        onPayloadChanged: if (stage.showDial) previous = payload
+        opacity: stage.showDial ? 1 : 0
+        visible: opacity > .001 && stage.active
+        scale: .80 + .20 * opacity
+        Behavior on opacity { enabled: !dial.reduced; NumberAnimation { duration: 320; easing.type: Easing.InOutSine } }
     }
     // idle: two small eyes instead of the globe; they follow the pointer while it moves
     property real lastMove: -10
@@ -339,7 +370,7 @@ Item {
     // the player: the cover turns inside the sound ring like a record
     Canvas {
         id: cover
-        readonly property bool on: stage.beatId === "now-playing"
+        readonly property bool on: !stage.compact && stage.beatId === "now-playing"
         readonly property string src: stage.beat.cover || ""
         width: Math.round(stage.orbD * 0.66); height: width
         x: stage.orbCenter.x - width / 2; y: stage.orbCenter.y - height / 2
@@ -377,8 +408,8 @@ Item {
         orbD: stage.orbD
         clock: stage._clock
         tint: orb.accent
-        text: stage.figureText
-        glyph: stage.beat.glyph || ""
+        text: stage.compact ? "" : stage.figureText
+        glyph: stage.compact ? "" : stage.beat.glyph || ""
         level: stage.beat.level !== undefined ? stage.beat.level : -1
         fraction: stage.beat.timer ? Math.max(0, Math.min(1, stage.timerLeft / stage.beat.timer.total)) : stage.beat.job ? Math.min(0.99, stage.beat.job.pct / 100) : -1
     }
@@ -414,6 +445,8 @@ Item {
         activeFocusOnTab: true
         Accessible.role: Accessible.Button
         Accessible.name: "Nimbus orb, " + (stage.beat.label || stage.beatId.replace(/-/g, " "))
+        Accessible.description: stage.glance ? (stage.compact ? "Show details" : "Hide details") : ""
+        HoverHandler { id: orbHover }
         Accessible.onPressAction: stage.orbClick()
         Keys.onReturnPressed: stage.orbClick()
         Keys.onSpacePressed: stage.orbClick()
@@ -426,10 +459,12 @@ Item {
             acceptedButtons: Qt.LeftButton | Qt.RightButton
             property bool drag: false
             property point at
+            property string pressedKey
             function inside(x, y) { const r = width / 2, dx = x - r, dy = y - r; return dx * dx + dy * dy <= r * r }
             onPressAndHold: if (!drag && inside(mouseX, mouseY)) { stage._menuOpen = true; drag = true }
             onPressed: m => {
                 if (!inside(m.x, m.y)) { m.accepted = false; return }
+                pressedKey = stage.resultKey
                 at = mapToItem(stage, m.x, m.y); drag = false
                 if (m.button === Qt.RightButton) { stage._menuOpen = !stage._menuOpen; drag = true }
             }
@@ -448,7 +483,13 @@ Item {
                 if (stage.dragging) {
                     stage.dragging = false
                     stage.orbDropped(stage._dragAt.x, stage._dragAt.y); stage.host.orbMoved(stage._dragAt.x, stage._dragAt.y)
-                } else if (!drag) stage.orbClick()
+                } else if (!drag && pressedKey === stage.resultKey) {
+                    const pt = mapToItem(dial, mouseX, mouseY)
+                    const a = stage.compact && dial.opacity > .9 ? dial.actionAt(pt.x, pt.y) : null
+                    if (a && a[0] === "copy") { stage.runAct(stage.actByName("Copy")); dial.showCopied() }
+                    else if (a && a[0] === "media") stage.emit("card", { name: "media", arg: a[1] })
+                    else stage.orbClick()
+                }
                 drag = false
             }
             onDoubleClicked: { stage._dragAt = Qt.point(-1, -1); stage.host.orbMoved(-1, -1) }
@@ -457,6 +498,7 @@ Item {
     function orbClick() {
         if (_menuOpen) { _menuOpen = false; return }
         if (ui.busy === true) { emit("stop", {}); return }
+        if (glance && ui.listening !== true) { details = !details; return }
         if (ui.listening === true || ui.expanded === true) { emit("talk", {}); return }
         emit("toggle", {})
     }

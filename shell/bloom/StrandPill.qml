@@ -59,6 +59,7 @@ Item {
 
     // ---- size, from the content
     TextMetrics { id: tm; font: pill.bodyFont; text: pill.text }
+    readonly property real headlineLimit: Math.max(120, Math.min(410, wa.width - 240))
     readonly property real flowW: input ? 360 : Math.min(410, Math.ceil(tm.advanceWidth) + 8)
     readonly property real pwT: Math.max(150, row.implicitWidth + 64)
     readonly property real phT: Math.max(56, row.implicitHeight + 34)
@@ -74,10 +75,14 @@ Item {
                                : clamp(cx - pw / 2, wa.x + 20, wa.x + wa.width - pw - 20)
     readonly property real pyT: side === "top" ? cy - r - gap - ph : side === "bottom" ? cy + r + gap
                                : clamp(cy - ph / 2, wa.y + 20, wa.y + wa.height - ph - 20)
-    property real px: pxT
-    property real py: pyT
-    Behavior on px { enabled: pill.t > 0.02; NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
-    Behavior on py { enabled: pill.t > 0.02; NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
+    // Width and height can grow faster than the pill moves to the next
+    // side. Keep the painted surface and its click mask together on screen.
+    property real slideX: pxT
+    property real slideY: pyT
+    readonly property real px: clamp(slideX, wa.x, wa.x + wa.width - pw)
+    readonly property real py: clamp(slideY, wa.y, wa.y + wa.height - ph)
+    Behavior on slideX { enabled: pill.t > 0.02; NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
+    Behavior on slideY { enabled: pill.t > 0.02; NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
 
     function ease(n) { n = Math.max(0, Math.min(1, n)); return n * n * (3 - 2 * n) }
     readonly property real bodyAlpha: ease((t - 0.46) / 0.46)
@@ -237,6 +242,9 @@ Item {
         Text {
             visible: pill.label !== ""
             text: pill.caps ? pill.label.toUpperCase() : pill.label
+            textFormat: Text.PlainText
+            width: Math.min(implicitWidth, pill.headlineLimit)
+            wrapMode: Text.Wrap
             color: pill.tint
             font.family: pill.family; font.pixelSize: pill.caps ? 11 : 14; font.weight: pill.caps ? Font.DemiBold : Font.Medium
             font.letterSpacing: pill.caps ? 2.4 : 0.2
@@ -244,8 +252,11 @@ Item {
         Text {
             visible: pill.value !== ""
             text: pill.value
+            textFormat: Text.PlainText
+            width: Math.min(implicitWidth, pill.headlineLimit)
+            wrapMode: Text.WrapAnywhere
             color: "#ffffff"
-            font.family: pill.family; font.pixelSize: 50; font.weight: Font.ExtraLight; font.letterSpacing: -1
+            font.family: pill.family; font.pixelSize: text.length > 24 ? 24 : text.length > 13 ? 32 : 50; font.weight: Font.ExtraLight; font.letterSpacing: -1
             font.features: { "tnum": 1 }
             topPadding: -6; bottomPadding: -5
         }
