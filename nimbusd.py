@@ -1459,8 +1459,22 @@ def wants_own_extension(text: str) -> bool:
     return not named
 
 
-def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = "",
-              whole: bool = True, ctx: ScreenCtx | None = None) -> tuple[str, list[dict]] | None:
+POLITE_LEAD = re.compile(r"^(?:(?:can|could|would|will) you\s+)?(?:please|pls)[, ]+|^(?:(?:can|could|would|will) you)\s+", re.I)
+POLITE_TAIL = re.compile(r"(?:\s*,?\s+(?:please|pls|thanks|thank you|for me|now))+\s*[.!?]*$", re.I)
+
+
+def fast_path(text: str, bridge: Bridge, *args, **kw) -> tuple[str, list[dict]] | None:
+    """_fast_path, and when that has no answer, once more without spoken politeness: "close this window, please"."""
+    got = _fast_path(text, bridge, *args, **kw)
+    if got is None:
+        bare = POLITE_TAIL.sub("", POLITE_LEAD.sub("", text.strip(), count=1)).strip()
+        if bare and bare != text.strip():
+            got = _fast_path(bare, bridge, *args, **kw)
+    return got
+
+
+def _fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = "",
+               whole: bool = True, ctx: ScreenCtx | None = None) -> tuple[str, list[dict]] | None:
     if not isinstance(text, hinglish.Translated):  # "gaana chalao", "5 minute ka timer lagao", Devanagari too
         hn = hinglish.normalize(text)
         if hn:
@@ -1729,6 +1743,9 @@ def fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str = 
     m = re.match(r"^(?:search|look up|find)\s+(?:on\s+)?youtube\s+(?:for\s+)?(.+)$", low) or \
         re.match(r"^(?:search|look up|find)\s+(?:for\s+)?(.+?)\s+on\s+youtube$", low) or \
         re.match(r"^youtube\s+(?:search\s+)?(.+)$", low)
+    # Hinglish "youtube kholo" / "youtube pe lofi chalao" is not a search for "kholo" / "pe lofi chalao".
+    if m and re.match(r"^youtube\s+(?:(?:pe|par|mein|me|ko)\b|(?:open|launch|start|please|kholo|khol|chalu|shuru)\s*(?:do|karo|kar|dena|dijiye|please)?$)", low):
+        m = None
     if m:
         return f"Searching YouTube for {m.group(1)}", [
             {"do": "open", "target": f"https://www.youtube.com/results?search_query={q(m.group(1))}",
