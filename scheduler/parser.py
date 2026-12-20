@@ -1111,7 +1111,7 @@ def _residual(text: str, spans: list) -> str:
     return " ".join(keep)
 
 
-_TIMER_JUNK_WORDS = set("start starter starts set put begin a an the my us uh ah um er one on of hey ok".split())
+_TIMER_JUNK_WORDS = set("start starter starts set up put begin a an the my us uh ah um er one on of hey ok".split())
 
 
 def _timer_junk_request(text: str, request: str) -> bool:
@@ -1121,6 +1121,19 @@ def _timer_junk_request(text: str, request: str) -> bool:
         return False
     toks = re.findall(r"[a-z']+", (request or "").lower())
     return bool(toks) and all(t in _TIMER_JUNK_WORDS for t in toks)
+
+
+def _strip_timer_junk(text: str, request: str) -> str:
+    """"start us timer for two minutes and open spotify" -> request "open spotify", not "start us and open spotify"."""
+    if not request or not re.search(r"\btimer\b", text, re.I):
+        return request
+    toks = request.split()
+    i = 0
+    while i < len(toks) and re.sub(r"[^a-z']", "", toks[i].lower()) in _TIMER_JUNK_WORDS | {"and", "then", "also"}:
+        i += 1
+    if i == 0 or i >= len(toks) or not re.sub(r"[^a-z']", "", toks[0].lower()) in _TIMER_JUNK_WORDS:
+        return request
+    return " ".join(toks[i:])
 
 
 def _split_kind(residual: str, sc: _Scan) -> tuple:
@@ -1796,11 +1809,12 @@ def parse(text: str, now: Any = None, tz: Any = None, lang: str = "auto", _bare:
         return _fallback(text, nowd, tzname, tzo, lang)
     resid = _residual(text, sc.spans)
     request, kind, flags = _split_kind(resid, sc)
+    request = _strip_timer_junk(text, request)
     # timer without anything to do -> the island timer owns it
     if (sc.timer or re.search(r"\btimer\b", text, re.I)) and not request and sc.rel and not sc.rec:
         if re.search(r"\btimer\b", text, re.I):
             return None
-    if _timer_junk_request(text, request) and sc.rel and not sc.rec:
+    if _timer_junk_request(text, request) and not sc.rec:
         return None  # "start us timer for two minutes": the leftover is the mangled verb, not a task: the island timer owns it
     # bare date phrases need a scheduling word
     only_date = bool(sc.date) and not (sc.part or sc.date.get("part")) and not (sc.rel or sc.rec or sc.ev or sc.times or sc.solar)

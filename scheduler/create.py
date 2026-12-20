@@ -125,7 +125,7 @@ _LEAD = re.compile(r"^(?:(?:hey|hi|ok|okay|yo)\s+)?(?:nimbus\s*[,.!]?\s+)?(?:(?:
                    r"kindly|just|then|and|also|and then)\s+)*", re.I)
 
 
-_TIMER_NOISE = set("start starter starts set put begin a an the my us uh ah um er one on of hey ok".split())
+_TIMER_NOISE = set("start starter starts set up put begin a an the my us uh ah um er one on of hey ok".split())
 
 
 def looks_like_command(request: str, kind: Any, text: str) -> bool:

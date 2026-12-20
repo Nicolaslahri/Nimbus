@@ -1712,11 +1712,12 @@ def _date(m):
 
 # speech-to-text mangles "start a timer" into "start us timer", "starter timer", "set one timer"...: still a timer
 TIMER_VERB = r"(?:set|start|starter|starts|put|begin)"
+TIMER_VERB = r"(?:set\s+up|" + TIMER_VERB[3:]
 TIMER_JUNK = r"(?:a|an|the|my|us|uh|ah|um|er|one|on|of|hey|ok)"
 
 
-@rule(r"^" + TIMER_VERB + r"\s+(?:" + TIMER_JUNK + r"\s+)?timer\s+(?:for|of|to)\s+" + DUR + r"$"
-      r"|^starter\s+timer\s+(?:for|of|to)\s+" + DUR + r"$")
+@rule(r"^" + TIMER_VERB + r"\s+(?:" + TIMER_JUNK + r"\s+)?timer\s+(?:on\s+)?(?:for|of|to|in)\s+" + DUR + r"$"
+      r"|^starter\s+timer\s+(?:for|of|to|in)\s+" + DUR + r"$")
 def _timer_junk(m):
     return {"do": "timer", "secs": seconds_of(m.group(1) or m.group(2)), "label": ""}
 

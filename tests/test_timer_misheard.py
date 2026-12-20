@@ -7,7 +7,8 @@ from scheduler import create, parser
 
 PHRASES = ["Start us timer for two minutes", "start uh timer for two minutes", "starter timer for two minutes",
            "put ah timer for 3 minutes", "set one timer for 5 minutes", "start the timer for two minutes",
-           "start a timer for two minutes", "set a timer for 10 minutes"]
+           "start a timer for two minutes", "set a timer for 10 minutes", "set up a timer for 5 minutes",
+           "put a timer on for 5 minutes", "start a timer in 2 minutes"]
 
 
 class MisheardTimer(unittest.TestCase):
@@ -31,6 +32,13 @@ class MisheardTimer(unittest.TestCase):
         res = parser.parse("start a timer for 5 minutes and open spotify", now=datetime.datetime.now().timestamp(), tz=None)
         self.assertIsNotNone(res.spec)
         self.assertEqual(res.spec.request, "open spotify")
+
+    def test_junk_verb_not_kept_in_real_task(self):
+        res = parser.parse("start us timer for two minutes and open spotify", now=datetime.datetime.now().timestamp(), tz=None)
+        self.assertEqual(res.spec.request, "open spotify")
+
+    def test_clock_time_timer_junk_is_not_a_job(self):
+        self.assertIsNone(parser.parse("start the timer for 2:30", now=datetime.datetime.now().timestamp(), tz=None))
 
 
 if __name__ == "__main__":
