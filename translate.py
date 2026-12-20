@@ -268,9 +268,11 @@ def _parse_reply(raw: str, original: str = "") -> tuple[str | None, str]:
     if m:
         try:
             o = json.loads(m.group(0))
-            t = o.get("text") or o.get("translation")
-            if isinstance(t, str) and t.strip():
+            t = next((o[k] for k in ("text", "translation", "answer", "say") if isinstance(o.get(k), str) and o[k].strip()), None)
+            if t:
                 return lang_code(o.get("src")), clean_output(t, original)
+            if isinstance(o, dict):   # JSON, but not a translation (an action plan, an error): never show it as one
+                return None, ""
         except ValueError:
             pass
     return None, clean_output(raw, original)
