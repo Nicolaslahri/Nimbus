@@ -61,7 +61,6 @@ Item {
     readonly property var obLive: obRouter.live  // last payload per event name, for the wizard's steps (live.mic_level ...)
     readonly property bool wizardOpen: wizardHost.item ? wizardHost.item.open : false
     property bool startHandled: false        // the automatic first-run open was decided
-    property bool settingsOpen: false
     property var dispatchState: null          // "dispatch" event payload (Settings > Phone, quick task page)
     property var behaviourState: ({})         // "behaviour_state" event payload (Settings > Behaviour)
     property var phoneDevices: null           // "phone_devices" payload (Settings > Phone)
@@ -69,12 +68,10 @@ Item {
     property var phonePair: null              // "phone_pair_card" payload + recv, null = no pairing going on
     UI.WalletHost { id: walletHostObj; ui: root; onAttention: root.wake() }
     readonly property var walletHost: walletHostObj   // pay / approval / handoff cards and Settings > Wallet
-    // The command bar's sliders button and "open settings" open the full settings window (the same SettingsAppBody.qml
-    // pages as shell/SettingsApp.qml), here in a second OS window (settingsWin below). The older Settings card that only
-    // hosts the Setup and Discover pages (settingsHost) is kept for those two ids.
+    // Settings (the orb's menu, the tray, "open settings") is one window with every page, the same SettingsAppBody.qml as
+    // shell/SettingsApp.qml, in an OS window of its own (settingsWin below). Setup and Discover are pages of it.
     readonly property bool hasSettingsApp: true
     property bool fullSettingsOpen: false
-    property string settingsSection: ""
     property string dockPos: "top"           // where running things sit (settings > General); the Windows column ignores it
     // Clipboard for the settings pages' "Copy" buttons (QML has no clipboard call of its own)
     function copyText(text) { clipHelper.text = String(text); clipHelper.selectAll(); clipHelper.copy(); clipHelper.text = "" }
@@ -698,7 +695,6 @@ Item {
     Timer {
         id: dockTimer; interval: 3000
         onTriggered: if (root.card && (root.card.type === "timer" || root.card.type === "reminder" || root.card.type === "media")) {
-            if (stack.resultCard.hovered) { restart(); return }
             liveUpsert(root.card); root.card = null
         }
     }
@@ -1223,7 +1219,16 @@ Item {
     function wake() { calm = false; calmTimer.restart() }
     Timer { id: calmTimer; interval: root.calmMs; running: true; onTriggered: root.calm = true }
     onHearingChanged: wake()
-    onListeningChanged: wake()
+
+    // ---------------------------------------------------------------- state objects without a place on screen
+    // These were cards in the old column; the bloom stage draws what they hold (BloomState reads ui.repo, ui.goalShown,
+    // ui.walletHost ...), but the daemon's events still land in them, so they stay, invisible.
+    Item {
+        visible: false
+        RepoStack { id: repoStack; ui: root }
+        GoalPill { id: goalPill; ui: root }
+        UI.PremiereHost { id: premiereHostObj; ui: root }
+    }
 
     // ---------------------------------------------------------------- the stage
     // WinBloomHost (windows/WinBloomHost.qml) is the adapter: work area and scaling from bar.py, the click-through mask,

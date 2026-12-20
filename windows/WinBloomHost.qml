@@ -31,7 +31,7 @@ BloomHost {
 
     // ---- the eyes follow the pointer: one cheap poll, only while the stage is painting
     property bool pointerWanted: visible && !screenLocked
-    Timer {
+    readonly property Timer pointerPoll: Timer {   // (a QtObject has no default property to hold it)
         interval: 250; repeat: true; running: host.pointerWanted && typeof bridge.pointer === "function"
         onTriggered: {
             try { const p = JSON.parse(bridge.pointer()); host.pointer = Qt.point(p[0], p[1]) } catch (e) {}

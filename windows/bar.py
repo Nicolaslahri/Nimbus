@@ -38,7 +38,7 @@ if sys.platform == "win32":  # winfix-r3:updater  swap in a pending venv before 
         pass
 
 from PySide6.QtCore import QAbstractNativeEventFilter, Property, QObject, QRect, Qt, QTimer, QUrl, Signal, Slot
-from PySide6.QtGui import QAction, QFontDatabase, QGuiApplication, QIcon, QImage, QRegion
+from PySide6.QtGui import QAction, QFontDatabase, QGuiApplication, QIcon, QRegion
 from PySide6.QtQuick import QQuickView
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
@@ -523,33 +523,6 @@ def mask_region(rects) -> QRegion:
     return region
 
 
-def fill_to_image(sw: float, sh: float, iw: float, ih: float, rx: float, ry: float, rw: float, rh: float):
-    """A screen rectangle -> the same rectangle in wallpaper-image pixels, for a wallpaper shown as "Fill" (scaled to
-    cover the screen, centred, the overflow cropped): Windows' default. Returns (x, y, w, h), clipped to the image."""
-    if min(sw, sh, iw, ih) <= 0:
-        return None
-    k = max(sw / iw, sh / ih)
-    ox, oy = (sw - iw * k) / 2, (sh - ih * k) / 2
-    x0, y0 = max(0.0, (rx - ox) / k), max(0.0, (ry - oy) / k)
-    x1, y1 = min(float(iw), (rx + rw - ox) / k), min(float(ih), (ry + rh - oy) / k)
-    if x1 - x0 < 1 or y1 - y0 < 1:
-        return None
-    return x0, y0, x1 - x0, y1 - y0
-
-
-def mean_luma(img) -> float:
-    """Mean Rec.709 luminance 0..1 of a QImage (sampled on a 16 x 16 grid); -1 for a null image."""
-    if img is None or img.isNull():
-        return -1.0
-    small = img.scaled(16, 16, Qt.IgnoreAspectRatio, Qt.SmoothTransformation).convertToFormat(QImage.Format_RGB32)
-    tot = 0.0
-    for y in range(16):
-        for x in range(16):
-            c = small.pixelColor(x, y)
-            tot += 0.2126 * c.redF() + 0.7152 * c.greenF() + 0.0722 * c.blueF()
-    return tot / 256.0
-
-
 def orb_rect(w: float, h: float, d: float = ORB_PX) -> list:
     """The default orb's hit ellipse, as a mask entry: used until the stage reports the real shapes."""
     hit = d * ORB_HIT
@@ -853,55 +826,6 @@ class Bridge(QObject):
         except OSError:
             return "{}"
 
-    @Slot(float, float, float, result=float)
-    def orbLuma(self, cx: float, cy: float, d: float) -> float:
-        """Luminance 0..1 of the desktop wallpaper behind the orb (centre cx, cy in window pixels, orb diameter d), or
-        -1 when it cannot be known (not Windows, a slideshow mid-change, a wallpaper that is not a file). The QML turns
-        it into how dark the faint vignette is: a bright wallpaper needs more."""
-        try:
-            return self._orb_luma(cx, cy, d)
-        except Exception:  # noqa: BLE001  (a probe must never hurt the bar)
-            return -1.0
-
-    def _wallpaper(self):
-        """The wallpaper as a QImage (cached by path and mtime), a flat colour image, or None."""
-        import ctypes
-        from PySide6.QtGui import QColor
-        buf = ctypes.create_unicode_buffer(520)
-        ctypes.windll.user32.SystemParametersInfoW(0x73, 520, buf, 0)   # SPI_GETDESKWALLPAPER
-        path = buf.value
-        if path and os.path.exists(path):
-            key = (path, os.path.getmtime(path))
-            if getattr(self, "_wp_key", None) != key:
-                img = QImage(path)
-                if not img.isNull() and img.width() > 640:   # keep it small: only its mean colour under the orb matters
-                    img = img.scaledToWidth(640, Qt.SmoothTransformation)
-                self._wp_key, self._wp_img = key, img
-            return self._wp_img
-        import winreg  # a solid colour desktop: HKCU\Control Panel\Colors, "Background" = "r g b"
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Control Panel\Colors") as k:
-            r, g, b = (int(v) for v in winreg.QueryValueEx(k, "Background")[0].split()[:3])
-        img = QImage(4, 4, QImage.Format_RGB32)
-        img.fill(QColor(r, g, b))
-        return img
-
-    def _orb_luma(self, cx: float, cy: float, d: float) -> float:
-        if not WIN:
-            return -1.0
-        v = self.view
-        sc = v.screen()
-        g = sc.geometry()
-        img = self._wallpaper()
-        if img is None or img.isNull():
-            return -1.0
-        r = d * 1.75 / 2   # the canvas the bloom is drawn on
-        gx, gy = v.x() + cx - r - g.x(), v.y() + cy - r - g.y()
-        box = fill_to_image(g.width(), g.height(), img.width(), img.height(), gx, gy, 2 * r, 2 * r)
-        if box is None:
-            return -1.0
-        x, y, w, h = (int(round(t)) for t in box)
-        return mean_luma(img.copy(x, y, max(1, w), max(1, h)))
-
     # ---- the bloom window (see windows/WinBloomHost.qml): one see-through window over a monitor's work area
     def _area(self) -> tuple:
         v = self.view
@@ -1151,13 +1075,30 @@ def windows_theme() -> dict:
 
 # ---------------------------------------------------------------- ResultCard
 
-QML_SHARED = ("CommandBar.qml", "AssistantPanel.qml", "NimbusButton.qml", "SignalWave.qml",
-              "PermissionPrompt.qml", "ResultCard.qml", "JobCard.qml", "TaskTray.qml", "DiagnoseCard.qml",
-              "ReviewPill.qml", "ReviewBadge.qml", "MicCard.qml", "OfflineBadge.qml", "ApiPage.qml", "UsageCard.qml",
-              "StickyBoard.qml", "ShotAnnotator.qml", "WidgetView.qml", "WidgetNode.qml", "WidgetCard.qml",
-              "WidgetGallery.qml", "ProfileChip.qml", "QuickPalette.qml", "PaletteModel.qml", "AppearancePage.qml",
-              "HeroOrb.qml", "CardStack.qml")   # the last two: the hero orb and its card stack
-QML_FILES = QML_SHARED + ("HeroLogic.js",)  # the orb's copy list (the tests and docs use this name); the script is shared_components()' too
+# What bar.qml and the pages it hosts need from shell/ whatever shared_components() decides: the state objects and cards the
+# daemon's events feed (the bloom stage itself is copied from shell/bloom, see bloom_files()). A name that is not in
+# shell/ (the Linux builder retired it) is skipped.
+QML_SHARED = ("NimbusButton.qml", "PaletteModel.qml", "RepoStack.qml", "GoalPill.qml", "FeedbackState.qml", "FeedbackView.qml",
+              "WidgetView.qml", "WidgetNode.qml", "WidgetCard.qml", "ShotAnnotator.qml", "StickyBoard.qml")
+QML_FILES = QML_SHARED       # the copy list (the tests and docs use this name); shared_components() copies the rest
+
+BLOOM_DIRS = ("bloom", "fonts")   # shell/bloom (the stage) and shell/fonts (the typeface): copied as they are, side by side with bar.qml
+
+
+def bloom_files() -> list[tuple[Path, Path]]:
+    """(source, relative destination) for every file of shell/bloom and shell/fonts the Windows build ships: the stage,
+    its parts and the font. A file that imports Quickshell is the Linux host's and stays behind."""
+    out = []
+    for d in BLOOM_DIRS:
+        base = ROOT / "shell" / d
+        for f in sorted(base.rglob("*")) if base.is_dir() else []:
+            if not f.is_file() or "__pycache__" in f.parts:
+                continue
+            if f.suffix in (".qml", ".js") and "import Quickshell" in f.read_text(encoding="utf-8", errors="replace"):
+                continue
+            out.append((f, Path(d) / f.relative_to(base)))
+    return out
+
 
 def shared_components() -> list[Path]:
     """Every shell/*.qml (and the *.js helpers they import) the Windows bar can load: all of them except the Quickshell hosts (shell.qml, Island.qml and
@@ -1302,12 +1243,13 @@ def build_qml(dest: Path) -> Path:
             out = dest / "arc" / src.relative_to(arc_src)
             out.parent.mkdir(parents=True, exist_ok=True)
             _copy_if_changed(src, out)
-    bar = (HERE / "bar.qml").read_text(encoding="utf-8").replace('import "../shell/arc"', 'import "arc"').replace('import "../shell/HeroLogic.js"', 'import "HeroLogic.js"').encode("utf-8")
+    bar = (HERE / "bar.qml").read_text(encoding="utf-8").replace('import "../shell/arc"', 'import "arc"').encode("utf-8")
     shared = {f.name: f for f in shared_components()}
     for n in QML_SHARED:  # a name in the fixed list that shared_components() would skip is still copied
-        shared.setdefault(n, ROOT / "shell" / n)
+        if (ROOT / "shell" / n).is_file():
+            shared.setdefault(n, ROOT / "shell" / n)
     pairs = [(bar, dest / "bar.qml"), ((HERE / "widget_host.qml").read_bytes(), dest / "widget_host.qml"),
-             ((HERE / "LiveStrip.qml").read_bytes(), dest / "LiveStrip.qml")]  # LiveStrip: the island's pills, in the column
+             ((HERE / "WinBloomHost.qml").read_bytes(), dest / "WinBloomHost.qml")]
     pairs += [(f.read_bytes(), dest / name) for name, f in shared.items()]
     for data, dst in pairs:
         try:
@@ -1316,6 +1258,16 @@ def build_qml(dest: Path) -> Path:
         except OSError:
             pass
         dst.write_bytes(data)
+    # the bloom stage and the font: shell/bloom -> ./bloom, shell/fonts -> ./fonts (bloom's files reach the font as ../fonts)
+    bloom_keep = set()
+    for src, rel in bloom_files():
+        bloom_keep.add(rel)
+        (dest / rel).parent.mkdir(parents=True, exist_ok=True)
+        _copy_if_changed(src, dest / rel)
+    for d in BLOOM_DIRS:
+        for old in sorted((dest / d).rglob("*"), reverse=True) if (dest / d).exists() else []:   # files that left shell/ must not linger
+            if old.is_file() and old.relative_to(dest) not in bloom_keep:
+                old.unlink(missing_ok=True)
     # the shared UI surfaces and tokens (Theme, Type, BarShell, OnboardingWizard/**, SettingsWindow/** ...) live in ./ui.
     # Copied file by file and only when the bytes differ, so Qt's compiled-QML cache stays valid between starts.
     ui, ui_src = dest / "ui", ROOT / "shell" / "ui"
@@ -1901,6 +1853,7 @@ def main() -> int:
     view.show()
     if WIN:
         exclude_from_capture(view)
+    bridge.setKeys(False, False)   # not activatable until a text field or a prompt wants the keyboard (see Bridge.setKeys)
     hop = _Hop()
 
     # winfix-r2:bar-install  Monitors come and go (dock, lid, RDP), the machine sleeps, the session locks, scaling
