@@ -3116,6 +3116,22 @@ notifications.install(sys.modules[__name__])  # "what did I miss", quiet hours .
 
 # ================================================================ doing it
 
+# Quick commands that change what Nimbus keeps. Only the user's own words may start them: the model reads pages and
+# files, so a {"do":"quick","args":{"do":"remember",...}} from it would store text as if the user had said it.
+USER_ONLY = frozenset({"remember", "forget", "set_place", "mem_review"})
+
+
+def model_may_run(a: dict) -> bool:
+    """False for a model action that wraps a user-only quick command (any nesting of quick/args)."""
+    depth = 0
+    while isinstance(a, dict) and depth < 8:
+        if str(a.get("do", "")).strip().lower() in USER_ONLY:
+            return False if depth else True   # a bare {"do":"remember"} is the model's own learned-note action
+        a = a.get("args") if str(a.get("do", "")).strip().lower() == "quick" else None
+        depth += 1
+    return True
+
+
 def run(a: dict, emit, confirm=None) -> str:
     with journal.task(LABELS.get(a.get("do"), str(a.get("do", "")))):  # changes made by this command are one journal task
         return _run(a, emit, confirm)
