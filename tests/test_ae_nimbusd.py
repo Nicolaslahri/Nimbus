@@ -86,14 +86,14 @@ class Routing(unittest.TestCase):
         r = route("send to premiere", PR_WIN)  # Premiere phrases untouched
         self.assertFalse(r and r[1][0]["do"] == "ae_cmd")
 
-    def test_match_only_runs_when_ae_in_front(self):
-        calls = []
-        ae, af = fake_modules(match_calls=calls)
+    def test_ae_phrase_routes_only_when_ae_in_front(self):
+        # the phrase match is a pure regex (run first so the window lookup, a subprocess, only happens for an AE phrase)
+        ae, af = fake_modules(match_calls=[])
         for w in (PR_WIN, CHROME, {"app": "kitty", "title": "zsh"}, None):
-            route("easy ease", w or {}, ae, af)
-        self.assertEqual(calls.count("easy ease"), 0)  # Premiere front never matches AE phrases
-        route("easy ease", AE_WIN, ae, af)
-        self.assertEqual(calls.count("easy ease"), 1)
+            r = route("easy ease", w or {}, ae, af)
+            self.assertFalse(r and r[1][0]["do"] == "ae_cmd")
+        r = route("easy ease", AE_WIN, ae, af)
+        self.assertEqual(r[1][0]["do"], "ae_cmd")
 
     def test_ae_front_uses_real_window_check(self):
         """On Windows the owning exe decides: a Premiere window titled 'After Effects promo' is not AE."""
