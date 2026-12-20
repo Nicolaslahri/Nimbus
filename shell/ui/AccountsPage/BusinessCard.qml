@@ -31,6 +31,11 @@ IntegrationCard {
         fDays.text = String(biz.due_days || 15)
     }
     onBizChanged: { waiting = false; _load() }
+    // A refused save (bad GSTIN, ...) keeps what the user typed; only a saved result lets the daemon's values back in.
+    property var seenAt: 0
+    onResultChanged: {
+        if (result && result.ok && result.at !== seenAt) { seenAt = result.at; dirty = false; _load() }
+    }
     Component.onCompleted: _load()
     Connections { target: fName.inputField; function onTextEdited() { card.dirty = true } }
     Connections { target: fGstin.inputField; function onTextEdited() { card.dirty = true } }
@@ -70,7 +75,6 @@ IntegrationCard {
             enabled: fName.text.trim() !== "" && !card.waiting
             onClicked: {
                 card.waiting = true
-                card.dirty = false
                 card.save({ name: fName.text, gstin: fGstin.text, address: fAddr.text, phone: fPhone.text,
                             upi_id: fUpi.text, bank: fBank.text, due_days: fDays.text })
             }

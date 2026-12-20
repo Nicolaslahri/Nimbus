@@ -536,6 +536,28 @@ class Page(unittest.TestCase):
         pump(0.1)
         self.assertEqual(s.find("biz_name").property("text"), typed)
 
+    def test_refused_business_save_keeps_the_typed_text_and_saved_one_takes_the_daemon_values(self):
+        s = self.scene()
+        s.find("page").setProperty("openId", "business")
+        pump(0.1)
+        from PySide6.QtCore import QMetaObject, Qt
+        from PySide6.QtTest import QTest
+        QMetaObject.invokeMethod(s.find("biz_name"), "forceActiveFocus")
+        pump(0.05)
+        for _ in range(2):
+            QTest.keyClick(s.view, Qt.Key_Z)
+        pump(0.05)
+        self.click(s, "biz_save")
+        refused = dict(STATE, result={"service": "business", "op": "business_save", "ok": False, "message": "That GSTIN is not valid.", "at": 1.0})
+        s.find("ui").setProperty("obLive", {"accounts_state": refused})
+        pump(0.1)
+        self.assertEqual(s.find("biz_name").property("text"), "Acmezz")     # the refusal did not wipe the typing
+        saved = dict(STATE, business=dict(STATE["business"], name="Acme Z"),
+                     result={"service": "business", "op": "business_save", "ok": True, "message": "Business details saved.", "at": 2.0})
+        s.find("ui").setProperty("obLive", {"accounts_state": saved})
+        pump(0.1)
+        self.assertEqual(s.find("biz_name").property("text"), "Acme Z")
+
 
 if __name__ == "__main__":
     unittest.main()
