@@ -289,7 +289,8 @@ def _music(method: str) -> str:
 
 FOCUS = focus_mod.Focus(STATE, focus_mod.Hooks(
     dnd=lambda on: dnd(on), music_play=lambda: _music("Play"), music_pause=lambda: _music("Pause"),
-    notify=lambda title, body: notify(title, body), sound=lambda n: sound(n)))
+    notify=lambda title, body: notify(title, body), sound=lambda n: sound(n),
+    held_since=lambda ts: notifications.held_since(ts)))
 
 
 def notify(title: str, body: str = "") -> None:
@@ -4038,6 +4039,13 @@ def card_action(what: str, arg, emit) -> None:
     elif what.startswith("pc_"):
         import pchelper
         pchelper.card_action(what, arg, emit)
+    elif what == "ha_all_off":
+        try:
+            r = homeassistant.all_off(arg if isinstance(arg, list) else [])
+            emit("card", r["card"])
+            emit("say", r["say"])
+        except homeassistant.HAError as e:
+            emit("say", homeassistant.redact(str(e)))
     elif what == "ha_toggle":
         try:
             emit("card", homeassistant.toggle_entity(str(arg)))

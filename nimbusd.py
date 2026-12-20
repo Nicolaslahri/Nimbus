@@ -9980,8 +9980,10 @@ class Daemon:
                         t.stop("you said no")
                         emit("say", "Okay, I won't repeat it.")
                     else:
-                        with journal.task(t.text):  # what this task changes is one journal task ("undo the last task")
+                        with journal.task(t.text) as jtid:  # what this task changes is one journal task ("undo the last task")
                             t.go(model)
+                        if not t.dry:
+                            self._report_journal(jtid)
                 except Exception as e:  # noqa: BLE001  (a crash outside the model loop: the bar must always get an ending)
                     log_error("task go")
                     t.finish("stopped" if t.stopped else "failed", raw=str(e), plain=friendly_error(e))
@@ -10585,6 +10587,15 @@ class Daemon:
                 ok, plain = False, "Nimbus could not open the log."
         emit("fix_result", {"id": fid, "run": run, "ok": ok, "plain": plain})
 
+    def _report_journal(self, task_id: str) -> None:
+        """After a task: the notice "Moved 12 files to Archive  [Undo]" when it changed something the journal can take back."""
+        try:
+            ev = journal.change_event(task_id)
+            if ev:
+                emit("change", {**ev, "undo_until": feedback.ms() + feedback.UNDO_MIN * 60000})
+        except Exception:  # noqa: BLE001
+            log_error("journal change event")
+
     def undo(self, o: dict) -> None:
         """Take a change back: a finished media job's file, or Premiere edits (editing/undo.py). Answers undo_result."""
         uid = str(o.get("undo_id", ""))
@@ -10597,6 +10608,9 @@ class Daemon:
                     job.action("undo")
                     ok = job.out is None and job.data.get("stage") == "Undone"
                     plain = "Undone. The original file was not touched." if ok else job.data.get("detail", "") or plain
+            elif kind == "task":      # the toast's Undo for files and settings the journal recorded (journal.change_event)
+                r = journal.undo_task(ref)
+                ok, plain = bool(r.get("ok")), str(r.get("say") or plain)[:200]
             elif kind == "edit":
                 ctx = editing.Context(progress=lambda t: emit("status", t), stopped=lambda: False, approved=False)
                 r = editing.run_tool("undo_revert", {"scope": "count", "count": int(ref or 1)}, ctx)
@@ -10839,6 +10853,7 @@ class Daemon:
                 time.sleep(3)  # after the bar has started
                 emit("card", {"type": "info", "icon": "new_releases", "title": "Nimbus updated",
                               "text": f"Now running version {cur[:7]}."})
+                emit("updated", {"version": cur, "url": updater.notes_url(cur, self.cfg)})   # the notice above the orb: "Nimbus was updated, to 0.9.4"
             threading.Thread(target=show, daemon=True).start()
 
     def _restart_when_idle(self) -> None:
@@ -10875,7 +10890,7 @@ class Daemon:
                     self._update_pending = True
                     st["restartNeeded"] = True
                     st["available"] = new[:7]
-                    emit("updated", {"version": new})
+                    emit("updated", {"version": new, "url": updater.notes_url(new, self.cfg)})
                     threading.Thread(target=self._restart_when_idle, daemon=True).start()
                 elif updater.LAST.get("status") in ("failed", "rolled_back"):
                     st["error"] = str(updater.LAST.get("message") or "The update did not complete.")
@@ -10916,7 +10931,7 @@ class Daemon:
                 emit("card", problem)
             if new:
                 self._update_pending = True
-                emit("updated", {"version": new})
+                emit("updated", {"version": new, "url": updater.notes_url(new, self.cfg)})
                 emit("card", updater.card() or {"type": "info", "icon": "system_update", "title": "Update downloaded",
                                                 "text": f"Version {new[:7]}. Nimbus restarts by itself when it is idle."})
                 self._restart_when_idle()

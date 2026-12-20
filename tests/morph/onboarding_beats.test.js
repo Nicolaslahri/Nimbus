@@ -74,6 +74,7 @@ assert.strictEqual(OB.compute(co({}, { permWait: true })).id, "setup-permissions
 for (const [id, t] of [["screen_capture", "Let Nimbus see your screen?"], ["input_control", "Let Nimbus click and type for you?"], ["notifications", "Show notifications?"]]) {
     b = OB.compute(co({}, { perm: { id: id } })); assert.strictEqual(b.text, t); assert.deepStrictEqual(b.acts.map(a => a.t), ["Not now", "Allow"])
 }
+assert.strictEqual(OB.compute(co({}, { perm: { id: "notifications" } })).scene, "alarm")      // r31-design-3: the design draws the bell
 b = OB.compute(co({ browserName: "Chrome", premiereDetected: false })); assert.strictEqual(b.rows[0].text, "Browser"); assert.strictEqual(b.rows[1].note, "not installed")
 assert.deepStrictEqual(b.acts.map(a => a.t), ["Skip", "Add to Chrome"])
 b = OB.compute(co({ started: true, code: "482913" })); assert.strictEqual(b.value, "482 913"); assert.strictEqual(b.sub, "Waiting for the browser…")

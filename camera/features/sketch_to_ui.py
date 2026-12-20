@@ -448,14 +448,19 @@ def _remember(code: str, regions, style: str) -> str:
         while len(_pending) >= 8:
             del _pending[min(_pending, key=lambda k: _pending[k]["t"])]
         sid = uuid.uuid4().hex[:8]
-        _pending[sid] = {"code": code, "t": now, "asked": False, "saved": None, "regions": regions, "style": style}
+        _pending[sid] = {"code": code, "t": now, "asked": False, "saved": None, "regions": regions, "style": style, "stamp": now}
     return sid
 
 
-def build_card(code: str, regions, style: str, sid: str) -> dict:
-    return {"type": "sketch", "icon": "web", "title": "Sketch to page", "id": sid, "style": style,
-            "style_label": STYLE_LABELS.get(style, "Plain CSS"), "code": code, "regions": describe_regions(regions),
-            "footnote": FOOTNOTE}
+def build_card(code: str, regions, style: str, sid: str, stamp: float | None = None, saved: str | None = None) -> dict:
+    c = {"type": "sketch", "icon": "web", "title": "Sketch to page", "id": sid, "style": style,
+         "style_label": STYLE_LABELS.get(style, "Plain CSS"), "code": code, "regions": describe_regions(regions),
+         "footnote": FOOTNOTE}
+    if saved:
+        c["saved"] = _short(saved)
+    elif stamp is not None:
+        c["save_to"] = _short(save_dir(stamp))        # where Save puts it: the card asks "Save to ~/Projects/sketch-...?"
+    return c
 
 
 def save_dir(now=None) -> str:
@@ -515,14 +520,17 @@ def handle_card_action(what: str, arg, emit, opener=None, now=None) -> bool:
         emit("say", "That sketch is gone. Hold it up again and ask once more.")
         return True
     sid = str(arg)
+    if what == "sketch_save_here":  # the card says "Save to <folder>?" itself, so pressing its Save is the yes: no second card
+        entry["asked"] = True
+        what = "sketch_save_ok"
     if what == "sketch_save":  # step one: ask. Nothing is written yet.
         entry["asked"] = True
         card = build_card(entry["code"], entry["regions"], entry["style"], sid)
-        card["confirm"] = {"path": _short(os.path.join(save_dir(now), "index.html"))}
+        card["confirm"] = {"path": _short(os.path.join(save_dir(now or entry.get("stamp")), "index.html"))}
         emit("card", card)
     elif what == "sketch_save_cancel":
         entry["asked"] = False
-        emit("card", build_card(entry["code"], entry["regions"], entry["style"], sid))
+        emit("card", build_card(entry["code"], entry["regions"], entry["style"], sid, entry.get("stamp")))
         emit("say", "Not saved.")
     elif what == "sketch_save_ok":
         if not entry["asked"]:  # only after the confirm card was shown
@@ -530,12 +538,12 @@ def handle_card_action(what: str, arg, emit, opener=None, now=None) -> bool:
             return True
         entry["asked"] = False
         try:
-            path = save_page(entry["code"], now)
+            path = save_page(entry["code"], now or entry.get("stamp"))
         except OSError as e:
             emit("say", f"I could not save it: {e.strerror or type(e).__name__}.")
             return True
         entry["saved"] = path
-        emit("card", build_card(entry["code"], entry["regions"], entry["style"], sid))
+        emit("card", build_card(entry["code"], entry["regions"], entry["style"], sid, saved=path))
         emit("say", f"Saved to {_short(path)}")
     elif what == "sketch_preview":
         try:
@@ -561,7 +569,7 @@ def run(ctx, text: str) -> Result:
         return _fail(ctx, UNREADABLE)
     code = layout_to_html(regions, style)
     sid = _remember(code, regions, style)
-    card = build_card(code, regions, style, sid)
+    card = build_card(code, regions, style, sid, _pending[sid]["stamp"])
     summary = ", ".join(card["regions"])
     ctx.card(card)
     ctx.say(f"I read {summary}. The page code is on the card.")

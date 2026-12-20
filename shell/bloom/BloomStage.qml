@@ -107,7 +107,7 @@ Item {
         id: bstate
         ui: stage.ui
         now: stage.nowMs
-        ctx: ({ typing: stage.ui.expanded === true, panel: stage.panel, eyes: stage.eyesOn, notice: stage.notice, modes: modes.ctx, sys: scr.ctx, d0: d0.ctx, asleep: d0.asleep, onb: onb.beat, care: stage.ui.card ? Care.fromCard(stage.ui.card, stage.nowMs) : null })
+        ctx: ({ typing: stage.ui.expanded === true, panel: stage.panel, eyes: stage.eyesOn, notice: stage.notice, modes: modes.ctx, sys: scr.ctx, d0: d0.ctx, asleep: d0.asleep, deselected: stage.deselected, grantSel: stage.grantSel, addingFolder: stage.addingFolder, onb: onb.beat, care: stage.ui.card ? Care.fromCard(stage.ui.card, stage.nowMs) : null })
     }
     // the design's Asleep, Waking, Looking, A choice, repeating task, goal, install plan, bank check, paying and Done pills (design0_beats.js)
     D0State { id: d0; ui: stage.ui; beat: stage.beat; onIntent: (kind, data) => stage.emit(kind, data) }
@@ -197,6 +197,9 @@ Item {
 
     // ---- routing what the pill and the menu emit
     function emit(kind, data) { intent(kind, data); host.intent(kind, data) }
+    property var grantSel: ({})            // Folder access rows picked for Remove: { path: true }
+    property bool addingFolder: false      // Folder access is asking for a path
+    property var deselected: ({})          // screen timeline rows the person put aside: { id: true }
     function runAct(a) {
         if (!a) return
         if (a.k === "modes") { modes.act(a.d); return }
@@ -206,6 +209,9 @@ Item {
         if (a.k === "panel") { panel = a.d.id; emit("menu", { id: a.d.id }); return }        // "Choose model" on the offline pill: the orb menu's own panel
         if (a.k === "screen") { scr.act(a.d); emit("screen", a.d || {}); return }            // Screen and System buttons (screen_intent.js is the host side)
         if (a.k === "copy") { host.copyText(a.d && a.d.text !== undefined ? a.d.text : ""); return }
+        if (a.k === "tsel") { const m = Object.assign({}, deselected); if (m[a.d.id]) delete m[a.d.id]; else m[a.d.id] = true; deselected = m; return }     // a timeline moment put aside / picked again
+        if (a.k === "gsel") { const m = Object.assign({}, grantSel); if (m[a.d.path]) delete m[a.d.path]; else m[a.d.path] = true; grantSel = m; return }     // a folder picked / put back in Folder access
+        if (a.k === "gadd") { addingFolder = a.d.on === true; return }       // Folder access: the path field opens / closes
         if (a.k === "pick" && a.d && a.d.via === "model") panel = ""
         emit(a.k, a.d || {})
     }
@@ -250,6 +256,7 @@ Item {
         onSubmitted: s => {
             if (stage.beat.onb) onb.submit(s)
             else if (stage.beat.walletUnlock) stage.emit("screen", { op: "wallet_unlock", value: s })
+            else if (stage.beat.addFolder) { if (s.trim() !== "") stage.emit("cards", { op: "grants", msg: { op: "add", path: s.trim() } }); stage.addingFolder = false }
             else if (stage.beat.secret) stage.emit("secret", { id: stage.beat.secretId, value: s })
             else if (stage.beat.search) stage.emit("palette", { run: true })
             else if (s.trim() !== "") stage.emit("submit", { text: s })
@@ -265,6 +272,7 @@ Item {
         }
     }
 
+    readonly property string noteScene: modes.toastOn && modes.current && modes.current.scene ? String(modes.current.scene) : ""   // the orb's scene while a notice is up (Blocked an action: the vault)
     // ---- Modes and Notices (shell/bloom/modes-notices): the take-over ring, the notice toast, the state behind both
     MN.ModesState { id: modes; ui: stage.ui; panelOpen: stage.panel === "notices" }
     Connections { target: modes; function onHistoryRequested() { stage.panel = "notices" } }
@@ -334,7 +342,7 @@ Item {
         fixedDt: stage.fixedDt > 0 ? stage.fixedDt : (stage.offscreen ? 1 / 30 : 0)
         animate: stage.active && opacity > 0.01
         reducedMotion: stage.ui.reducedMotion === true
-        scene: stage.beat.scene ? stage.beat.scene : (stage.arc && !stage.sim ? stage.arc.scene : "ready")
+        scene: stage.beat.scene ? stage.beat.scene : (stage.noteScene !== "" ? stage.noteScene : (stage.arc && !stage.sim ? stage.arc.scene : "ready"))
         seq: stage.arc && !stage.sim ? stage.arc.seq : 0
         micLevel: stage.sim ? (scene === "userspeaking" || scene === "listening" ? stage.env(stage._clock) : 0) : stage.arc.micLevel
         speakLevel: stage.sim ? (scene === "speaking" || scene === "eq" ? stage.env(stage._clock * 0.9) : 0) : stage.arc.speakLevel

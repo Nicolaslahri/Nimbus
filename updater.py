@@ -1184,6 +1184,16 @@ def _target(cfg: dict) -> tuple[str, str]:
     return cfg.get("update_repo", REPO), cfg.get("update_branch") or build_branch() or BRANCH
 
 
+def notes_url(version: str, cfg: dict | None = None) -> str:
+    """Where "What's new" goes for an installed version: the commit history of the repo up to that version. "" when the version is
+    not a commit id or the repo is not a plain owner/name (a custom update source may not be on GitHub)."""
+    v = str(version or "").strip()
+    repo = (cfg or {}).get("update_repo", REPO)
+    if not re.fullmatch(r"[0-9a-f]{7,40}", v) or not REPO_RE.match(str(repo)) or ".." in str(repo):
+        return ""
+    return f"https://github.com/{repo}/commits/{v}"
+
+
 def can_rollback() -> bool:
     return bool(_read_json(STATE / "last" / "meta.json", {}))
 

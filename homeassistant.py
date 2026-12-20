@@ -572,9 +572,65 @@ def card_for(e: dict, say: str = "") -> dict:
             "state": describe(e), "on": is_on(e), "toggle": toggle}
 
 
+def level(e: dict) -> float | None:
+    """How full a device is, 0 to 1, for the bar on the home card: brightness, fan speed, cover position, where the thermostat sits
+    between its limits. 0 when it is off; None for a device with no level (a switch only is on or off)."""
+    a, d = e.get("attrs") or {}, e["domain"]
+    if is_on(e) is False or e["state"] in ("off", "unavailable", "unknown"):
+        return 0.0
+    if d == "light" and _num(a.get("brightness")) is not None:
+        return max(0.0, min(1.0, float(a["brightness"]) / 255))
+    if d == "fan" and _num(a.get("percentage")) is not None:
+        return max(0.0, min(1.0, float(a["percentage"]) / 100))
+    if d == "cover" and _num(a.get("current_position")) is not None:
+        return max(0.0, min(1.0, float(a["current_position"]) / 100))
+    if d == "climate":
+        t, lo, hi = _num(a.get("temperature")), _num(a.get("min_temp")), _num(a.get("max_temp"))
+        if t is not None and lo is not None and hi is not None and hi > lo:
+            return max(0.0, min(1.0, (t - lo) / (hi - lo)))
+    return 1.0 if is_on(e) else None
+
+
+def device_row(e: dict) -> dict:
+    return {"id": e["id"], "name": e["name"], "state": describe(e), "on": is_on(e), "level": level(e), "area": e.get("area") or ""}
+
+
+# What "Everything off" may switch off by itself. Locks, covers (doors, garages, blinds), scenes and scripts are left alone:
+# turning those "off" is not the plain "stop using power" the button promises.
+ALL_OFF_DOMAINS = {"light", "switch", "fan", "media_player", "input_boolean", "humidifier", "siren"}
+
+
 def list_card(title: str, ents: list[dict], icon: str = "home") -> dict:
+    """A list of devices. `items` is the plain text list; `devices` carries what the orb draws (a row each, with a level bar) and
+    `all_off` the ids that "Everything off" would switch off."""
     return {"type": "notes", "title": title, "icon": icon,
-            "items": [f"{e['name']} · {describe(e)}" + (f" · {e['area']}" if e["area"] else "") for e in ents[:30]]}
+            "items": [f"{e['name']} · {describe(e)}" + (f" · {e['area']}" if e["area"] else "") for e in ents[:30]],
+            "devices": [device_row(e) for e in ents[:30]],
+            "all_off": [e["id"] for e in ents[:30] if e["domain"] in ALL_OFF_DOMAINS and is_on(e)]}
+
+
+def all_off(entity_ids) -> dict:
+    """The "Everything off" button: switch off the lights, switches, fans and players among these ids that are on. Returns {"say","card"}."""
+    ids = [str(i) for i in (entity_ids or []) if re.fullmatch(r"[a-z_]+\.[a-z0-9_]+", str(i))]
+    pool = {e["id"]: e for e in cached()}
+    done = []
+    for i in ids:
+        e = pool.get(i)
+        if not e or e["domain"] not in ALL_OFF_DOMAINS:
+            continue
+        e = fresh(e)
+        if not is_on(e):
+            continue
+        svc = _service(e, "off")
+        if not svc:
+            continue
+        _request("POST", f"/api/services/{svc[0]}/{svc[1]}", svc[2])
+        done.append(e)
+    _cache["at"] = 0.0
+    if not done:
+        return {"say": "Nothing was on", "card": {"type": "info", "icon": "home", "title": "Nothing to turn off", "text": "Everything is already off"}}
+    say = f"Turned off {len(done)} device{'s' if len(done) != 1 else ''}"
+    return {"say": say, "card": {"type": "info", "icon": "home", "title": say, "text": ", ".join(e["name"] for e in done[:6])}}
 
 
 # ================================================================ doing things

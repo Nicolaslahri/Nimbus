@@ -828,6 +828,9 @@ class Engine:
                 it["low"], it["high"] = fmt_money(min(vals), cur), fmt_money(max(vals), cur)
             if len(vals) > 1:
                 it["trend"] = "down" if vals[-1] < vals[0] else "up" if vals[-1] > vals[0] else "flat"
+            pct = week_change(self.history(w["id"]), self.now())
+            if pct is not None:
+                it["week_pct"] = pct          # signed whole percent over the last 7 days: -8 reads "down 8% this week"
         elif w["kind"] == "stock":
             it["value"] = "in stock" if w["last_stock"] == 1 else "out of stock" if w["last_stock"] == 0 else "unknown"
             it["target"] = "back in stock"
@@ -843,6 +846,15 @@ class Engine:
     def card(self, ws: list[dict], alert: bool = False, title: str = "", note: str = "", history: bool = False) -> dict:
         return {"type": "watch", "alert": alert, "history": history, "title": title or "Wishlist", "note": note,
                 "icon": "notifications_active" if alert else "visibility", "items": [self.item(w) for w in ws]}
+
+
+def week_change(history: list[dict], now: float, days: int = 7) -> int | None:
+    """The price change over the last `days` days as a signed whole percent (-8 = down 8%), from the first reading in the window to the
+    latest. None with fewer than two readings in the window, or when the first reading is not a positive price."""
+    vals = [h["value"] for h in history if h.get("value") is not None and now - float(h.get("at") or 0) <= days * 86400]
+    if len(vals) < 2 or not vals[0] or vals[0] <= 0:
+        return None
+    return int(round((vals[-1] - vals[0]) / vals[0] * 100))
 
 
 def downsample(vals: list[float], n: int) -> list[float]:

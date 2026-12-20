@@ -141,12 +141,12 @@ function glance(d, b) {
     return null
 }
 
-function fromCard(d, ui) {
+function fromCard(d, ui, ctx) {
     var mine = MB.card(d, ui)           // Modes and Notices: meeting, focus, the notification digest (modes_Beats.js)
     if (mine) return mine
     var scr = SB.card(d, ui)            // Screen and System: the audio output list (screen_beats.js)
     if (scr) return scr
-    var own = CW.fromCard(d, ui)        // the Cards group: cards_beats.js
+    var own = CW.fromCard(d, ui, ctx)      // the Cards group: cards_beats.js
     if (own) return own
     var dz = D0.fromCard(d, ui)         // a scheduled job about to run, a reply to check: design0_beats.js
     if (dz) return dz
@@ -368,7 +368,7 @@ function computeBeat(ui, ctx) {
     if (gst) return gst
     // 5. a result card
     if (ui.card && ui.showResults !== false && !ctx.care) {
-        var cb = fromCard(ui.card, ui)
+        var cb = fromCard(ui.card, ui, ctx)
         if (!cb.skip) {
             var face = glance(ui.card, cb)
             if (face && !ui.hc) cb.glance = face

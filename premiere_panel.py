@@ -92,6 +92,7 @@ class Panel:
         self.project = ""
         self.sequence_name = ""
         self.playhead = 0.0
+        self.selected = 0                        # how many timeline clips are selected (the pill says "3 clips selected")
         self._serial = 0
         self._running: set[str] = set()          # ids whose apply / undo is in flight (a double click must not run it twice)
         self._stop = threading.Event()
@@ -147,7 +148,13 @@ class Panel:
         self.playhead = _num(ph) if ph is not None else 0.0
         if status != "ready":                        # a project with no sequence open
             self.tl, self.tl_key, self.error = {}, None, ""
+            self.selected = 0
             return
+        try:                                          # one cheap round trip: the selection changes without the sequence or the history changing
+            sel = self._call("nimbusSelectionState", {}, timeout=4)
+            self.selected = max(0, int(_num(sel.get("count") if isinstance(sel, dict) else 0)))
+        except Exception:  # noqa: BLE001  (the count is decoration; the pill falls back to the project and frame rate)
+            self.selected = 0
         key = (str(data.get("sequenceId") or self.sequence_name), len(self._items()))
         if key == self.tl_key:
             return
@@ -190,7 +197,7 @@ class Panel:
         if self.tl:
             seq.update(fps=self.tl.get("fps", 24.0), dur=self.tl.get("dur", 0.0))
         return {"active": True, "bridge": self.bridge, "project": self.project, "sequence": seq,
-                "playhead": round(self.playhead, 3), "ops": self.ops(), "markers": self.tl.get("markers", []),
+                "playhead": round(self.playhead, 3), "selected": self.selected, "ops": self.ops(), "markers": self.tl.get("markers", []),
                 "prompts": [], "error": self.error, "loading": False}
 
     def push(self, force: bool = False) -> None:

@@ -296,6 +296,27 @@ def profile_for(window: dict | None, overrides: dict | None = None) -> Profile:
     return Profile(app=cls, tone=tone, soft_newline=tone == "casual", allow_newline=not _app_in(cls, TERMINAL_APPS))
 
 
+_APP_NAMES = {"org.gnome.gedit": "Notes", "gedit": "Notes", "org.kde.kate": "Kate", "code": "VS Code", "vscodium": "VSCodium",
+              "org.mozilla.firefox": "Firefox", "firefox": "Firefox", "google-chrome": "Chrome", "chrome": "Chrome", "chromium": "Chromium",
+              "org.gnome.notes": "Notes", "notes": "Notes", "notepad": "Notepad", "winword": "Word", "excel": "Excel", "slack": "Slack",
+              "discord": "Discord", "thunderbird": "Thunderbird", "obsidian": "Obsidian", "telegram-desktop": "Telegram"}
+
+
+def app_display(window: dict | None) -> str:
+    """The focused app's name for a person (\"Notes\", not \"org.gnome.Gedit\"). \"\" when no window is known."""
+    w = window or {}
+    cls = re.sub(r"\.exe$", "", str(w.get("class") or w.get("app") or "").strip(), flags=re.I)
+    if not cls:
+        return ""
+    low = cls.lower()
+    if low in _APP_NAMES:
+        return _APP_NAMES[low]
+    last = re.split(r"[./]", low)[-1] if "." in low and low.count(".") >= 2 else low
+    if last in _APP_NAMES:
+        return _APP_NAMES[last]
+    return re.sub(r"[-_]+", " ", last).strip().title()
+
+
 def build_cleanup_prompt(spoken: str, profile: Profile | None = None, before: str = "") -> tuple[str, str]:
     """(system prompt, user message) for the cleanup model. The system prompt is fixed so a warm session can keep it;
     everything that changes per utterance goes in the JSON user message."""
@@ -590,7 +611,11 @@ class Dictation:
             return Result(ok=False, error="Dictation needs wtype or ydotool installed" if not (WIN or MAC) else "Dictation cannot type here")
         self.active = True
         self.chunks, self.redo_stack, self.selected = [], [], 0
-        self._notify()
+        try:
+            app = app_display(self.window())
+        except Exception:  # noqa: BLE001
+            app = ""
+        self._notify(app=app)          # the pill reads "typing into Notes" from the first beat, not only after the first insert
         return Result(note="Dictation on. Say stop dictation to end.")
 
     def stop(self) -> Result:
@@ -652,7 +677,7 @@ class Dictation:
                         break
             except Exception as e:  # noqa: BLE001
                 res.ok, res.error = False, f"Typing failed: {e}"
-            self._notify(app=prof.app, tone=prof.tone, typed=res.typed)
+            self._notify(app=app_display(self.window()) or prof.app, tone=prof.tone, typed=res.typed)
             return res
 
     @staticmethod

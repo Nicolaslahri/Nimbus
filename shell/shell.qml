@@ -560,6 +560,7 @@ ShellRoot {
         case "dismiss":
             if (paletteModel.open) { paletteModel.close(); root.expanded = false }
             else if (root.card !== null) root.card = null
+            else if (root.showGrants === true) root.showGrants = false      // Folder access has no Close of its own: a click outside or Esc
             else if (root.errorText !== "" || root.failData !== null) { root.errorText = ""; feedback.dismiss() }
             else if (root.sayText !== "" && !root.busy) { root.sayText = ""; root.trayShown = false }
             else if (root.phonePair) root.phonePairClose()

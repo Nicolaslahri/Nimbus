@@ -174,7 +174,7 @@ function voice(s) {
 var PERM = {
     screen_capture: { scene: "lens", id: "seeing-the-screen", text: "Let Nimbus see your screen?", sub: "So I can read what is on screen when you ask about it" },
     input_control: { scene: "click", id: "clicking-and-typing", text: "Let Nimbus click and type for you?", sub: "So I can click where you point" },
-    notifications: { scene: "ready", id: "notifications", text: "Show notifications?", sub: "So timers and finished jobs can reach you in another app" }
+    notifications: { scene: "alarm", id: "notifications", text: "Show notifications?", sub: "So timers and finished jobs can reach you in another app" }
 }
 function perm(s) {
     var p = s.perm, c = PERM[p.id] || PERM.notifications
