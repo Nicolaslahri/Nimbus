@@ -1,5 +1,15 @@
 # Bloom port plan (Linux + Windows, side by side)
 
+> **OVERRIDE (user decision, 2026-12-20, after this plan was written): there is NO Classic look.** The user said
+> "we will completely change to this ui, fuck the old ui". Bloom is the only look on both Linux and Windows. Ignore every
+> mention of Classic, `lookStyle`, a Look switch, or keeping old windows "for Classic" below. Instead: bloom replaces the
+> old bar, capsule, CommandBar, card stack and island outright in both hosts; delete or stop instantiating the old-look
+> windows/components once bloom covers their job (keep anything still needed by other features, e.g. the arc engine the
+> orb core reuses, PermissionPrompt/RepairCard logic, settings pages); remove the old-look settings (Orb only / Always
+> show the bar / bar size / bar position / compact) and their tests or rewrite those tests for bloom. Do not add a Look
+> row to Appearance (the orb-size setting stays).
+
+
 Source design: `design/orb-bloom/` (prototype, stand-in data). Hand-over: the UI/UX session notes of 2026-12-20.
 Branch `agents/bloom`. Plan only: nothing in `shell/` or `windows/` changes in this commit.
 
