@@ -312,7 +312,7 @@ Item {
                 implicitWidth: 106; implicitHeight: 106
                 Canvas {
                     anchors.fill: parent
-                    property real fraction: Math.max(0, Math.min(1, timerRow.remain / Math.max(1, card.d.total)))
+                    property real fraction: Math.max(0, Math.min(1, timerRow.remain / Math.max(1, (card.d && card.d.total) || 1)))
                     onFractionChanged: requestPaint()
                     onPaint: {
                         const c = getContext("2d")
@@ -331,14 +331,14 @@ Item {
             }
             ColumnLayout {
                 spacing: 1; Layout.fillWidth: true
-                Label { text: card.d.label || "Timer"; bold: true; Layout.fillWidth: true; color: card.tone }
+                Label { text: (card.d && card.d.label) || "Timer"; bold: true; Layout.fillWidth: true; color: card.tone }
                 Label {
                     text: card.clock(timerRow.remain); size: 44; bold: true; font.features: { "tnum": 1 }
                     color: timerRow.remain < 60 ? card.ui.warn : card.ui.ink
                 }
-                Label { text: "Ends at " + Qt.formatTime(new Date(card.d.ends * 1000), "h:mm AP"); size: 13; color: card.ui.dim }
+                Label { text: "Ends at " + Qt.formatTime(new Date((card.d ? card.d.ends : 0) * 1000), "h:mm AP"); size: 13; color: card.ui.dim }
             }
-            Action { symbol: "stop"; text: "Cancel timer"; onClicked: card.action("cancel_timer", card.d.id) }
+            Action { symbol: "stop"; text: "Cancel timer"; onClicked: { if (card.d) card.action("cancel_timer", card.d.id) } }
         }
     }
 
