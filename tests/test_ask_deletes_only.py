@@ -313,3 +313,13 @@ class SwitchToOpenWindow(unittest.TestCase):
         with mock.patch.object(quick, "_open_window_like", lambda n: n == "claude"):
             self.assertEqual(quick.match("go back to claude")[1], {"do": "window", "what": "focus", "target": "claude"})
             self.assertIsNone((quick.match("switch to blender") or (None, None))[1] if quick.match("switch to blender") and quick.match("switch to blender")[1].get("what") == "focus" else None)
+
+
+class BareMuteIsTheSpeaker(unittest.TestCase):
+    """Live 2026-12-20: "mute" switched voice replies off instead of muting the sound."""
+
+    def test_bare_mute_not_talkback(self):
+        from voice.talkback import wiring as W
+        self.assertFalse(W.parse_command("mute"))
+        self.assertTrue(W.parse_command("mute yourself"))
+        self.assertTrue(W.parse_command("stop talking"))

@@ -86,7 +86,7 @@ _ON = re.compile(r"^(?:talk to me|speak to me|start talking|start speaking|talk 
                  r"voice(?: replies| answers)?|speech|spoken replies)|speak (?:your )?(?:answers|replies)(?: out loud)?|"
                  r"say (?:your )?(?:answers|replies) out loud)$")
 _OFF = re.compile(r"^(?:stop talking(?: to me| back)?|stop speaking|stop talkback|be quiet|stay quiet|keep quiet|shut up|"
-                  r"no more talking|mute yourself|mute|voice off|talkback off|(?:turn off|disable|switch off) (?:the )?"
+                  r"no more talking|mute yourself|mute your voice|voice off|talkback off|(?:turn off|disable|switch off) (?:the )?"
                   r"(?:talkback|talk back|voice(?: replies| answers)?|speech|spoken replies)|don'?t talk(?: to me)?|"
                   r"don'?t speak)$")
 _VOICE_SET = re.compile(r"^(?:change|switch|set|make|swap)\s+(?:your |the |my )?(?:voice|speaker)\s*(?:to|as|into|for me to)?\s*(.*)$")
