@@ -773,6 +773,8 @@ ShellRoot {
         } else if (o.ev === "say") {
             root.sayText = d
             if (typeof d === "string" && /extension connected/i.test(d)) root.extConnecting = false
+            // orb-only mode: open the bar so a reply or a question is seen, not lost behind the closed orb
+            else if (root.heroOn && typeof d === "string" && d.trim() !== "") root.expanded = true
         } else if (o.ev === "bg") {   // [bg-ui] background jobs, loops, schedules: the island pills and list
             root.bgJobs = (d && d.jobs) || []
         } else if (o.ev === "install_progress") {
@@ -1402,7 +1404,7 @@ ShellRoot {
         cardFade.restart()
     }
     // Time to read what is shown: ~3 words a second plus a pause, at least 6 s, at most 15 s (hover holds it, a click dismisses it)
-    function readMs(t) { const w = String(t || "").trim().split(/\s+/).filter(x => x).length; return Math.max(6000, Math.min(15000, 2500 + w * 330)) }
+    function readMs(t) { const w = String(t || "").trim().split(/\s+/).filter(x => x).length; const ms = Math.max(6000, Math.min(15000, 2500 + w * 330)); return /\?\s*$/.test(String(t || "")) ? Math.max(ms, 30000) : ms }   // a question stays up 30 s
     function fadeTray() { trayFade.interval = readMs(root.errorText || root.sayText); trayFade.restart() }
     Timer { id: trayFade; interval: 6000; onTriggered: if (stack.tray.hovered) restart(); else if (!root.busy && !root.confirm && !root.reviewLive) { root.trayShown = false; foldTimer.restart() } }
     // something from the feedback layer is still on screen: a failure, a receipt, a notice, a run state: the bar stays
