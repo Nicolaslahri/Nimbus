@@ -6,6 +6,7 @@ empty draft or a busy daemon sends nothing, and that Esc and the hotkey reach th
 real stage runs once the shared builder's stage has landed. Run: QT_QPA_PLATFORM=offscreen PYTHONPATH=. python3 -m unittest tests.test_win_enter
 """
 import os
+import sys as _sys; from pathlib import Path as _P; _sys.path.insert(0, str(_P(__file__).resolve().parent.parent))   # script mode (python tests/x.py) needs the repo root
 import unittest
 
 os.environ["QT_QPA_PLATFORM"] = "offscreen"

@@ -6,6 +6,7 @@ real window. Run: QT_QPA_PLATFORM=offscreen PYTHONPATH=. python3 -m unittest tes
 (This module also keeps the names other Windows tests import: Host, MockBridge, spin, plain, ROOT, bar.)
 """
 import json
+import sys as _sys; from pathlib import Path as _P; _sys.path.insert(0, str(_P(__file__).resolve().parent.parent))   # script mode (python tests/x.py) needs the repo root
 import shutil
 import tempfile
 import unittest

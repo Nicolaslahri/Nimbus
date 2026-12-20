@@ -6,6 +6,7 @@ work area. Offscreen, no real window shown, no mouse: the cursor and the screens
 Run: QT_QPA_PLATFORM=offscreen PYTHONPATH=. python3 -m unittest tests.test_windows_drag
 """
 import json
+import sys as _sys; from pathlib import Path as _P; _sys.path.insert(0, str(_P(__file__).resolve().parent.parent))   # script mode (python tests/x.py) needs the repo root
 import os
 import tempfile
 import unittest
