@@ -29,6 +29,7 @@ from wallet.audit import AuditLog  # noqa: E402
 from wallet.backends.local import KdfParams, LocalVault  # noqa: E402
 from wallet.config import Settings, save_settings  # noqa: E402
 from wallet.keystore import Keystore  # noqa: E402
+from tests.fake_keyring import FakeKeyring  # noqa: E402
 from wallet import service as _wallet_service  # noqa: E402
 from wallet.service import WalletClient, WalletService, write_tokens  # noqa: E402
 
@@ -95,7 +96,7 @@ class E2E(unittest.TestCase):
 
         # ---- the real wallet service on a unix socket (loopback TCP on Windows)
         self.audit = AuditLog(os.path.join(t, "audit.jsonl"))
-        vault = LocalVault(os.path.join(t, "vault.json"), keystore=Keystore(None), kdf=KdfParams.minimum())
+        vault = LocalVault(os.path.join(t, "vault.json"), keystore=Keystore(FakeKeyring()), kdf=KdfParams.minimum())
         self.svc = WalletService(vault, Settings(), self.audit)
         self.addCleanup(redact.clear_registry)
         self.ui("create_vault", password=MASTER)

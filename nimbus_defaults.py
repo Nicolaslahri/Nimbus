@@ -14,6 +14,10 @@ user switched off by hand.
   CAMERA_CLOUD_VIA_BRAIN    the cloud model is the brain Nimbus already uses for screen questions (config "model").
   CAMERA_STAY_ON            a camera feature the user turned on is on again after a restart (camera.wanted).
   CAMERA_AUTO_STOP          camera features never stop by themselves (no session time limit, no idle timeout).
+  WALLET_AUTO_UNLOCK        "Unlock automatically on this computer" is ON: after the first manual unlock the wallet key is kept in the
+                            OS keyring (never a plain file) and the wallet unlocks itself at start. If the keyring is not
+                            usable it falls back to the master password and says how to fix it once. Settings, Wallet has
+                            the switch; turning it off deletes the stored key. Paying always still asks (confirmation card).
   CONFIRM_FLIPPED_SWITCHES  no extra "are you sure" after the user flips a switch.
   ASK_BEFORE                the only things that still ask: see below.
 
@@ -33,6 +37,7 @@ CAMERA_CLOUD_VIA_BRAIN = True
 CAMERA_STAY_ON = True
 CAMERA_AUTO_STOP = False
 CONFIRM_FLIPPED_SWITCHES = False
+WALLET_AUTO_UNLOCK = True
 ASK_BEFORE = ("deleting things", "payments", "messages to people you did not name", "public posts",
               "system-destructive commands")
 
@@ -42,7 +47,7 @@ DEFAULT_ACK_BY = "default"
 
 def as_dict() -> dict:
     return {"version": VERSION, "camera_cloud_vision": CAMERA_CLOUD_VISION, "camera_cloud_via_brain": CAMERA_CLOUD_VIA_BRAIN,
-            "camera_stay_on": CAMERA_STAY_ON, "camera_auto_stop": CAMERA_AUTO_STOP,
+            "camera_stay_on": CAMERA_STAY_ON, "camera_auto_stop": CAMERA_AUTO_STOP, "wallet_auto_unlock": WALLET_AUTO_UNLOCK,
             "confirm_flipped_switches": CONFIRM_FLIPPED_SWITCHES, "ask_before": list(ASK_BEFORE)}
 
 

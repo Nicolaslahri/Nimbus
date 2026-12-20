@@ -16,6 +16,7 @@ from wallet.backends.local import KdfParams, LocalVault  # noqa: E402
 from tests import tmp_profile  # noqa: E402
 from wallet.config import Settings  # noqa: E402
 from wallet.keystore import Keystore  # noqa: E402
+from tests.fake_keyring import FakeKeyring  # noqa: E402
 from wallet.lock import LockManager  # noqa: E402
 from wallet.models import OriginBinding  # noqa: E402
 from wallet import service as svcmod  # noqa: E402
@@ -48,7 +49,7 @@ class Base(unittest.TestCase):
         tmp_profile.isolate(self, self.tmp.name)   # set_settings writes the wallet config: temp profile only
         self.clock = FakeClock()
         self.audit = AuditLog(os.path.join(self.tmp.name, "audit.jsonl"))
-        vault = LocalVault(os.path.join(self.tmp.name, "vault.json"), keystore=Keystore(None), kdf=KdfParams.minimum(),
+        vault = LocalVault(os.path.join(self.tmp.name, "vault.json"), keystore=Keystore(FakeKeyring()), kdf=KdfParams.minimum(),
                            monotonic=lambda: self.clock.mono)
         self.settings = Settings(autolock_s=300)
         self.lockman = LockManager(lambda r: None, 300, monotonic=lambda: self.clock.mono, wall=lambda: self.clock.wall,

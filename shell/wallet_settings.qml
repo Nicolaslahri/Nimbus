@@ -4,7 +4,7 @@ import QtQuick.Layouts
 import QtQuick.Controls.Basic
 
 // Spending limits, auto-lock, merchant allow-list, and the two switches that weaken defaults (both off by default).
-// settings: { per_order_limit, per_day_limit, autolock_s, merchant_allowlist[], store_cvv, remote_pay_yes }
+// settings: { per_order_limit, per_day_limit, autolock_s, merchant_allowlist[], store_cvv, remote_pay_yes, auto_unlock }
 // Signals: action("set_settings", { ...only what changed })
 ColumnLayout {
     id: view
@@ -27,6 +27,7 @@ ColumnLayout {
         allow = (s.merchant_allowlist || []).slice()
         storeCvv.checked = s.store_cvv === true
         remotePay.checked = s.remote_pay_yes === true
+        autoUnlock.checked = s.auto_unlock !== false
         problem = ""; dirty = false
     }
     onSettingsChanged: load()
@@ -55,6 +56,7 @@ ColumnLayout {
         if (JSON.stringify(allow) !== JSON.stringify(s.merchant_allowlist || [])) out.merchant_allowlist = allow
         if (storeCvv.checked !== (s.store_cvv === true)) out.store_cvv = storeCvv.checked
         if (remotePay.checked !== (s.remote_pay_yes === true)) out.remote_pay_yes = remotePay.checked
+        if (autoUnlock.checked !== (s.auto_unlock !== false)) out.auto_unlock = autoUnlock.checked
         problem = ""; dirty = false
         action("set_settings", out)
     }
@@ -142,6 +144,11 @@ ColumnLayout {
         NimbusButton { objectName: "addOrigin"; ui: view.ui; implicitHeight: 40; text: "Add"; onClicked: view.addOrigin() }
     }
 
+    Row2 {
+        title: "Unlock automatically on this computer"
+        detail: "After you unlock once, Nimbus keeps the key in this computer's keyring and opens the wallet itself at start. Turning it off deletes that key. Paying always still asks you."
+        WalletToggle { ui: view.ui; accent: view.ui.cyan; id: autoUnlock; objectName: "autoUnlockSwitch"; checked: true; onToggled: view.dirty = true; Accessible.name: "Unlock automatically on this computer" }
+    }
     Text {
         Layout.fillWidth: true; textFormat: Text.PlainText; topPadding: 6
         font.family: view.ui.sans; font.pixelSize: 14; font.weight: Font.DemiBold; color: view.ui.ink

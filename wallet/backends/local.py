@@ -319,14 +319,17 @@ class LocalVault:
             _aead_decrypt(key, doc["os_wrap"], _AAD_OS)
 
     def unlock_with_os(self) -> None:
-        """Unlock with the key held by the OS keychain. Weaker: any process as this user can do this."""
+        """Unlock with the key held by the OS keychain. Weaker: any process as this user can do this. The keychain is asked
+        BEFORE the vault lock is taken: a locked keychain may wait on a prompt and must not freeze status calls."""
+        doc = self._read()
+        if not doc.get("os_wrap"):
+            raise Locked("OS unlock is not enabled for this vault")
+        key = self.keystore.get()
+        if key is None:
+            raise Locked("the OS keychain has no wrapping key for this vault")
         with self._lock:
-            doc = self._read()
-            if not doc.get("os_wrap"):
-                raise Locked("OS unlock is not enabled for this vault")
-            key = self.keystore.get()
-            if key is None:
-                raise Locked("the OS keychain has no wrapping key for this vault")
+            if self._dek is not None:
+                return   # unlocked meanwhile (typed password); keep that session
             self._open(_aead_decrypt(key, doc["os_wrap"], _AAD_OS), doc)
 
     def _open(self, dek: bytes, doc: dict) -> None:
