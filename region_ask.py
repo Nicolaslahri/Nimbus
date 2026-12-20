@@ -116,8 +116,10 @@ def route_intent(text: str) -> Intent:
 
 # What starts a circle-ask by words alone: "circle this", "select an area and ...", "ask about a region".
 _TRIGGER = re.compile(r"^\W*(?:(?:hey\s+)?nimbus\W+)?(?:(?:let me |i want to |i'll |can you |could you |please )+)?"
-                      r"(?:circle|select|snip|crop|highlight|drag|region|area|ask about (?:a|an|this) (?:region|area|part|selection)|"
+                      r"(?P<verb>circle|select|snip|crop|highlight|drag|region|area|ask about (?:a|an|this) (?:region|area|part|selection)|"
                       r"look at (?:this|that) (?:region|area|part))\b\W*(?P<rest>.*)$", re.I)
+_DEICTIC = re.compile(r"^\W*(?:this|that|it|these|those|here|something|an? (?:area|region|part|bit|section)|and|then|to|so|for|about|"
+                      r"what|where|how|why|please|now|a|my (?:selection|screen)|the (?:area|region|part|selection|bit|section))\b", re.I)
 _DESCRIBE_SCREEN = re.compile(r"^\W*(?:(?:hey\s+)?nimbus\W+)?(?:(?:can|could) you |please )?(?:describe|read|narrate|explain) "
                               r"(?:to me |for me )?(?:my |the |this )?(?:whole |entire )?(?:screen|desktop|monitor|display)"
                               r"(?: for me| to me| out loud| aloud)?\W*$|"
@@ -132,6 +134,10 @@ def match_trigger(text: str) -> str | None:
     """None when the sentence is not a circle-ask request; otherwise the question that came with it ("" if none)."""
     m = _TRIGGER.match(text or "")
     if not m:
+        return None
+    # winfix-r5: "circle the calculator equals button" names a thing to draw on; only "circle this/it/that ..." (or a bare
+    # "circle") asks the user to drag a region. The named version goes on to the drawing engine.
+    if m.group("verb").lower() in ("circle", "highlight") and m.group("rest").strip() and not _DEICTIC.match(m.group("rest")):
         return None
     rest = re.sub(r"^(?:(?:this|that|it|an? (?:area|region|part)|something|and|then|to|so)\b\W*)+", "", m.group("rest"), flags=re.I)
     return rest.strip()

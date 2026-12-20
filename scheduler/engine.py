@@ -66,6 +66,8 @@ def get_tz(name: str) -> ZoneInfo:
     try:
         return ZoneInfo(name)
     except (ZoneInfoNotFoundError, ValueError, OSError) as e:
+        if str(name).strip().upper() in ("UTC", "Z", "GMT", "ETC/UTC"):   # winfix-r5: no tzdata on a clean Windows install
+            return timezone.utc  # type: ignore[return-value]
         raise ValidationError(f"unknown time zone {name!r}") from e
 
 

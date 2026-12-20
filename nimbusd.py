@@ -2195,7 +2195,7 @@ class Brain:
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
             cwd=tempfile.gettempdir() if WIN else os.environ.get("XDG_RUNTIME_DIR", "/tmp"),
             **win_proc.popen_flags(),  # CREATE_NO_WINDOW: no console flashing up
-            env=win_proc.child_env({"MAX_THINKING_TOKENS": "0"}) if WIN else claude_warm.child_env())  # answer straight away: no extended thinking, no telemetry chatter
+            env=win_proc.child_env(claude_warm.FAST_ENV) if WIN else claude_warm.child_env())  # answer straight away: no extended thinking, no telemetry chatter
         _CHILDREN[:] = [c for c in _CHILDREN if c.poll() is None] + [self.p]
         win_proc.track_child(self.p)
         self.lines: queue.Queue = queue.Queue()

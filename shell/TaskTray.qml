@@ -148,15 +148,15 @@ Rectangle {
         RowLayout {  // take-over controls
             visible: tray.ui.busy
             Layout.fillWidth: true; spacing: 8
-            NimbusButton { ui: tray.ui; text: "Resume"; primary: true; visible: tray.ui.paused
+            NimbusButton { ui: tray.ui; text: "Resume"; primary: true; visible: !!tray.ui.paused
                            onClicked: tray.ui.toClient({cmd: "resume"}) }
-            NimbusButton { ui: tray.ui; text: "Next"; primary: true; visible: !tray.ui.paused && tray.ui.stepWait !== null
+            NimbusButton { ui: tray.ui; text: "Next"; primary: true; visible: !tray.ui.paused && !!tray.ui.stepWait
                            onClicked: tray.ui.toClient({cmd: "step", id: tray.ui.stepWait.id, do: "next"}) }
-            NimbusButton { ui: tray.ui; text: "Skip"; visible: !tray.ui.paused && tray.ui.stepWait !== null
+            NimbusButton { ui: tray.ui; text: "Skip"; visible: !tray.ui.paused && !!tray.ui.stepWait
                            onClicked: tray.ui.toClient({cmd: "step", id: tray.ui.stepWait.id, do: "skip"}) }
-            NimbusButton { ui: tray.ui; text: "Pause"; visible: !tray.ui.paused && tray.ui.stepWait === null
+            NimbusButton { ui: tray.ui; text: "Pause"; visible: !tray.ui.paused && !tray.ui.stepWait
                            onClicked: tray.ui.toClient({cmd: "pause"}) }
-            NimbusButton { ui: tray.ui; text: "Step by step"; selected: tray.ui.stepMode
+            NimbusButton { ui: tray.ui; text: "Step by step"; selected: !!tray.ui.stepMode
                            onClicked: tray.ui.setStepMode(!tray.ui.stepMode) }
             Item { Layout.fillWidth: true }
             NimbusButton { ui: tray.ui; text: "Stop"; accent: tray.ui.danger; onClicked: tray.ui.stop() }

@@ -46,7 +46,7 @@ _TOKENS = (
 )
 _KEYWORD = r"(?:key|secret|token|password|passwd|pwd|passphrase|credential|authorization|bearer|cookie|client_secret)"
 LOG_SECRET = re.compile(
-    r"(?i)(\b[\w.-]*" + _KEYWORD + r"[\w.-]*[\"']?\s*[:=]\s*[\"']?(?:Bearer\s+)?)([^\s\"',}&]{4,})"   # key=value, "key": "value"
+    r"(?i)(\b[\w.-]*" + _KEYWORD + r"[\w.-]*[\"']?\s*[:=]\s*[\"']?(?:(?:Bearer|Basic|Digest|Negotiate|Token)\s+)?)([^\s\"',}&]{4,})"   # key=value, "key": "value"
     r"|(?i:(\bBearer\s+))[A-Za-z0-9._~+/\-]{12,}=*"
     r"|(://[^/\s:@]+:)[^/\s@]{3,}(?=@)"                                                 # user:pass@host
     r"|(?:" + "|".join(_TOKENS) + r")")

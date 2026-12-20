@@ -345,6 +345,12 @@ def list_windows(include_minimized: bool = False, all_desktops: bool = False) ->
     desktop number in `workspace`."""
     a = _api()
     fg = a.u.GetForegroundWindow()
+    try:   # winfix-r5: a Store app's foreground window can be its child (CoreWindow); the top-level frame is the one listed
+        a.u.GetAncestor.argtypes = [a.w.HWND, a.w.UINT]
+        a.u.GetAncestor.restype = a.w.HWND
+        fg = a.u.GetAncestor(fg, 2) or fg   # GA_ROOT
+    except Exception:  # noqa: BLE001
+        pass
     desk = current_desktop()
     out: list[dict] = []
     cloaked = a.ctypes.c_int(0)

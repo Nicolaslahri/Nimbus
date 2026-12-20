@@ -129,10 +129,20 @@ class A11yResolver:
         n = self.by_id.get(mark_id)
         return n["box"] if n else None
 
+    _ROLE_WORDS = re.compile(r"(?:\s+(?:button|icon|key|tab|link|field|box|menu|item|control|toggle|checkbox|option))+$")
+
     def named(self, text: str) -> list[Box]:
         t = text.lower().strip()
         if not t:
             return []
+        found = self._named(t)
+        if not found:   # winfix-r5: "the equals button" names the control "Equals": drop the role word the user added
+            t2 = self._ROLE_WORDS.sub("", re.sub(r"^(?:the|a|an)\s+", "", t)).strip()
+            if t2 and t2 != t:
+                found = self._named(t2)
+        return found
+
+    def _named(self, t: str) -> list[Box]:
         scored = []
         for i, n in enumerate(self.nodes):
             name = str(n.get("name", "")).lower()

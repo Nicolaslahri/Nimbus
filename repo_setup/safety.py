@@ -165,8 +165,8 @@ KEEP_ENV = ("PATH", "LANG", "LC_ALL", "TERM", "TMPDIR", "TEMP", "TMP", "SYSTEMRO
 def scrubbed_env(home: str, extra: dict | None = None) -> dict:
     """PATH and locale only, a project-local HOME, no inherited tokens (GITHUB_TOKEN, AWS_*, SSH_AUTH_SOCK...)."""
     env = {k: os.environ[k] for k in KEEP_ENV if k in os.environ}
-    env["HOME"] = home
-    env["USERPROFILE"] = home
+    env["HOME"] = str(home)   # winfix-r5: CreateProcess wants str values, a Path crashed it
+    env["USERPROFILE"] = str(home)
     env.update({str(k): str(v) for k, v in (extra or {}).items()})
     return env
 

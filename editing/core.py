@@ -290,6 +290,22 @@ class Context:
         return r
 
 
+_STAMP_LOCK = threading.Lock()
+_STAMP_LAST = 0.0
+
+
+def stamp() -> float:
+    """time.time() that never repeats or goes backwards. Windows' clock ticks every 15.6 ms, so two changes made in
+    the same tick shared a timestamp and "was there a newer change than X" (editing.undo) compared equal (winfix-r5)."""
+    global _STAMP_LAST
+    with _STAMP_LOCK:
+        t = time.time()
+        if t <= _STAMP_LAST:
+            t = _STAMP_LAST + 1e-6
+        _STAMP_LAST = t
+        return t
+
+
 class _History:
     """Nimbus's own operations, newest last: (label, Premiere undo steps, time)."""
 
@@ -299,7 +315,7 @@ class _History:
 
     def push(self, label: str, steps: int) -> None:
         with self.lock:
-            self.items = (self.items + [(label, steps, time.time())])[-50:]
+            self.items = (self.items + [(label, steps, stamp())])[-50:]
 
     def pop(self):
         with self.lock:
