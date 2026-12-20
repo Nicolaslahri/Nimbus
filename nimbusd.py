@@ -2710,8 +2710,29 @@ def browser_exe() -> str | None:
 
 def acp_workdir() -> str:
     d = os.path.join(os.path.dirname(LOG), "nimbus-agent")
-    os.makedirs(d, exist_ok=True)
+    os.makedirs(d, mode=0o700, exist_ok=True)
+    if os.name == "posix":
+        os.chmod(d, 0o700)  # it holds a picture of the user's screen while a turn runs: nobody else's business
     return d
+
+
+def write_private(path: str, data: bytes) -> str:
+    """Write a file only its owner can read (a screenshot is whatever was on the screen: mail, banking, passwords).
+    The file is created 0600 from the start, never written first and tightened after, and never through a symlink."""
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(path, flags, 0o600)
+    with os.fdopen(fd, "wb") as fh:
+        fh.write(data)
+    if os.name == "posix":
+        os.chmod(path, 0o600)  # a file that already existed keeps its old mode otherwise
+    return path
+
+
+def drop_file(path: str) -> None:
+    try:
+        os.unlink(path)
+    except OSError:
+        pass
 
 
 MODELS_CHANGED = None  # set by the daemon: re-sends the model list to the bar
@@ -2960,9 +2981,7 @@ class AcpBrain:
                     if ag.image_ok:
                         blocks.append({"type": "image", "mimeType": c["source"]["media_type"], "data": c["source"]["data"]})
                     else:
-                        f = os.path.join(acp_workdir(), "screen.jpg")
-                        with open(f, "wb") as fh:
-                            fh.write(base64.b64decode(c["source"]["data"]))
+                        f = write_private(os.path.join(acp_workdir(), "screen.jpg"), base64.b64decode(c["source"]["data"]))
                         files.append(f)
             if files:
                 text += f"\n\nThe current screenshot is the image file {files[0]} (look at it)."
@@ -2981,7 +3000,11 @@ class AcpBrain:
                 if on_action:
                     for a in stream.feed(piece):
                         on_action(a)
-            reply = ag.prompt(sid, blocks, on_text)
+            try:
+                reply = ag.prompt(sid, blocks, on_text)
+            finally:
+                for f in files:  # the picture is not kept once the agent has answered
+                    drop_file(f)
         r = replyparse.parse_reply(reply)
         if not isinstance(r, dict):
             raise ValueError("no JSON")
@@ -10116,8 +10139,7 @@ class Daemon:
                     log_error("debug report")
                     emit("debug", {"error": str(e)})
             elif cmd == "snap":  # debug: save what the model would see
-                img = base64.b64decode(self.screen.shot())
-                open(os.path.join(os.path.dirname(LOG), "nimbus-snap.jpg"), "wb").write(img)
+                write_private(os.path.join(os.path.dirname(LOG), "nimbus-snap.jpg"), base64.b64decode(self.screen.shot()))
                 emit("snap", {"rects": desktop.OWN_RECTS})
             elif cmd == "ptt":
                 threading.Thread(target=self._ptt, args=(o,), daemon=True).start()
