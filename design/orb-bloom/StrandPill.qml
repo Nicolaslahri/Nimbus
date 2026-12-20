@@ -76,11 +76,14 @@ Item {
     function ease(n) { n = Math.max(0, Math.min(1, n)); return n * n * (3 - 2 * n) }
     readonly property real bodyAlpha: ease((t - 0.46) / 0.46)
 
+    property bool hc: false             // high contrast: black body, white edge, no grey text, outlined actions
+    property int focusAt: -1            // keyboard focus: which action wears the ring
     // ---- the glass: no border of its own, the strands are its edge
     Rectangle {
         x: pill.px; y: pill.py; width: pill.pw; height: pill.ph
         radius: Math.min(height / 2, pill.corner)
-        color: "#e30a0b10"
+        color: pill.hc ? "#000000" : "#e30a0b10"
+        border.width: pill.hc ? 2 : 0; border.color: "#ffffff"
         opacity: pill.bodyAlpha
         scale: 0.94 + 0.06 * pill.bodyAlpha
         transformOrigin: pill.side === "right" ? Item.Left : pill.side === "left" ? Item.Right : pill.side === "top" ? Item.Bottom : Item.Top
@@ -213,7 +216,7 @@ Item {
         Text {
             visible: pill.label !== ""
             text: pill.caps ? pill.label.toUpperCase() : pill.label
-            color: pill.tint
+            color: pill.hc ? "#ffffff" : pill.tint
             font.family: pill.family; font.pixelSize: pill.caps ? 11 : 14; font.weight: pill.caps ? Font.DemiBold : Font.Medium
             font.letterSpacing: pill.caps ? 2.4 : 0.2
         }
@@ -236,7 +239,7 @@ Item {
                     required property int lag
                     text: w + " "
                     font: pill.bodyFont
-                    color: pill.value !== "" ? "#b4bad0" : "#f3f5fb"
+                    color: pill.hc ? "#ffffff" : pill.value !== "" ? "#b4bad0" : "#f3f5fb"
                     opacity: 0
                     transform: Translate { id: rise; y: 7 }
                     SequentialAnimation {
@@ -266,7 +269,7 @@ Item {
             Text {
                 anchors.verticalCenter: parent.verticalCenter
                 visible: field.text === ""
-                text: pill.placeholder; font: pill.bodyFont; color: "#8d93ab"
+                text: pill.placeholder; font: pill.bodyFont; color: pill.hc ? "#ffffff" : "#8d93ab"
             }
         }
         Column {
@@ -335,7 +338,7 @@ Item {
                         visible: !!rw.modelData.note
                         anchors.right: parent.right; y: (rw.modelData.bar !== undefined ? 1 : 6)
                         text: rw.modelData.note || ""
-                        color: "#9aa1b8"
+                        color: pill.hc ? "#ffffff" : "#9aa1b8"
                         font.family: pill.family; font.pixelSize: 14; font.features: { "tnum": 1 }
                     }
                     Rectangle {
@@ -363,7 +366,7 @@ Item {
         Text {
             visible: pill.sub !== ""
             text: pill.sub
-            color: "#9299b1"
+            color: pill.hc ? "#ffffff" : "#9299b1"
             font.family: pill.family; font.pixelSize: 14
         }
         Item {                                  // a thin track with a bead on it
@@ -417,12 +420,18 @@ Item {
                     readonly property bool main: index === pill.actions.length - 1
                     width: actT.implicitWidth + 30; height: 32; radius: 16
                     // no outlines: the main action is a soft wash of the orb's colour, the other a faint grey one
-                    color: main ? Qt.alpha(pill.tint, hit.containsMouse ? 0.30 : 0.16) : hit.containsMouse ? "#1fffffff" : "#0dffffff"
+                    color: pill.hc ? (main ? "#ffffff" : "#000000") : main ? Qt.alpha(pill.tint, hit.containsMouse ? 0.30 : 0.16) : hit.containsMouse ? "#1fffffff" : "#0dffffff"
+                    border.width: pill.hc ? 2 : 0; border.color: "#ffffff"
+                    Rectangle {         // keyboard focus: a ring standing clear of the button
+                        visible: pill.focusAt === act.index
+                        anchors.fill: parent; anchors.margins: -4; radius: height / 2
+                        color: "transparent"; border.width: 2; border.color: pill.hc ? "#ffe14a" : "#ffffff"
+                    }
                     Text {
                         id: actT
                         anchors.centerIn: parent
                         text: act.modelData
-                        color: act.main ? Qt.lighter(pill.tint, 1.12) : "#c2c7d8"
+                        color: pill.hc ? (act.main ? "#000000" : "#ffffff") : act.main ? Qt.lighter(pill.tint, 1.12) : "#c2c7d8"
                         font.family: pill.family; font.pixelSize: 14; font.weight: Font.Medium; font.letterSpacing: 0.1
                     }
                     Canvas {            // time left, drawn as beads running round the main action

@@ -2244,7 +2244,7 @@ var pages = [
  {
   "id": "appearance",
   "n": "Appearance",
-  "d": "Orb, bar, theme, accent, text size, motion, name and accessibility",
+  "d": "Orb, theme, accent, text size, motion, name and accessibility",
   "rows": [
    {
     "h": "Follow system"
@@ -2256,64 +2256,58 @@ var pages = [
     "b": "Follow system"
    },
    {
-    "h": "Orb and bar"
-   },
-   {
-    "t": "Orb only",
-    "d": "Idle and working show just the orb. Click it to open the bar.",
-    "k": "switch",
-    "v": 1
-   },
-   {
-    "t": "Always show the bar",
-    "d": "Keep the full command bar on screen",
-    "k": "switch",
-    "v": 0
+    "h": "The orb"
    },
    {
     "t": "Orb size",
-    "d": "Only when orb only is on; 80 to 160 px in steps of 8",
+    "d": "The orb on screen resizes as you drag",
     "k": "slider",
     "v": 0.4,
     "u": "112 px"
    },
    {
-    "t": "Adapt to the wallpaper",
-    "d": "A faint shade behind the orb keeps it readable on bright wallpapers",
-    "k": "switch",
-    "v": 1
-   },
-   {
-    "t": "Bar size",
-    "d": "How large the command bar is",
-    "k": "choice",
-    "o": [
-     "Small",
-     "Medium",
-     "Large"
-    ],
-    "v": 1
-   },
-   {
-    "t": "Compact bar",
-    "d": "Tighter spacing, less height",
-    "k": "switch",
-    "v": 0
-   },
-   {
-    "t": "Bar position",
-    "d": "Where the bar sits on the screen",
+    "t": "Where it rests",
+    "d": "Drag the orb anywhere; this is where it goes back to",
     "k": "choice",
     "o": [
      "Where I put it",
      "Bottom",
      "Bottom left",
      "Bottom right",
-     "Top",
-     "Top left",
-     "Top right"
+     "Top"
     ],
     "v": 0
+   },
+   {
+    "t": "Where pills open",
+    "d": "Auto picks the side with the most room",
+    "k": "choice",
+    "o": [
+     "Auto",
+     "Right",
+     "Left",
+     "Above",
+     "Below"
+    ],
+    "v": 0
+   },
+   {
+    "t": "Eyes when idle",
+    "d": "The orb rests as two small eyes that look around",
+    "k": "switch",
+    "v": 1
+   },
+   {
+    "t": "Running things beside the orb",
+    "d": "Timers, music and long jobs ride next to it",
+    "k": "switch",
+    "v": 1
+   },
+   {
+    "t": "Adapt to the wallpaper",
+    "d": "A faint shade behind the orb keeps it readable on bright wallpapers",
+    "k": "switch",
+    "v": 1
    },
    {
     "h": "Colour scheme"

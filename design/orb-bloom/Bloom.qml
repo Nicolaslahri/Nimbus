@@ -14,6 +14,9 @@ Item {
     property real ox: width / 2
     property real oy: height - orbD / 2 - 96
     property bool backdrop: false
+    property bool hcKey: false              // H: high contrast on every state
+    readonly property bool hc: hcKey || now.hc === true
+    property int tabAt: -1                  // Tab walks the pill's actions, Enter presses the one in the ring
     property bool paused: false
     property bool offline: false          // offscreen rendering: software canvas, fixed time step
     property real clock: 0
@@ -140,6 +143,7 @@ Item {
         { g: "Setup", n: "Brain", scene: "thinking", ms: 6000, label: "Setup  ·  1 of 7  ·  Brain", text: "Pick a brain. I found two already.",
           rows: [{ text: "Your Claude plan", note: "found  ·  signed in", state: "pick" }, { text: "A local model", note: "found Ollama", state: "pick" }, { text: "An API key", note: "any provider", state: "pick" }] },
         { g: "Setup", n: "Brain: signing in", scene: "waiting", ms: 4600, label: "Setup  ·  1 of 7  ·  Brain", text: "Finish signing in using the window that opened.", sub: "I will notice when you are done", actions: ["Cancel"] },
+        { g: "Setup", n: "Brain: no local server", scene: "offline", ms: 5200, label: "No servers found on this PC", sub: "Runs on this PC or your network. Nothing leaves your machine.", input: true, hint: "Add a server address, like 192.168.0.5:8080" },
         { g: "Setup", n: "Brain: which provider", scene: "thinking", ms: 5200, label: "Setup  ·  1 of 7  ·  Brain", text: "Whose key is it?",
           rows: [{ text: "OpenAI", state: "pick" }, { text: "Gemini", state: "pick" }, { text: "MiniMax", state: "pick" }, { text: "Other", note: "OpenAI or Anthropic style", state: "pick" }] },
         { g: "Setup", n: "Brain: the key", scene: "otp", ms: 5600, label: "Setup  ·  1 of 7  ·  Brain", sub: "Kept in your keyring and never shown again", input: true, secret: true, hint: "Paste your key" },
@@ -150,11 +154,13 @@ Item {
         { g: "Setup", n: "Talk shortcut", scene: "waiting", ms: 5200, label: "Setup  ·  2 of 7  ·  Talk shortcut", plain: true, value: "Super + Space", sub: "Free  ·  hold it in any app, talk, let go", actions: ["Change", "Keep it"] },
         { g: "Setup", n: "Talk shortcut: changing", scene: "type", scene2: "waiting", ms: 5200, label: "Press the keys you want", plain: true, value: "Ctrl + Alt + Space", sub: "Ctrl + Alt + Space is free", actions: ["Cancel", "Use this"] },
         { g: "Setup", n: "Allow the microphone", scene: "muted", ms: 5000, label: "Setup  ·  3 of 7  ·  Microphone", text: "Let Nimbus use your microphone?", sub: "I listen only while you hold the key or say my name", actions: ["Use typing only", "Allow"] },
+        { g: "Setup", n: "No microphone found", scene: "muted", ms: 4800, label: "No microphone found", text: "Plug one in, or use typing only.", sub: "Typing works everywhere talking does", actions: ["Use typing only", "Check again"] },
         { g: "Setup", n: "Speech model", scene: "ota", ms: 4600, label: "Setup  ·  3 of 7  ·  Microphone", text: "Downloading the speech model", sub: "first time only  ·  142 of 480 MB", job: true },
         { g: "Setup", n: "Microphone", scene: "userspeaking", ms: 5200, label: "Setup  ·  3 of 7  ·  Microphone", text: "Say something. I can hear you.", sub: "HyperX QuadCast", actions: ["Another microphone", "Continue"] },
         { g: "Setup", n: "Spoken replies", scene: "speaking", ms: 6000, label: "Setup  ·  4 of 7  ·  Spoken replies", text: "Should I talk back?",
           rows: [{ text: "Off", note: "text only", state: "pick" }, { text: "Short", note: "one sentence for quick answers", state: "pick" }, { text: "Full", note: "reads the whole reply", state: "pick" }] },
         { g: "Setup", n: "Choosing a voice", scene: "speaking", ms: 5200, label: "Setup  ·  4 of 7  ·  Voice", text: "“This is how I sound.”", sub: "Aria  ·  3 of 8", actions: ["Previous", "Next", "Keep this one"] },
+        { g: "Setup", n: "Voice could not install", scene: "fault", ms: 4800, label: "The voice could not be installed", text: "Replies stay as text for now.", sub: "You can try again in Settings › Voice", actions: ["Try again", "Keep it off"] },
         { g: "Setup", n: "Seeing the screen", scene: "lens", ms: 5000, label: "Setup  ·  5 of 7  ·  Permissions", text: "Let Nimbus see your screen?", sub: "So I can read what is on screen when you ask about it", actions: ["Not now", "Allow"] },
         { g: "Setup", n: "Clicking and typing", scene: "click", scene2: "ready", ms: 5000, label: "Setup  ·  5 of 7  ·  Permissions", text: "Let Nimbus click and type for you?", sub: "So I can click where you point", actions: ["Not now", "Allow"] },
         { g: "Setup", n: "Notifications", scene: "alarm", scene2: "ready", ms: 5000, label: "Setup  ·  5 of 7  ·  Permissions", text: "Show notifications?", sub: "So timers and finished jobs can reach you in another app", actions: ["Not now", "Allow"] },
@@ -215,7 +221,16 @@ Item {
         { g: "Cards", n: "Checking what it learned", scene: "learn", ms: 6000, label: "Did I get this right?",
           rows: [{ text: "Open the Reports folder", state: "done" }, { text: "Export as PDF", state: "done" }, { text: "Mail it to the team", state: "done" }], actions: ["Fix a step", "Yes, keep it"] },
         { g: "Cards", n: "A word to explain", scene: "waiting", ms: 5600, label: "What do you mean by “the usual folder”?", sub: "Tell me once and I will remember", input: true, hint: "It means…" },
-        { g: "Cards", n: "Profile changed", scene: "switching", scene2: "ready", ms: 4800, toast: { text: "Profile: Editing", more: "auto, Premiere is open", action: "Change" } }
+        { g: "Cards", n: "Profile changed", scene: "switching", scene2: "ready", ms: 4800, toast: { text: "Profile: Editing", more: "auto, Premiere is open", action: "Change" } },
+        // ---- drawn on the screen, and living on the desktop
+        { g: "Screen", n: "Air draw", scene: "lens", ms: 6500, over: "airdraw", label: "Air draw", text: "Draw with your fingertip. Hold still to finish." },
+        { g: "Screen", n: "Marking up the screen", scene: "ready", ms: 6500, over: "annotate", label: "Marking up", text: "Spotlight, callouts, a measure, a highlight and a blur." },
+        { g: "Screen", n: "Widgets on the desktop", scene: "ready", ms: 7000, over: "widgets", eyes: true },
+        // ---- access: the same pills in high contrast, and where the keyboard is
+        { g: "Access", n: "High contrast", scene: "vault", ms: 5600, hc: true, label: "Permission", text: "Delete both clips for good?", sub: "8.6 GB  ·  this cannot be undone", actions: ["Deny", "Allow once"] },
+        { g: "Access", n: "High contrast: a list", scene: "thinking", ms: 5600, hc: true, label: "Which one?", rows: [{ text: "Coast · Final", note: "edited today", state: "pick" }, { text: "Coast · Draft", note: "3 weeks ago", state: "pick" }], actions: ["Cancel"] },
+        { g: "Access", n: "Keyboard focus", scene: "waiting", ms: 5600, focusAt: 1, label: "Reminder", text: "Call the dentist.", sub: "Tab moves the ring  ·  Enter presses it", actions: ["In an hour", "Done"] },
+        { g: "Access", n: "Keyboard focus, high contrast", scene: "waiting", ms: 5600, hc: true, focusAt: 0, label: "Reminder", text: "Call the dentist.", sub: "Tab moves the ring  ·  Enter presses it", actions: ["In an hour", "Done"] }
     ]
     readonly property var qrSample: ["11111110010000101010101111111","10000010110101011000101000001","10111010010100101001101011101","10111010010001010101001011101","10111010111111111110001011101","10000010001010111001001000001","11111110101010101010101111111","00000000001000001111000000000","10101010000100001000100010010","10101101101111010000011001001","10001010001010100111010110111","01001100111101100011111101010","10101010000100111010010110011","10001001010000111111110111001","11010010001101010010111110111","01001100111100010111000101110","11010011000110000011110100011","01101001100011000010000110101","10011111001110100110100101011","01010101001101111111100010110","10110011111000100001111110000","00000000101010111011100010011","11111110011111010011101011011","10000010010000010010100010110","10111010100110001100111111011","10111010010100010000010001010","10111010110110100010101110001","10000010011110010011000111010","11111110111001010110110110111"]
     readonly property var now: beats[beat]
@@ -252,6 +267,9 @@ Item {
         else if (e.key === Qt.Key_Left) go(beat - 1)
         else if (e.key === Qt.Key_Space && !now.input) paused = !paused
         else if (e.key === Qt.Key_B && !now.input) backdrop = !backdrop
+        else if (e.key === Qt.Key_H && !now.input) hcKey = !hcKey
+        else if (e.key === Qt.Key_Tab && (now.actions || []).length) tabAt = (tabAt + 1) % now.actions.length
+        else if ((e.key === Qt.Key_Return || e.key === Qt.Key_Enter) && tabAt >= 0 && !now.input) go(beat + 1)
         else if (e.key === Qt.Key_BracketRight) orbD = Math.min(280, orbD + 16)
         else if (e.key === Qt.Key_BracketLeft) orbD = Math.max(96, orbD - 16)
         else return
@@ -261,7 +279,7 @@ Item {
     // left / right work wherever the keyboard focus is inside the window (a pill's text field used to swallow them)
     Shortcut { sequences: ["Right", "PgDown"]; enabled: !root.settingsOpen; context: Qt.WindowShortcut; onActivated: root.go(root.beat + 1) }
     Shortcut { sequences: ["Left", "PgUp"]; enabled: !root.settingsOpen; context: Qt.WindowShortcut; onActivated: root.go(root.beat - 1) }
-    Rectangle { anchors.fill: parent; visible: root.backdrop; color: "#06070b" }
+    Rectangle { anchors.fill: parent; visible: root.backdrop || root.hc; color: root.hc ? "#000000" : "#06070b" }
     // and two arrows to click, for when the window does not have the keyboard
     Row {
         z: 10; anchors.right: parent.right; anchors.rightMargin: 24; anchors.bottom: parent.bottom; anchors.bottomMargin: 14; spacing: 6
@@ -312,6 +330,8 @@ Item {
         transport: root.now.transport || []
         progress: root.now.song ? (root.now.song[0] + root.beatT) / root.now.song[1] : -1
         input: root.now.input === true
+        hc: root.hc
+        focusAt: root.now.focusAt !== undefined ? root.now.focusAt : root.tabAt
         shown: root.now.input === true || text !== "" || value !== "" || rows.length > 0 || panel !== ""
         onAction: root.go(root.beat + 1)
         onSubmitted: s => root.go(root.now.secret || root.now.rows ? root.beat + 1 : 4)
@@ -350,7 +370,7 @@ Item {
     }
     Overlays {
         anchors.fill: parent
-        kind: root.now.over || ""; t: root.beatT; clock: root.clock; tint: orb.accent
+        kind: root.now.over || ""; t: root.beatT; ox: root.ox; oy: root.oy; clock: root.clock; tint: orb.accent
         family: face.status === FontLoader.Ready ? face.font.family : "Rubik"
     }
     // take-over: an amber ring of beads turns round the orb for as long as Nimbus holds the mouse and keyboard
@@ -502,7 +522,7 @@ Item {
     // ---- the orb's menu, and the settings window that grows out of the orb
     property bool menuOpen: now.menu === true
     property bool settingsOpen: false
-    onBeatChanged: menuOpen = Qt.binding(() => now.menu === true)
+    onBeatChanged: { tabAt = -1; menuOpen = Qt.binding(() => now.menu === true) }
     MouseArea { anchors.fill: parent; enabled: root.menuOpen; z: -1; onClicked: root.menuOpen = false }     // click away
     OrbMenu {
         id: orbMenu

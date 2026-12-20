@@ -9,6 +9,8 @@ Item {
     property color tint: "#83e4fa"
     property string family: "sans-serif"
     property real clock: 0
+    property real ox: 0
+    property real oy: 0
     property real t: 0                  // seconds since this overlay came up
     opacity: kind !== "" ? 1 : 0
     visible: opacity > 0.01
@@ -19,7 +21,7 @@ Item {
     // a stand-in app window for the marks to point at
     Item {
         id: stage
-        visible: ov.shown !== "subtitles"
+        visible: ["pointer", "region", "badges", "annotate"].indexOf(ov.shown) >= 0
         x: (parent.width - 640) / 2; y: 70; width: 640; height: 330
         Rectangle { anchors.fill: parent; radius: 18; color: "#14ffffff"; border.width: 1; border.color: "#14ffffff" }
         Rectangle { x: 22; y: 20; width: 180; height: 10; radius: 5; color: "#26ffffff" }
@@ -72,6 +74,41 @@ Item {
                 const gl = g.createRadialGradient(px, py, 0, px, py, 26); gl.addColorStop(0, Qt.alpha(ov.tint, 0.35)); gl.addColorStop(1, "rgba(0,0,0,0)")
                 g.fillStyle = gl; g.fillRect(px - 26, py - 26, 52, 52); g.fillStyle = col
             }
+            else if (k === "airdraw") {
+                // the stroke so far: a looping line of beads, the newest brightest, a fingertip at its head
+                const p = Math.min(1, ov.t / 3.2), n = Math.round(150 * p), cx = width / 2, cy = 235
+                let hx = 0, hy = 0
+                for (let i = 0; i <= n; i++) {
+                    const q = i / 150 * 2 * Math.PI
+                    hx = cx + Math.sin(q * 2) * 190 * (0.55 + 0.45 * Math.cos(q)); hy = cy + Math.sin(q * 3 + 0.6) * 92
+                    g.globalAlpha = 0.35 + 0.65 * (i / Math.max(1, n)); g.beginPath(); g.arc(hx, hy, 1.9, 0, 2 * Math.PI); g.fill()
+                }
+                g.globalAlpha = 1; g.fillStyle = "#ffffff"; g.beginPath(); g.arc(hx, hy, 4.5, 0, 2 * Math.PI); g.fill()
+                g.fillStyle = col
+                if (p >= 1) {                                   // holding still: a ring fills, then the stroke is kept
+                    const h = Math.min(1, (ov.t - 3.2) / 1.2)
+                    for (let i = 0; i < 20; i++) { g.globalAlpha = i / 20 < h ? 1 : 0.2; const q = -Math.PI / 2 + i / 20 * 2 * Math.PI
+                        g.beginPath(); g.arc(hx + Math.cos(q) * 15, hy + Math.sin(q) * 15, 1.3, 0, 2 * Math.PI); g.fill() }
+                }
+            }
+            else if (k === "annotate") {
+                const e = v => Math.max(0, Math.min(1, (ov.t - v) / 0.5))
+                // spotlight: everything dims but one card
+                const sx0 = sx + 226 + 94, sy0 = sy + 56 + 48
+                g.globalAlpha = 0.55 * e(0.2); g.fillStyle = "#05060a"
+                g.beginPath(); g.rect(0, 0, width, sy + 345); g.arc(sx0, sy0, 78, 0, 2 * Math.PI, true); g.fill()
+                g.fillStyle = col
+                const ring = []; for (let a = 0; a < 48; a++) ring.push([sx0 + Math.cos(a / 48 * 6.283) * 78, sy0 + Math.sin(a / 48 * 6.283) * 78])
+                g.save(); g.globalAlpha = e(0.2); beadsAlong(ring, true, (c * 0.3) % 1); g.restore()
+                // a measure: a bead line with end ticks
+                const mx0 = sx + 22, mx1 = sx + 210, my = sy + 188
+                g.globalAlpha = e(1.2); beadsAlong([[mx0, my], [mx0 + (mx1 - mx0) * e(1.2), my]], false, 2)
+                g.globalAlpha = e(1.2); g.fillStyle = "#ffffff"; g.fillRect(mx0 - 1, my - 7, 2, 14); g.fillRect(mx0 + (mx1 - mx0) * e(1.2) - 1, my - 7, 2, 14); g.fillStyle = col
+                // a callout's leader, from its chip to the Export button
+                g.globalAlpha = e(2.0); beadsAlong([[sx + 430, sy + 250], [sx + 430 + 52 * e(2.0), sy + 250 + 40 * e(2.0)]], false, 2)
+                // highlighter over the title
+                g.globalAlpha = 0.33 * e(2.8); g.fillStyle = "#ffe14a"; g.fillRect(sx + 16, sy + 12, 192 * e(2.8), 26)
+            }
             else if (k === "region") {
                 const p = Math.min(1, ov.t / 1.6), e = 1 - Math.pow(1 - p, 3)
                 const x0 = sx + 30, y0 = sy + 48, x1 = x0 + 60 + 340 * e, y1 = y0 + 40 + 190 * e
@@ -83,6 +120,95 @@ Item {
                 for (const q of [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]) { g.beginPath(); g.arc(q[0], q[1], 3, 0, 2 * Math.PI); g.fill() }
             }
         }
+    }
+    // ---- air draw: the pen toolbar
+    Rectangle {
+        visible: ov.shown === "airdraw"
+        anchors.horizontalCenter: parent.horizontalCenter; y: 352; width: tb.implicitWidth + 20; height: 40; radius: 20; color: "#eb0a0b10"; border.width: 1; border.color: Qt.alpha(ov.tint, 0.3)
+        Row { id: tb; anchors.centerIn: parent; spacing: 4
+            Repeater { model: ["Undo", "Cancel", "Done"]
+                Rectangle { required property string modelData; required property int index
+                    width: tt.implicitWidth + 24; height: 28; radius: 14; color: index === 2 ? Qt.alpha(ov.tint, 0.18) : "transparent"
+                    Text { id: tt; anchors.centerIn: parent; text: parent.modelData; color: parent.index === 2 ? Qt.lighter(ov.tint, 1.2) : "#c2c7d8"; font.family: ov.family; font.pixelSize: 14; font.weight: Font.Medium } } } }
+    }
+    // ---- marking up: the labelled pieces
+    Item {
+        visible: ov.shown === "annotate"; anchors.fill: parent
+        Rectangle { x: stage.x + 84; y: stage.y + 198; width: mt.implicitWidth + 16; height: 22; radius: 11; color: "#e30a0b10"; opacity: Math.min(1, Math.max(0, ov.t - 1.4) * 3)
+            Text { id: mt; anchors.centerIn: parent; text: "188 px"; color: "#ffffff"; font.family: ov.family; font.pixelSize: 12; font.features: { "tnum": 1 } } }
+        Rectangle { x: stage.x + 300; y: stage.y + 234; width: cr.implicitWidth + 16; height: 32; radius: 16; color: "#eb0a0b10"; border.width: 1; border.color: Qt.alpha(ov.tint, 0.5); opacity: Math.min(1, Math.max(0, ov.t - 1.9) * 3)
+            Row { id: cr; anchors.centerIn: parent; spacing: 8
+                Rectangle { width: 20; height: 20; radius: 10; color: ov.tint; Text { anchors.centerIn: parent; text: "1"; color: "#0a0b10"; font.family: ov.family; font.pixelSize: 12; font.weight: Font.Bold } }
+                Text { text: "Press this to finish"; color: "#ffffff"; font.family: ov.family; font.pixelSize: 13; anchors.verticalCenter: parent.verticalCenter } } }
+        Rectangle {         // a blur patch over something private: a field of soft beads
+            x: stage.x + 430; y: stage.y + 168; width: 188; height: 96; radius: 12; color: "#d914161f"; clip: true; opacity: Math.min(1, Math.max(0, ov.t - 3.4) * 3)
+            Grid { anchors.centerIn: parent; columns: 16; spacing: 7
+                Repeater { model: 112; Rectangle { required property int index; width: 4; height: 4; radius: 2; color: ov.tint; opacity: 0.12 + 0.2 * Math.abs(Math.sin(index * 1.7 + ov.clock)) } } }
+            Text { anchors.centerIn: parent; text: "Hidden"; color: "#c2c7d8"; font.family: ov.family; font.pixelSize: 12 } }
+    }
+    // ---- widgets on the desktop: small glass tiles edged in beads, the same family as the pills
+    component Tile: Item {
+        id: tile
+        property real delay: 0
+        property string title: ""
+        default property alias body: inner.data
+        readonly property real k: Math.max(0, Math.min(1, (ov.t - delay) / 0.6))
+        opacity: k; scale: 0.9 + 0.1 * k
+        Rectangle { anchors.fill: parent; radius: 22; color: "#e30a0b10" }
+        Canvas {
+            anchors.fill: parent; anchors.margins: -3
+            property real c: ov.clock
+            onCChanged: if (ov.shown === "widgets") requestPaint()
+            onPaint: {
+                const g = getContext("2d"); g.reset(); g.fillStyle = String(ov.tint)
+                const w = width - 6, h = height - 6, r = 22, per = 2 * (w + h - 4 * r) + 2 * Math.PI * r, n = Math.round(per / 7)
+                for (let i = 0; i < n; i++) {
+                    let d = i / n * per, x, y
+                    const segs = [w - 2 * r, Math.PI * r / 2, h - 2 * r, Math.PI * r / 2, w - 2 * r, Math.PI * r / 2, h - 2 * r, Math.PI * r / 2]
+                    let sIdx = 0; while (d > segs[sIdx]) { d -= segs[sIdx]; sIdx++ }
+                    const f = d / segs[sIdx], qa = f * Math.PI / 2
+                    if (sIdx === 0) { x = r + d; y = 0 } else if (sIdx === 1) { x = w - r + Math.sin(qa) * r; y = r - Math.cos(qa) * r }
+                    else if (sIdx === 2) { x = w; y = r + d } else if (sIdx === 3) { x = w - r + Math.cos(qa) * r; y = h - r + Math.sin(qa) * r }
+                    else if (sIdx === 4) { x = w - r - d; y = h } else if (sIdx === 5) { x = r - Math.sin(qa) * r; y = h - r + Math.cos(qa) * r }
+                    else if (sIdx === 6) { x = 0; y = h - r - d } else { x = r - Math.cos(qa) * r; y = r - Math.sin(qa) * r }
+                    const crest = Math.pow(Math.max(0, Math.cos((i / n - (c * 0.06 + tile.delay)) * 2 * Math.PI)), 20)
+                    g.globalAlpha = 0.2 + 0.8 * crest; g.beginPath(); g.arc(x + 3, y + 3, 0.9 + 1.1 * crest, 0, 2 * Math.PI); g.fill()
+                }
+            }
+        }
+        Text { x: 18; y: 14; text: tile.title.toUpperCase(); color: ov.tint; font.family: ov.family; font.pixelSize: 10; font.letterSpacing: 2 }
+        Item { id: inner; anchors.fill: parent; anchors.margins: 18; anchors.topMargin: 34 }
+    }
+    Item {
+        visible: ov.shown === "widgets"; anchors.fill: parent
+        Tile { x: 150; y: 70; width: 190; height: 190; title: "Pomodoro"; delay: 0.2
+            Canvas { anchors.centerIn: parent; width: 118; height: 118; property real c: ov.clock; onCChanged: requestPaint()
+                onPaint: { const g = getContext("2d"); g.reset(); g.fillStyle = String(ov.tint); const f = 0.62 - (c % 60) / 600
+                    for (let i = 0; i < 44; i++) { const q = -Math.PI / 2 + i / 44 * 2 * Math.PI; g.globalAlpha = i / 44 < f ? 1 : 0.2; g.beginPath(); g.arc(59 + Math.cos(q) * 54, 59 + Math.sin(q) * 54, i / 44 < f ? 1.9 : 1.2, 0, 2 * Math.PI); g.fill() } } }
+            Text { anchors.centerIn: parent; text: "15:32"; color: "#ffffff"; font.family: ov.family; font.pixelSize: 30; font.weight: Font.Light; font.features: { "tnum": 1 } }
+            Text { anchors.horizontalCenter: parent.horizontalCenter; y: 92; text: "round 2 of 4"; color: "#9aa1b8"; font.family: ov.family; font.pixelSize: 11 } }
+        Tile { x: 362; y: 70; width: 250; height: 120; title: "Lisbon"; delay: 0.4
+            Text { text: "22°"; color: "#ffffff"; font.family: ov.family; font.pixelSize: 44; font.weight: Font.Light }
+            Text { x: 96; y: 8; text: "Sunny spells"; color: "#ffffff"; font.family: ov.family; font.pixelSize: 14 }
+            Text { x: 96; y: 30; text: "high 24°  ·  low 15°"; color: "#9aa1b8"; font.family: ov.family; font.pixelSize: 12 } }
+        Tile { x: 362; y: 208; width: 250; height: 132; title: "Today"; delay: 0.6
+            Column { spacing: 9
+                Repeater { model: [["Stand-up", "10:00", true], ["Send the invoice", "", true], ["Call the dentist", "16:30", false]]
+                    Row { required property var modelData; spacing: 9
+                        Rectangle { width: 12; height: 12; radius: 6; anchors.verticalCenter: parent.verticalCenter; color: parent.modelData[2] ? ov.tint : "transparent"; border.width: 1.5; border.color: ov.tint }
+                        Text { text: parent.modelData[0]; color: parent.modelData[2] ? "#8b91a8" : "#ffffff"; font.family: ov.family; font.pixelSize: 14; font.strikeout: parent.modelData[2] }
+                        Text { text: parent.modelData[1]; color: "#8b91a8"; font.family: ov.family; font.pixelSize: 12; anchors.verticalCenter: parent.verticalCenter } } } } }
+        Tile { x: 634; y: 70; width: 210; height: 150; title: "Note"; delay: 0.8
+            Text { width: parent.width; wrapMode: Text.WordWrap; text: "Ask Maya about the colour pass before Friday."; color: "#ffffff"; font.family: ov.family; font.pixelSize: 15; lineHeight: 1.25 } }
+        Tile { x: 634; y: 238; width: 210; height: 102; title: "Water"; delay: 1.0
+            Row { spacing: 7; y: 6
+                Repeater { model: 8; Rectangle { required property int index; width: 15; height: 24; radius: 4; color: index < 5 ? Qt.alpha(ov.tint, 0.85) : "transparent"; border.width: 1.5; border.color: Qt.alpha(ov.tint, 0.7) } } }
+            Text { y: 40; text: "5 of 8 glasses"; color: "#9aa1b8"; font.family: ov.family; font.pixelSize: 12 } }
+        Tile { x: 866; y: 70; width: 264; height: 96; title: "A widget asks"; delay: 1.2
+            Text { text: "Renew the domain today?"; color: "#ffffff"; font.family: ov.family; font.pixelSize: 14 }
+            Row { y: 26; spacing: 6
+                Repeater { model: ["No", "Yes"]; Rectangle { required property string modelData; required property int index; width: 54; height: 26; radius: 13; color: index ? Qt.alpha(ov.tint, 0.18) : "#12ffffff"
+                    Text { anchors.centerIn: parent; text: parent.modelData; color: parent.index ? Qt.lighter(ov.tint, 1.2) : "#c2c7d8"; font.family: ov.family; font.pixelSize: 13 } } } } }
     }
     // the size of the dragged box
     Rectangle {
