@@ -33,6 +33,7 @@ from .audit import AuditLog
 from .backends.base import BackendUnavailable, Locked, NotFound, OriginRefused, SecretBuf
 from .config import Settings, load_settings, runtime_dir, save_settings, wallet_dir
 from .lock import LockManager
+from .version import code_version
 from .models import FillRole, Handle, InvalidHandle, ItemKind, WalletError
 
 _DEFAULT_ROLE = {ItemKind.LOGIN: FillRole.USERNAME, ItemKind.CARD: FillRole.CC_NUMBER, ItemKind.UPI: FillRole.UPI_ID,
@@ -57,6 +58,9 @@ AUTO_UNLOCK_FIX = ("Nimbus could not keep the wallet unlocked on this computer, 
                       else "install and unlock a keyring (GNOME Keyring or KWallet) and log in to it")
                    + ", then unlock the wallet once more. Or turn the switch off in Settings, Wallet.")
 
+CODE_VERSION = code_version()   # frozen when this process starts: what the daemon compares with the code on disk
+RELOCK_RETRY_S = 30.0       # after a failed silent re-unlock, do not ask the keyring again for this long
+AUTO_LOCK_REASONS = ('idle', 'suspend', 'screen_lock')   # locks the wallet does by itself; a silent re-unlock may follow
 AUTO_UNLOCK_WAIT_S = 3.0   # how long start waits for the silent unlock before saying ready
 REVEAL_SHOW_S = 20   # how long Settings > Wallet shows a revealed value before it hides it again
 _REVEAL_ROLE = {ItemKind.LOGIN: FillRole.PASSWORD, ItemKind.CARD: FillRole.CC_NUMBER, ItemKind.UPI: FillRole.UPI_ID,
@@ -108,6 +112,10 @@ class WalletService:
         self.lockman.on_lock = self._auto_lock
         self._auto_note: str = ""            # the one-time keyring note, handed out by the first m_status after it is set
         self._auto_note_said = False
+        self._manual_lock = False            # the person locked it on purpose: no silent re-unlock until they unlock again
+        self._relock_mu = threading.Lock()
+        self._relock_after = 0.0
+        self.code_version = CODE_VERSION
         wevents.set_failure_audit(lambda ev, why: self.audit.append("event_dropped", reason=f"{ev}.{why}"[:60].lower()))
 
     # ------------------------------------------------------------ plumbing
@@ -154,14 +162,32 @@ class WalletService:
             return {"id": rid, "ok": False, "error": err}
 
     def _need_unlocked(self) -> None:
-        if self.backend.status().get("state") != "unlocked":
+        if self.backend.status().get("state") != "unlocked" and not self._silent_reunlock():
             raise Locked("wallet is locked")
+
+    def _silent_reunlock(self) -> bool:
+        """A request needs the vault and it is locked (idle lock, suspend, or a keyring that was not ready at start): open it
+        from the OS keyring without asking anything, when "Unlock automatically on this computer" is on. Not after a Lock the
+        person pressed. The keyring is asked outside the service lock, one request at a time, and not again for a while
+        after it said no."""
+        if not self.settings.auto_unlock or self._manual_lock:
+            return False
+        with self._relock_mu:
+            if self.backend.status().get("state") == "unlocked":
+                return True   # another request got there first
+            if self._clock() < self._relock_after:
+                return False
+            ok = self._try_os_unlock()
+            if not ok:
+                self._relock_after = self._clock() + RELOCK_RETRY_S
+            return ok
 
     def _auto_lock(self, reason: str) -> None:
         self._lock(reason)
 
     def _lock(self, reason: str) -> None:
         with self._mu:
+            self._manual_lock = reason not in AUTO_LOCK_REASONS
             self.backend.lock()
             self._drop_nonces()
             self._approved.clear()
@@ -180,8 +206,14 @@ class WalletService:
         st = self.backend.status()
         return {"backend": st, "locked": st.get("state") != "unlocked", "autolock_s": self.settings.autolock_s,
                 "store_cvv": self.settings.store_cvv, "audit_ok": self.audit.verify()[0],
-                "auto_unlock_note": self._take_auto_note(),
+                "auto_unlock_note": self._take_auto_note(), "code_version": self.code_version, "busy": self.busy(),
                 "settings": self.settings.to_dict()}   # limits, allow-list and switches for Settings > Wallet (no secrets in here)
+
+    def busy(self) -> bool:
+        """A fill or an order is under way (an authorised fill not yet released, or an approved task still live): do not restart."""
+        with self._mu:
+            now = self._clock()
+            return bool(self._nonces) or any(exp > now for t in self._approved.values() for exp in t.values())
 
     def m_unlock(self, password: Optional[str] = None, mode: str = "password") -> dict:
         try:
@@ -197,6 +229,7 @@ class WalletService:
         except Locked as e:
             self.audit.append("unlock_failed", reason="locked" if "attempts" in str(e) else "auth", mode=mode)
             raise
+        self._manual_lock = False
         self.lockman.arm()
         self.audit.append("unlock", mode=mode, outcome="ok")
         if mode != "os":
@@ -244,6 +277,9 @@ class WalletService:
         once. Returns True when the wallet is now unlocked."""
         if not self.settings.auto_unlock:
             return False
+        return self._try_os_unlock()
+
+    def _try_os_unlock(self) -> bool:
         try:
             st = self.backend.status()
             if st.get("state") != "locked" or st.get("unlock_mode") != "password+os":
@@ -274,6 +310,7 @@ class WalletService:
         if confirm != "FORGET ALL":
             raise BadRequest('forget_all needs confirm="FORGET ALL"')
         with self._mu:
+            self._manual_lock = True
             fa = getattr(self.backend, "forget_all", None)
             fa() if fa else self.backend.lock()
             self._drop_nonces()
@@ -560,7 +597,11 @@ class WalletService:
 
     def m_set_settings(self, **changes: Any) -> dict:
         merged = {**self.settings.to_dict(), **changes}
+        if "autolock_s" in changes:
+            merged["autolock_user_set"] = True   # the person chose it: the old-default migration leaves it alone
         new = Settings.from_dict(merged)
+        if "autolock_s" in changes and new.autolock_s != changes["autolock_s"]:
+            new.autolock_user_set = self.settings.autolock_user_set   # refused value: not a choice
         was_on = self.settings.auto_unlock
         self.settings = new
         self.lockman.set_idle(new.autolock_s)
@@ -751,6 +792,14 @@ def write_tokens(svc: WalletService, directory: Optional[str] = None) -> dict[st
     return out
 
 
+def write_pid(directory: Optional[str] = None) -> str:
+    p = os.path.join(directory or runtime_dir(), "service.pid")
+    fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="ascii") as f:
+        f.write(str(os.getpid()))
+    return p
+
+
 def make_backend(settings: Settings) -> Any:
     if settings.backend == "local":
         from .backends.local import LocalVault
@@ -770,6 +819,7 @@ def main(argv: Optional[list] = None) -> int:
     settings = load_settings()
     svc = WalletService(make_backend(settings), settings)
     write_tokens(svc)
+    write_pid()
     srv, t = serve(svc)
     svc.lockman.start()
     # A locked keyring can pop an unlock prompt and wait for the person; never hold up "ready" (or the status calls) on it.

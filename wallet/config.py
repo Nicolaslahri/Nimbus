@@ -39,12 +39,15 @@ def runtime_dir() -> str:
 
 
 AUTOLOCK_MIN_S, AUTOLOCK_MAX_S = 15, 86400
+AUTOLOCK_OFF = 0                      # idle lock off: the wallet never locks by itself because nobody touched it
+OLD_AUTOLOCK_DEFAULTS = (60, 300)     # what older installs started with (300 in code, 60 in the owner's file); not a choice
 
 
 @dataclass
 class Settings:
     backend: str = "local"                 # local | bitwarden | keepassxc | onepassword
-    autolock_s: int = 300                  # idle seconds before the wallet locks (never "off")
+    autolock_s: int = AUTOLOCK_OFF         # idle seconds before the wallet locks; 0 = never (the default, Settings > Wallet can set one)
+    autolock_user_set: bool = False        # True once the person chose a value in Settings; an old default is migrated, a choice never
     unlock_mode: str = "password"          # password | os  (os = weaker: any process as this user can unlock)
     store_cvv: bool = False                # CVV is stored only if the user turns this on, labelled
     per_order_limit: float = 1000.0        # rupees
@@ -66,6 +69,9 @@ class Settings:
                 setattr(s, k, type(getattr(s, k))(v))
 
         num("autolock_s", AUTOLOCK_MIN_S, AUTOLOCK_MAX_S)
+        v = d.get("autolock_s")
+        if v == AUTOLOCK_OFF and isinstance(v, int) and not isinstance(v, bool):
+            s.autolock_s = AUTOLOCK_OFF
         num("per_order_limit", 0, 10_000_000)
         num("per_day_limit", 0, 100_000_000)
         num("approval_ttl_s", 30, 86400)
@@ -73,12 +79,14 @@ class Settings:
             s.backend = d["backend"]
         if d.get("unlock_mode") in ("password", "os"):
             s.unlock_mode = d["unlock_mode"]
-        for k in ("store_cvv", "remote_pay_yes", "auto_unlock"):
+        for k in ("store_cvv", "remote_pay_yes", "auto_unlock", "autolock_user_set"):
             if isinstance(d.get(k), bool):
                 setattr(s, k, d[k])
         al = d.get("merchant_allowlist")
         if isinstance(al, list):
             s.merchant_allowlist = [x for x in al if isinstance(x, str) and x.startswith("https://") and len(x) < 255]
+        if s.autolock_s in OLD_AUTOLOCK_DEFAULTS and not s.autolock_user_set:
+            s.autolock_s = AUTOLOCK_OFF   # no record that the person picked it: it is the old default, which locked every minute
         return s
 
     def to_dict(self) -> dict:
@@ -89,9 +97,16 @@ def load_settings(path: "str | None" = None) -> Settings:
     path = path or os.path.join(wallet_dir(), "settings.json")
     try:
         with open(path, encoding="utf-8") as f:
-            return Settings.from_dict(json.load(f))
+            raw = json.load(f)
     except (OSError, ValueError):
         return Settings()
+    s = Settings.from_dict(raw)
+    if isinstance(raw, dict) and raw.get("autolock_s") != s.autolock_s and s.autolock_s == AUTOLOCK_OFF:
+        try:
+            save_settings(s, path)   # migrate once on disk, so the old 60 s does not come back
+        except OSError:
+            pass
+    return s
 
 
 def save_settings(s: Settings, path: "str | None" = None) -> None:

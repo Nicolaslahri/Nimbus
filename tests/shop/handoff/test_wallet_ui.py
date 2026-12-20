@@ -457,7 +457,7 @@ class LimitsSettings(Base):
         h = self.page(Settings().to_dict())
         self.assertEqual(h.prop_of("perOrder", "text"), "1000")
         self.assertEqual(h.prop_of("perDay", "text"), "3000")
-        self.assertEqual(h.prop_of("autolock", "text"), "5")
+        self.assertEqual(h.prop_of("autolock", "text"), "0")   # idle lock off by default
         self.assertFalse(h.prop_of("storeCvvSwitch", "checked"))
         self.assertFalse(h.prop_of("remotePaySwitch", "checked"))
         self.assertIn("Off means paying can only be approved on this computer.", h.blob())
@@ -487,9 +487,9 @@ class LimitsSettings(Base):
 
     def test_autolock_range_is_checked(self):
         h = self.page()
-        self.edit(h, "autolock", "0")
+        self.edit(h, "autolock", "2000")
         h.click("apply")
-        self.assertIn("Auto-lock must be 1 to 1440 minutes", h.blob())
+        self.assertIn("Idle lock must be 0 (never) or 1 to 1440 minutes", h.blob())
         self.assertEqual(h.emitted(), [])
         self.edit(h, "autolock", "10")
         h.click("apply")

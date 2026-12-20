@@ -224,3 +224,127 @@ class KeyringPrompt(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FakeClock:
+    def __init__(self):
+        self.mono, self.wall = 1000.0, 1_700_000_000.0
+
+    def advance(self, s):
+        self.mono += s
+        self.wall += s
+
+
+class NoIdleLockByDefault(Base):
+    def test_default_is_never_and_zero_is_allowed(self):
+        self.assertEqual(Settings().autolock_s, 0)
+        self.assertEqual(Settings.from_dict({}).autolock_s, 0)
+        self.assertEqual(Settings.from_dict({"autolock_s": 0, "autolock_user_set": True}).autolock_s, 0)
+        self.assertEqual(Settings.from_dict({"autolock_s": 5}).autolock_s, 0)      # below the minimum: default
+
+    def test_a_service_with_the_default_never_locks_when_idle(self):
+        from wallet.lock import LockManager
+        clock = FakeClock()
+        locks = []
+        lm = LockManager(locks.append, Settings().autolock_s, monotonic=lambda: clock.mono, wall=lambda: clock.wall,
+                         screen_locked=lambda: False)
+        lm.arm()
+        clock.advance(86400 * 3)
+        self.assertIsNone(lm.check())
+        self.assertEqual(locks, [])
+        lm.set_idle(60)    # Settings > Wallet can still set one
+        lm.arm()
+        clock.advance(61)
+        self.assertEqual(lm.check(), "idle")
+
+
+class Migration(Base):
+    def write(self, d):
+        p = os.path.join(self.tmp.name, "settings-test.json")
+        with open(p, "w", encoding="utf-8") as f:
+            json.dump(d, f)
+        return p
+
+    def test_old_default_60_with_no_record_becomes_never_and_is_saved(self):
+        p = self.write({"autolock_s": 60, "unlock_mode": "password"})
+        self.assertEqual(load_settings(p).autolock_s, 0)
+        with open(p, encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["autolock_s"], 0)
+        self.assertEqual(load_settings(p).autolock_s, 0)
+
+    def test_old_code_default_300_is_migrated_too(self):
+        self.assertEqual(load_settings(self.write({"autolock_s": 300})).autolock_s, 0)
+
+    def test_a_value_the_user_chose_is_left_alone(self):
+        p = self.write({"autolock_s": 60, "autolock_user_set": True})
+        self.assertEqual(load_settings(p).autolock_s, 60)
+        self.assertEqual(load_settings(self.write({"autolock_s": 900})).autolock_s, 900)
+
+    def test_choosing_60_in_settings_sticks_across_restart(self):
+        s = self.created(settings=Settings())
+        self.assertTrue(self.ui(s, "set_settings", autolock_s=60)["ok"])
+        self.assertEqual(s.settings.autolock_s, 60)
+        self.assertTrue(s.settings.autolock_user_set)
+        self.assertEqual(load_settings().autolock_s, 60)
+
+
+class SilentReunlock(Base):
+    def make(self):
+        from wallet.lock import LockManager
+        self.clock = FakeClock()
+        vault = LocalVault(self.vpath, keystore=Keystore(self.kr), kdf=KdfParams.minimum())
+        lm = LockManager(lambda r: None, 60, monotonic=lambda: self.clock.mono, wall=lambda: self.clock.wall,
+                         screen_locked=lambda: False)
+        s = WalletService(vault, Settings(autolock_s=60, autolock_user_set=True), AuditLog(self.apath),
+                          clock=lambda: self.clock.mono, lock_manager=lm)
+        self.assertTrue(self.ui(s, "create_vault", password=MASTER)["ok"])
+        return s
+
+    def hints(self, s):
+        return s.handle_request({"id": 1, "token": s.tokens["daemon"], "method": "list_hints", "params": {}})
+
+    def test_request_after_an_idle_lock_unlocks_silently(self):
+        s = self.make()
+        self.clock.advance(61)
+        self.assertEqual(s.lockman.check(), "idle")
+        self.assertEqual(s.backend.status()["state"], "locked")
+        r = self.hints(s)
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(s.backend.status()["state"], "unlocked")
+        self.assertEqual(s.audit.tail(1)[0]["mode"], "auto")
+
+    def test_not_after_the_lock_button(self):
+        s = self.make()
+        self.ui(s, "lock")
+        self.assertEqual(self.hints(s)["error"]["code"], "locked")
+        self.assertTrue(self.ui(s, "unlock", password=MASTER)["ok"])     # a typed unlock clears the manual lock
+        s._lock("idle")
+        self.assertTrue(self.hints(s)["ok"])
+
+    def test_not_when_the_switch_is_off(self):
+        s = self.make()
+        self.ui(s, "set_settings", auto_unlock=False)
+        s._lock("idle")
+        self.assertEqual(self.hints(s)["error"]["code"], "locked")
+
+    def test_keyring_down_fails_locked_and_is_not_asked_again_for_a_while(self):
+        s = self.make()
+        s._lock("idle")
+        self.kr.fail = RuntimeError("keyring is locked")
+        self.assertEqual(self.hints(s)["error"]["code"], "locked")
+        self.kr.fail = None
+        self.assertEqual(self.hints(s)["error"]["code"], "locked")      # inside the retry gap
+        self.clock.advance(31)
+        self.assertTrue(self.hints(s)["ok"])
+
+    def test_reveal_still_needs_the_master_password_after_a_silent_unlock(self):
+        s = self.make()
+        self.ui(s, "put_item", handle="card:hdfc", fields={"number": "4111111111111111", "exp": "12/30", "name": "N L"},
+                origins=["https://shop.test"])
+        s._lock("idle")
+        r = self.ui(s, "reveal", handle="card:hdfc")
+        self.assertFalse(r["ok"])                                       # no password given: refused
+        r = self.ui(s, "reveal", handle="card:hdfc", password="wrong password here")
+        self.assertFalse(r["ok"])
+        r = self.ui(s, "reveal", handle="card:hdfc", password=MASTER)
+        self.assertTrue(r["ok"], r)

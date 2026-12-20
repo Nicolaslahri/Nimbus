@@ -4427,6 +4427,35 @@ def origin_of_url(url: object) -> str:
         return ""
 
 
+def _wallet_service_pids() -> list:
+    """Pids of this user's wallet service: the pid file the service writes, else (an older service) a scan of /proc."""
+    out: list = []
+    try:
+        from wallet.config import runtime_dir
+        with open(os.path.join(runtime_dir(), "service.pid"), encoding="ascii") as f:
+            pid = int(f.read().strip())
+        if os.path.isdir("/proc"):   # a stale file whose pid now belongs to something else must not be killed
+            with open(f"/proc/{pid}/cmdline", "rb") as f:
+                if b"wallet.service" not in f.read().split(b"\0"):
+                    raise ValueError("pid reused")
+        out.append(pid)
+    except (OSError, ValueError, ImportError):
+        pass
+    if not out and os.path.isdir("/proc"):
+        me = os.getuid() if hasattr(os, "getuid") else None
+        for name in os.listdir("/proc"):
+            if not name.isdigit() or int(name) == os.getpid():
+                continue
+            try:
+                with open(f"/proc/{name}/cmdline", "rb") as f:
+                    argv = f.read().split(b"\0")
+                if b"-m" in argv and b"wallet.service" in argv and os.stat(f"/proc/{name}").st_uid == me:
+                    out.append(int(name))
+            except OSError:
+                continue
+    return [p for p in out if p != os.getpid()]
+
+
 class WalletLink:
     """The daemon's two views of the wallet service. `daemon` can list hints, authorise fills and audit; it never
     gets a secret value. `ui` (unlock, store, forget) is used only by commands that come from the bar itself."""
@@ -4439,6 +4468,10 @@ class WalletLink:
         self._mu = threading.Lock()
         self._last_spawn = 0.0
         self.proc = None
+        self.busy = lambda: False            # Daemon sets it: True while a payment or order is in progress
+        self._stale = False                  # a stale service was found but a payment was under way: look again later
+        self._last_ver_check = 0.0
+        self._ver_mu = threading.Lock()
 
     def _alive(self) -> bool:
         try:
@@ -4481,6 +4514,60 @@ class WalletLink:
                     return True
             return False
 
+    VERSION_RECHECK = 30.0   # seconds between looks at a stale service that could not be restarted yet
+
+    def start_and_check(self) -> None:
+        """Daemon start: make sure a wallet service is running AND runs the code that is on disk now."""
+        if self.ensure_running():
+            self.check_version()
+
+    def check_version(self) -> str:
+        """Compare the running service's code version with the code on disk. A stale one is stopped and started again, so a
+        deploy takes effect; never while a payment is in progress (then it is looked at again later). Returns
+        current | restarted | busy | down | failed."""
+        from wallet.version import code_version
+        with self._ver_mu:
+            self._last_ver_check = time.monotonic()
+            try:
+                st = self._client("daemon").call("status")
+            except Exception:  # noqa: BLE001
+                self._c.clear()
+                return "down"
+            if st.get("code_version") == code_version():
+                self._stale = False
+                return "current"
+            # an old service has no code_version at all; both it and a different hash mean stale
+            if st.get("busy") or self.busy():
+                self._stale = True
+                log_line("wallet service is older than the code; waiting for the payment to finish")
+                return "busy"
+            self._stale = False
+            log_line("wallet service is older than the code; restarting it")
+            self._stop_service()
+            self._c.clear()
+            self._last_spawn = 0.0
+            return "restarted" if self.ensure_running() else "failed"
+
+    def _stop_service(self, wait: float = 5.0) -> None:
+        """Stop the running wallet service (it keeps no state worth saving: the vault is locked on exit and re-opens from the
+        keyring). Found by its pid file, or, for a service from before the pid file, by its command line."""
+        pids = _wallet_service_pids()
+        for pid in pids:
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except OSError:
+                pass
+        end = time.monotonic() + wait
+        while time.monotonic() < end and self._alive():
+            time.sleep(0.1)
+        if self._alive():
+            for pid in pids:
+                try:
+                    os.kill(pid, getattr(signal, "SIGKILL", signal.SIGTERM))
+                except OSError:
+                    pass
+            time.sleep(0.3)
+
     def _client(self, role: str):
         if role in self._c:
             return self._c[role]
@@ -4494,6 +4581,11 @@ class WalletLink:
     def call(self, method: str, *, _as: str = "daemon", **params):
         """Returns the result, or raises RuntimeError with a short safe message. `_as` picks the service role
         (a field role such as "password" is an ordinary keyword and goes through to the service)."""
+        if self._stale and self.autostart and time.monotonic() - self._last_ver_check >= self.VERSION_RECHECK:
+            try:
+                self.check_version()
+            except Exception:  # noqa: BLE001
+                log_error("wallet version check")
         try:
             try:
                 return self._client(_as).call(method, **params)
@@ -4713,6 +4805,12 @@ class ShopLink:
         self._start_lock = threading.Lock()
         self._starting = False
         self.cvv_wait: dict[str, dict] = {}     # task -> {handle, tab, merchant, done}: orders waiting for a typed CVV
+
+    def busy(self) -> bool:
+        """An order is being set up, run, or waiting for a confirmation or a typed CVV."""
+        with self.cv:
+            return bool(self._starting or self.waiting or self.cvv_wait
+                        or any(r.get("result") is None for r in self.flows.values()))
 
     # ---- answers from the bar
     def expect(self, cid: str, cart_hash: str) -> None:
@@ -9116,6 +9214,7 @@ class Daemon:
             except Exception:  # noqa: BLE001
                 log_error("camera boot")
         self.wallet = WalletLink()
+        self.wallet.busy = lambda: self.shop.busy() or bool(self.pay_approvals._t)
         self.pay_approvals = PayApprovals()
         self.ledger = DayLedger(os.path.join(os.path.dirname(CONFIG), "direct-orders.json"))
         self.shop = ShopLink(self)
@@ -11864,7 +11963,7 @@ def main() -> None:
         sys.exit(0)
     d = Daemon()
     d.wallet.autostart = True
-    threading.Thread(target=d.wallet.ensure_running, name="wallet-start", daemon=True).start()
+    threading.Thread(target=d.wallet.start_and_check, name="wallet-start", daemon=True).start()
     threading.Thread(target=warm_loop, args=(d,), name="first-cmd-warm", daemon=True).start()
     try:    # GPU screen reading ("where is X"): load the OCR model in the background, tesseract answers until it is up
         from drawing import gpu_ocr
