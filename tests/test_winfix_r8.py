@@ -121,3 +121,28 @@ class FirstCommandWarmUp(unittest.TestCase):
 
     def test_started_from_main(self):
         self.assertIn("target=warm_loop", read("nimbusd.py"))
+
+
+class ClosedBrowserIsNotLost(unittest.TestCase):
+    def _procs(self, names):
+        return [mock.Mock(info={"name": n}) for n in names]
+
+    def test_detects_browsers(self):
+        import psutil
+        with mock.patch.object(psutil, "process_iter", return_value=self._procs(["bash", "chrome"])):
+            self.assertTrue(nimbusd.browser_running())
+        with mock.patch.object(psutil, "process_iter", return_value=self._procs(["msedge.exe"])):
+            self.assertTrue(nimbusd.browser_running())
+        with mock.patch.object(psutil, "process_iter", return_value=self._procs(["bash", "qs", "python3"])):
+            self.assertFalse(nimbusd.browser_running())
+
+    def test_unsure_counts_as_running(self):
+        import psutil
+        with mock.patch.object(psutil, "process_iter", side_effect=RuntimeError):
+            self.assertTrue(nimbusd.browser_running())
+
+    def test_watch_treats_no_browser_as_ok(self):
+        src = read("nimbusd.py")
+        i = src.index("def _conn_watch")
+        self.assertIn("browser_running()", src[i:i + 1500])
+        self.assertIn('state = "ok"', src[i:i + 1500])

@@ -953,6 +953,23 @@ def visible_player(players: list[dict], bridge=None) -> dict | None:
     return None
 
 
+_BROWSER_PROCS = re.compile(r"^(?:chrome|google-chrome|chromium|chromium-browser|brave|brave-browser|msedge|microsoft-edge|"
+                            r"vivaldi|opera|thorium|helium|firefox|zen)(?:\.exe)?$", re.I)
+
+
+def browser_running() -> bool:
+    """Is any browser the extension can live in running? True when unsure (then a lost link is still reported)."""
+    try:
+        import psutil  # noqa: PLC0415
+        for p in psutil.process_iter(["name"]):
+            n = (p.info.get("name") or "").lower()
+            if _BROWSER_PROCS.match(n) or n.startswith(("chrome", "brave", "chromium", "msedge")):
+                return True
+        return False
+    except Exception:  # noqa: BLE001
+        return True
+
+
 def media_control(action: str, hint: str = "", bridge=None) -> str:
     """Pause / play / toggle / next / previous on the player the user means: the one on screen unless they name another.
     hint: words from the request ("video", "youtube", "music", "spotify"...). bridge: the browser extension, if up."""
@@ -10240,16 +10257,24 @@ class Daemon:
                 log_error("bg watch")
 
     def _conn_watch(self) -> None:
-        """The browser bridge as one word, reported only after it held for 3 s (a flap inside that is silent)."""
+        """The browser bridge as one word, reported only after it held for 3 s (a flap inside that is silent).
+        A closed browser is not a lost connection: while no browser is running the bridge counts as fine."""
         deb = feedback.Debounce("ok")
         ever_up, down_at, since = False, time.time(), feedback.ms()
+        last_check, browser = 0.0, True
         while True:
             time.sleep(0.5)
             up = self.bridge.up
             if up:
                 ever_up, down_at = True, time.time()
-            state = feedback.conn_state(up, ever_up, self.bridge.port_error, time.time() - down_at,
-                                        restarted=self.restarted and not ever_up)
+            elif time.time() - last_check > 2.0:
+                last_check, browser = time.time(), browser_running()
+            if not up and not browser and not self.bridge.port_error:
+                down_at = time.time()          # the clock starts when a browser is open again
+                state = "ok"
+            else:
+                state = feedback.conn_state(up, ever_up, self.bridge.port_error, time.time() - down_at,
+                                            restarted=self.restarted and not ever_up)
             new = deb.feed(state)
             if new:
                 emit("conn", feedback.conn_event(new, feedback.ms(), str(self.cfg.get("port", ""))))
