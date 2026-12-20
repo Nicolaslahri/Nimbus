@@ -6839,6 +6839,8 @@ class Task:
                 results.append(f"{label}: skipped by the user")
                 continue
             pauses = self.gate.pauses
+            if "<<<" in label:  # a page label the model copied with its untrusted-text wrapper: show what is inside
+                label = re.sub(r"\s+", " ", instant_more.unfence(label))
             self.steps.append({"id": sid, "label": label, "state": "running"})
             self.open_steps[sid] = self.steps[-1]
             self.did.append(a.get("do", "?"))

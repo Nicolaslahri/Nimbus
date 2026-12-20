@@ -114,8 +114,16 @@ _CLICKABLE = frozenset("button link tab menuitem menuitemcheckbox menuitemradio 
                        "treeitem combobox textbox searchbox submit a input select summary".split())
 
 
+def unfence(s) -> str:
+    """Page text arrives wrapped in "<<<UNTRUSTED_PAGE nonce=...>> ... <<<END nonce=...": the label is what is inside."""
+    s = str(s or "")
+    s = re.sub(r"<<<UNTRUSTED_PAGE[^\n]*?nonce=\S*\s*", "", s)
+    s = re.sub(r"\s*<<<END[^\n]*", "", s)
+    return s.strip()
+
+
 def _norm(s: str) -> str:
-    s = re.sub(r"[^\w\s]", " ", str(s or "").lower().replace("-", " "))
+    s = re.sub(r"[^\w\s]", " ", unfence(s).lower().replace("-", " "))
     s = re.sub(r"\b(?:the|a|an)\b", " ", s)
     return re.sub(r"\s+", " ", s).strip()
 

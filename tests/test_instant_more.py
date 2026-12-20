@@ -207,3 +207,14 @@ class SameSafeLabelTwice(unittest.TestCase):
         import instant_more as I
         els = [{"n": 1, "role": "button", "name": "Delete"}, {"n": 2, "role": "button", "name": "Delete"}]
         self.assertIsNone(I.find_element(els, "delete"))
+
+
+class FencedNames(unittest.TestCase):
+    """Live 2026-12-20: element names arrive fenced (<<<UNTRUSTED_PAGE nonce=...>>), so "Home" never matched."""
+
+    def test_unfenced_match(self):
+        import instant_more as I
+        f = lambda t: f"<<<UNTRUSTED_PAGE nonce=[redacted:secret] {t}\n<<<END nonce=[redacted:secret]>>>"
+        els = [{"n": 1, "role": "link", "name": f("YouTube Premium Home")}, {"n": 5, "role": "link", "name": f("Home")}]
+        self.assertEqual(I.find_element(els, "home")["n"], 5)
+        self.assertEqual(I.unfence(f("Shorts")), "Shorts")
