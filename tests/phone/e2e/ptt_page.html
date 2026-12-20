@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="stylesheet" href="/tokens.css"><link rel="stylesheet" href="/ptt.css">
+<style>
+ html,body{margin:0;height:100%;background:linear-gradient(var(--bg-top),var(--bg-bottom));color:var(--ink);font-family:var(--sans)}
+ #host{position:fixed;left:0;right:0;bottom:0;border-radius:24px 24px 0 0;border:1px solid var(--hairline);border-bottom:0;
+   background:linear-gradient(var(--panel-top),var(--panel-bottom))}
+</style></head>
+<body><div id="host"></div>
+<script src="/ptt.js"></script>
+<script>
+ window.frames_out = []; window.texts = []; window.sock = true; window.states = [];
+ window.ptt = NimbusPTT.create({ root: document.getElementById("host"),
+   send: f => { if (!window.sock) return false; window.frames_out.push(f); },
+   onText: t => window.texts.push(t), onState: s => window.states.push(s) });
+</script></body></html>

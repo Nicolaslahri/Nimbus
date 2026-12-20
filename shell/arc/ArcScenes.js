@@ -56,7 +56,7 @@ function entry(index, m) {
     var rgb = P.resolve(p.palette)
     var e = {
         index: index, id: m.id, title: m.title, subtitle: m.subtitle, params: p,
-        enter: m.enter, prepare: m.prepare, node: m.node, mark: m.mark || null,
+        enter: m.enter, prepare: m.prepare, node: m.node, mark: m.mark || null, titleFor: m.titleFor || null,
         hold: p.hold || 0, paletteRGB: rgb, accent: rgb.accent
     }
     scenes.push(e)

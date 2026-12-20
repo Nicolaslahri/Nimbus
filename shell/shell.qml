@@ -425,6 +425,8 @@ ShellRoot {
         function reloadExtension(): void { client.write(JSON.stringify({ cmd: "ext_reload" }) + "\n") }
         function settings(): void { root.page = 0; root.expanded = true; root.showSettings = true }
         function jobs(): void { root.toggleJobs() }
+        function phone(): void { root.openPhone() }
+        function pairPhone(): void { root.openPhone(); root.phoneCmd("pair_start", {}) }
         function settingsApp(section: string): void { settingsApp.open(section || "general") }
         // demo("all") tours every arc scene on the orb, demo("thinking") shows one, demo("stop") ends it; returns what it did
         function demo(scene: string): string { return arcDemo.show(scene) }
@@ -513,6 +515,8 @@ ShellRoot {
         if (arcDemo.running) { arcDemo.stop(); return }
         if (wizard.open) { wizard.handleEsc(); return }
         if (paletteModel.open) { paletteModel.close(); return }
+        if (root.phonePair) { phonePairCard.close(); return }   // declines or cancels the pairing
+        if (root.showPhone) { root.closePhone(); return }
         const act = HL.escAction({ busy: root.busy, listening: root.listening, expanded: root.expanded,
                                    settingsOpen: stack.settings.enabled, blocked: root.confirm !== null || repoStack.modal })
         if (act === "settings") { stack.settings.close(); return }
@@ -679,6 +683,7 @@ ShellRoot {
         command: ["python3", root.shellDir + "/../nimbusd_boot.py"]
         running: true
         onExited: (code, status) => {
+            root.phoneReset()
             if (root.busy) feedback.clientExited()   // a plain "agent stopped" failure card with Try again, never a raw error
             root.finishRun("", "failed", false)
             restartClient.restart()
@@ -1017,7 +1022,15 @@ ShellRoot {
         } else if (o.ev === "gesture") {
             root.gesture = d
         } else if (o.ev === "confirm_done") {
-            if (root.confirm && root.confirm.id === d.id) root.confirm = null   // answered by a hand gesture
+            if (root.confirm && d && root.confirm.id === d.id) root.confirm = null   // answered by a hand gesture, a phone, a timeout or Stop
+        } else if (o.ev === "phone_pair_card") {
+            // state "closed" (or no payload) removes the card; anything else shows it
+            if (!d || d.state === "closed") root.phonePair = null
+            else { root.phonePair = Object.assign({ recv: Date.now() }, d); root.showPhone = false; root.expanded = true }
+        } else if (o.ev === "phone_devices") {
+            root.phoneDevices = d || null
+        } else if (o.ev === "phone_indicator") {
+            root.phoneIndicator = d && d.active === true ? d : null
         } else if (o.ev === "presence") {
             root.presence = d; root.presenceSeen = Date.now()
         } else if (o.ev === "camera_settings") {
@@ -1182,6 +1195,25 @@ ShellRoot {
         family: root.sans
     }
 
+    // ================================================================ phone is watching the screen
+    // Its own always-on-top window, so it shows even when the bar is folded; it only goes away with the stream
+    // (or Stop). Top left, because the island docks top centre / right.
+    PanelWindow {
+        id: phoneBanner
+        screen: root.homeScreen
+        visible: root.phoneIndicator !== null && root.phoneIndicator.active === true
+        anchors { top: true; left: true }
+        margins { top: 14; left: 16 }
+        implicitWidth: phoneIndicatorPill.implicitWidth
+        implicitHeight: phoneIndicatorPill.implicitHeight
+        color: "transparent"
+        exclusionMode: ExclusionMode.Ignore
+        WlrLayershell.layer: WlrLayer.Overlay
+        WlrLayershell.namespace: "nimbus-phone-indicator"
+        WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+        PhoneIndicator { id: phoneIndicatorPill; ui: root }
+    }
+
     // ================================================================ pointer companion
     PanelWindow {
         id: pointerWin
@@ -1245,6 +1277,18 @@ ShellRoot {
     FontLoader { id: sansFont; source: "file:///etc/xdg/quickshell/caelestia/assets/google-sans-flex/GoogleSansFlex-VariableFont_GRAD,ROND,opsz,slnt,wdth,wght.ttf" }
     readonly property string sans: sansFont.status === FontLoader.Ready ? sansFont.font.family : "Rubik"
     property bool showSettings: false
+    // ---- phone access (PhonePairCard / PhoneDevices / PhoneIndicator), driven by phone_* events from nimbusd (phone/bridge.py)
+    property var phonePair: null              // phone_pair_card payload + recv (ms), null = no pairing going on
+    property var phoneDevices: null           // phone_devices payload
+    property var phoneIndicator: null         // phone_indicator payload; shown while active is true
+    property bool showPhone: false            // the Phone access card is open
+    readonly property bool reduceMotion: reducedMotion   // the name the phone cards use
+    function phoneCmd(what, extra) { toClient(Object.assign({ cmd: "phone", what: what }, extra || {})) }
+    function phoneDismissPair() { root.phonePair = null }
+    function openPhone() { root.page = 0; root.showSettings = false; root.showJobs = false; root.showPhone = true; root.expanded = true }
+    function closePhone() { root.showPhone = false; if (root.input) root.input.forceActiveFocus() }
+    // The daemon went away: nothing it was showing is true any more. The screen banner goes first (fail closed).
+    function phoneReset() { root.phoneIndicator = null; root.phonePair = null; root.phoneDevices = null }
     property var schedJobs: []       // scheduler rows for JobsPanel
     property int schedCount: 0
     property bool showJobs: false    // the Scheduled panel
@@ -1258,7 +1302,7 @@ ShellRoot {
     readonly property var repo: repoStack   // the "set up a repo" cards; RepoJobCard reads results through this
     readonly property bool showResults: !stack.settings.visible && !paletteCard.visible && !jobsPanel.visible && !confirm && !reviewLive && !repoStack.modal
     readonly property bool goalShown: goalPill.shown
-    onShowSettingsChanged: if (showSettings) showJobs = false; else foldTimer.restart()
+    onShowSettingsChanged: if (showSettings) { showJobs = false; showPhone = false } else foldTimer.restart()
     onListeningChanged: if (listening) { showSettings = false; paletteModel.close() }
     // A model that is not here (Claude chosen but not installed, a new install's default): take the first one that
     // is, so the first request works. A plan's or a server's models may still be arriving: those are kept.
@@ -1302,7 +1346,7 @@ ShellRoot {
     readonly property color onAccent: lk("onAccent", "#121929")
     // Rows for the cards shell.qml adds to the CardStack (CardStack's own cards use 0-3, 49-53 and 97-99). i = 1..12, far to near the bar.
     function cardRow(i) { return barWin.top ? 48 - i : 3 + i }
-    readonly property var extraCards: [grantsCard, diagnoseBox, micCard, failSlot, goalPill, usageCard, profileChip, repoStack, wizard, loopSlot, loopFeedback, receiptSlot, controls, notice, paletteCard, jobsPanel]
+    readonly property var extraCards: [grantsCard, diagnoseBox, micCard, failSlot, goalPill, usageCard, profileChip, repoStack, wizard, loopSlot, loopFeedback, receiptSlot, controls, notice, paletteCard, jobsPanel, phonePairCard, phoneDevicesCard]
     Binding { target: stack.tray; property: "fb"; value: fbView }   // TaskTray reads the feedback view (CardStack does not know it)
     readonly property var extraHit: extraCards.filter(i => i && i.visible)
     readonly property int barWidth: Math.round(640 * lk("scale", 1))
@@ -1438,7 +1482,7 @@ ShellRoot {
                  inputFocus: input.activeFocus, inputDrafted: input.text !== "",
                  // the jobs list and the quick palette count as an open panel; the wizard, a repo flow, the app list and a feedback
                  // notice count as a pinned card: any of them keeps the bar open
-                 settingsOpen: root.showSettings || root.showJobs || paletteModel.open,
+                 settingsOpen: root.showSettings || root.showJobs || paletteModel.open || root.showPhone || root.phonePair !== null,
                  card: root.card !== null || wizard.open || repoStack.modal || repoStack.showApps || root.feedbackBusy,
                  confirm: root.confirm !== null,
                  review: root.review !== null, reviewSuggest: root.reviewSuggest !== null,
@@ -1451,7 +1495,7 @@ ShellRoot {
     onSayTextChanged: if (sayText !== "") { trayShown = true; if (!busy) fadeTray() }
     onErrorTextChanged: if (errorText !== "") { trayShown = true; fadeTray() }
     onExpandedChanged: {
-        if (!expanded) { showSettings = false; showJobs = false }
+        if (!expanded) { showSettings = false; showJobs = false; showPhone = false }
         if (expanded && !busy) armFold(9000)
         barReport.restart()
         if (heroOn) heroMorph(expanded)
@@ -1592,6 +1636,8 @@ ShellRoot {
             Region { item: root.extraHit.length > 13 ? root.extraHit[13] : null }
             Region { item: root.extraHit.length > 14 ? root.extraHit[14] : null }
             Region { item: root.extraHit.length > 15 ? root.extraHit[15] : null }
+            Region { item: root.extraHit.length > 16 ? root.extraHit[16] : null }
+            Region { item: root.extraHit.length > 17 ? root.extraHit[17] : null }
         }
 
         HoverHandler { id: barHover; enabled: root.barShown }
@@ -1610,6 +1656,20 @@ ShellRoot {
             // ---- cards that live in this stack but not in CardStack.qml (setup wizard, repo setup, feedback, loops, palette,
             // jobs...). Rows come from root.cardRow() so they sit between CardStack's own cards and the bar, mirrored when it
             // hangs from the top; the window mask and reportBar() reach them through root.extraHit.
+            PhonePairCard {
+                id: phonePairCard
+                ui: root
+                visible: root.expanded && root.phonePair !== null
+                Layout.row: root.cardRow(13)
+            }
+
+            PhoneDevices {
+                id: phoneDevicesCard
+                ui: root
+                visible: root.expanded && root.showPhone && root.phonePair === null
+                Layout.row: root.cardRow(14)
+            }
+
             GrantsCard {
                 id: grantsCard
                 ui: root

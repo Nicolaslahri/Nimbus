@@ -43,7 +43,7 @@ import tasks_notes
 import journal
 import memory
 import notes
-import phone
+import phone_link as phone  # the KDE Connect module (the phone/ package is the remote-access gateway)
 import stickies
 import reminders
 import screenshots
@@ -1932,6 +1932,20 @@ def _audio_mute(m):
     return {"do": "audio_mute", "name": m.group(2), "state": m.group(1).lower() == "mute"}
 
 
+@rule(r"^(?:read|speak)(?: (?:out|aloud))?\s+(?:(?:this|that|the|my)\s+)?(?:selected(?: text)?|selection|highlighted(?: text)?)(?: (?:out loud|aloud|to me))?$"
+      r"|^read (?:this|that|it|the clipboard|my clipboard) (?:out loud|aloud|to me)$|^read (?:out loud|to me)$")
+def _read_aloud(m):
+    return {"do": "tts", "what": "read"}
+
+
+@rule(r"^(mute|silence|unmute|unsilence) (?:the |your |nimbus'?s? )?(?:spoken )?(?:replies|voice|answers|responses)$"
+      r"|^(?:turn|switch) (on|off) (?:the |your |nimbus'?s? )?(?:spoken )?(?:replies|voice)$"
+      r"|^(speak|read out) (?:the |your |my )?(?:replies|answers|responses)$")  # "talk to me" / "stop talking" / "speak faster" are Talkback's
+def _tts_mute(m):
+    g = (next((x for x in m.groups() if x), "speak") or "speak").lower()
+    return {"do": "tts", "what": "replies", "on": g in ("on", "unmute", "unsilence", "speak", "read out")}
+
+
 @rule(r"^(mute|unmute)\s+(?:my\s+|the\s+)?(?:mic|microphone)$|^(?:turn|switch)\s+(on|off)\s+(?:my\s+|the\s+)?(?:mic|microphone)$")
 def _mic(m):
     g = next(x for x in m.groups() if x).lower()
@@ -2826,7 +2840,7 @@ def _profile_auto(m):
 
 
 @rule(r"^(.+)$")
-def _phone(m):  # last: phone commands (find my phone, battery, texts...), see phone.py
+def _phone(m):  # last: phone commands (find my phone, battery, texts...), see phone_link.py
     return phone.parse(m.group(1))
 
 
@@ -3188,6 +3202,23 @@ notifications.install(sys.modules[__name__])  # "what did I miss", quiet hours .
 
 # ================================================================ doing it
 
+def voice_output(a: dict) -> str:
+    """Voice output commands: read the selection aloud, stop speaking, mute or unmute spoken replies, speak faster or slower.
+    All of it goes through Talkback (tts.BACKEND), the one speak path."""
+    import tts
+    what = a["what"]
+    if what == "read":
+        return tts.read_selected()
+    if what == "stop":
+        tts.stop()
+        return "Stopped speaking"
+    if what == "replies":
+        tts.set_replies(bool(a["on"]))
+        return "Replies will be spoken" if a["on"] else "Replies muted"
+    rate = tts.adjust_speed(bool(a["up"]))
+    return f"Speaking at {rate:g}x"
+
+
 def run(a: dict, emit, confirm=None) -> str:
     with journal.task(LABELS.get(a.get("do"), str(a.get("do", "")))):  # changes made by this command are one journal task
         return _run(a, emit, confirm)
@@ -3365,6 +3396,8 @@ def _run(a: dict, emit, confirm=None) -> str:
     elif do == "app_volume":
         import win_audio
         r = win_audio.app_volume(a["app"], a.get("set"), a.get("change"), a.get("mute"))
+    elif do == "tts":
+        r = voice_output(a)
     elif do == "mic":
         r = mic_mute(a["state"])
     elif do == "breaks":

@@ -1,0 +1,99 @@
+/* Nimbus phone: design tokens.
+   Values come from nimbus-design-language.md (the desktop shell). Do not add
+   new accent hues. Dark only. The desktop 640 px column becomes the phone
+   width, capped at --col on tablets. */
+:root {
+  color-scheme: dark;
+
+  /* core palette (section 1.1) */
+  --glass: #1b1d30f5; /* QML #f51b1d30 is AARRGGBB; CSS is RRGGBBAA */
+  --glass-hi: #1b1d30;
+  --hairline: #ffffff24;
+  --cyan: #83e4fa;
+  --violet: #bdaaff;
+  --ink: #f5f5ff;
+  --dim: #b0b4ce;
+  --danger: #ff899c;
+  --amber: #ffca89; /* caution, time is short, extreme actions only */
+
+  /* surfaces (section 1.2) */
+  --bg-top: #141623;
+  --bg-bottom: #0b1020;
+  --panel-top: #22243a;
+  --panel-bottom: #171927;
+  --card-solid: #141623;
+  --card-base: #181a2b;
+  --bar-top: #272940;
+  --bar-bottom: #161725;
+  --inset: #101220;
+  --tile: rgba(1, 1, 1, 0.06);
+  --tile-line: rgba(1, 1, 1, 0.07);
+  --hover: #ffffff19;
+  --track: #ffffff20;
+  --toggle-off: #46495d;
+  --toggle-thumb-on: #161a2c;
+  --border-rest: #43455d;
+  --border-focus: #77789f;
+  --on-accent: #121929; /* text on a bright fill */
+
+  /* tones for cards (section 1.4) */
+  --tone-weather: #92d6ff;
+  --tone-media: #f5add9;
+  --tone-ring: #ffca82;
+  --tone-mint: #9debd0;
+  --tone-notes: #ffd18c;
+  --tone-shot: #91e7c0;
+  --tone-done: #80e3bc;
+  --tone-preview: #c1a6ff;
+
+  /* type (section 2). Google Sans Flex is not shipped to phones. */
+  --sans: "Google Sans Flex", "Google Sans", Rubik, system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Sans Devanagari", sans-serif;
+  --fs-fine: 12px;
+  --fs-cap: 13px;
+  --fs-label: 14px;
+  --fs-body: 15px;
+  --fs-job: 17px;
+  --fs-input: 18px;
+  --fs-title: 19px;
+  --fs-head: 22px;
+  --fs-hero: 44px;
+  --lh-body: 1.22;
+
+  /* radii (section 3.3) */
+  --r-bar: 25px;
+  --r-panel: 24px;
+  --r-card: 22px;
+  --r-tray: 20px;
+  --r-pill: 18px;
+  --r-tile: 14px;
+  --r-row: 12px;
+  --r-btn: 10px;
+  --r-input: 11px;
+  --r-full: 999px;
+
+  /* spacing vocabulary (section 3.2) */
+  --s-1: 2px; --s-2: 5px; --s-3: 6px; --s-4: 8px; --s-5: 10px;
+  --s-6: 12px; --s-7: 14px; --s-8: 16px; --s-9: 18px; --s-10: 20px;
+
+  /* mobile adaptations */
+  --col: 640px;
+  --gutter: 12px;
+  --touch: 44px;           /* minimum touch target */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --island-h: 56px;
+  --tabbar-h: 64px;
+
+  /* motion (section 5): fades 150-200, transforms 240-320 */
+  --t-press: 90ms;
+  --t-hover: 120ms;
+  --t-fade: 170ms;
+  --t-pop: 300ms;
+  --t-sheet: 280ms;
+  --ease-out: cubic-bezier(0.215, 0.61, 0.355, 1);   /* OutCubic */
+  --ease-quint: cubic-bezier(0.23, 1, 0.32, 1);      /* OutQuint */
+  --ease-back: cubic-bezier(0.175, 0.885, 0.32, 1.275);
+  --ease-sine: cubic-bezier(0.37, 0, 0.63, 1);       /* InOutSine */
+}

@@ -187,7 +187,7 @@ SECRET = re.compile(r"(sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|AKIA[0-9
 RISKY_KEYS = re.compile(r"(shift\+(delete|del)\b|ctrl\+shift\+(delete|del)\b|alt\+f4|super\+q|ctrl\+alt\+(delete|del)|^delete$|^del$)", re.I)
 UNSAFE_TARGET = re.compile(r"['\"`\n\r\0\\]|\$\(|\$\{")
 READ_TOOLS = {"screenshot", "list_windows", "read_clipboard", "browser_state"}
-SAFE_QUICK = {"say_time", "say_date", "timer", "remind_in", "remind_at", "cancel_timer", "list_timers", "weather", "calc",
+SAFE_QUICK = {"tts", "say_time", "say_date", "timer", "remind_in", "remind_at", "cancel_timer", "list_timers", "weather", "calc",
               "convert", "screenshot", "brightness", "radio", "bluetooth", "audio_out", "mic", "dnd", "night", "settings",
               "system", "ip", "demo", "now_playing", "media_extra", "read_notes", "memory", "agenda", "next_event", "clipboard",
               "last_download", "find_file", "set_place", "note", "meeting_ask", "meeting_brief", "scam_check", "journal",

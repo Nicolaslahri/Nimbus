@@ -1420,6 +1420,22 @@ links, window listing and focusing.
   `NIMBUS_BEAM` (5) and `NIMBUS_WHISPER_COMPUTE` (for example `int8_float16`). `voice/bench.py` times speech-end to
   dispatch on recorded audio (`make`, then `run`); `voice/bench_decode.py` times the model settings.
 
+## Nimbus on your phone
+
+Type to Nimbus, hold to talk, share a link or photo into it, watch it work and answer its questions from your phone, at home or away. It is a web app (a PWA), so there is nothing to install from an app store and it works on Android and iPhone. The phone talks straight to your PC over Tailscale. There is no Nimbus server in the middle and no account.
+
+**It is off until you turn it on.** Nothing listens, and nothing is written to disk, until you do.
+
+1. **Tailscale** on the PC and the phone, signed in to the same tailnet. This is how the phone reaches the PC from anywhere without opening your router.
+2. **Turn it on.** Open the Nimbus bar, then Phone access, and switch on **Allow phones to connect** (or put `"phone": {"enabled": true}` in the config). For an HTTPS address, which the microphone, install and notifications need, set `"tls": "serve"` and run `tailscale serve --bg --https=8443 http://127.0.0.1:8790` once. That keeps it inside your tailnet; Nimbus never uses `funnel`.
+3. **Pair.** Choose **Pair a phone**. A QR code appears on the PC bar and works once, for five minutes. Scan it with the phone camera. The phone and the PC both show a short fingerprint of the phone's key. If they match, approve on the PC.
+4. **Install.** In the phone browser use **Add to Home Screen** (Chrome: Install app). Open Nimbus from the icon.
+5. **Away from home**, keep Tailscale on. The header says "Is Tailscale on?" when the PC cannot be reached.
+
+What you get: push-to-talk (turned into text on your PC, then deleted), typing, a live step feed with the same status colors as the bar, approve or cancel confirmations and review countdowns, notifications when a long task finishes or needs you, quick action tiles, and Android's Share menu ("do X with this" for links, photos and text). On iPhone, share goes through a Shortcut that Nimbus can generate. A low-frame-rate view of the PC screen is there too, but only if you allow it on the PC.
+
+How it stays safe: it listens on this PC and your tailnet only (never your home Wi-Fi unless you opt in), every request is signed by the phone's own key, you can revoke a phone from Phone access and it is cut off at once, risky actions need a fresh press-and-hold signature on the phone or an answer on the PC, and screen view needs your approval on the PC each time and shows a light on the bar the whole time. Full details, config keys and troubleshooting are in [docs/phone.md](docs/phone.md).
+
 ## License
 
 MIT. See [LICENSE](LICENSE).

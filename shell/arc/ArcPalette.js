@@ -4,7 +4,7 @@
 // Nimbus colours for the arc animation. Scenes name slots, never raw hex.
 // Slots: a (main), b (second accent), hot (highlight), deep (far-bead tint),
 // accent (UI colour for titles). No new hues: cyan, violet, danger, ink, dim,
-// and amber which only the consent scenes (waiting, ignition) may use.
+// and amber which only the consent scene (waiting) may use.
 
 var NAMED = {
     cyan:   [131, 228, 250],   // #83e4fa

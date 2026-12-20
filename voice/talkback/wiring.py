@@ -232,6 +232,7 @@ class Talkback:
         self._idle_timer: Optional[threading.Timer] = None
         self._quiet = ""
         self._previewing = ""
+        self._ack_once = ""              # the one status line that must not be spoken (see read_aloud)
         self._dl: dict = {"state": "idle", "percent": 0, "stage": "", "error": ""}   # the voice download
         self.first_audio_ms: Optional[int] = None
         self._closed = False
@@ -510,6 +511,9 @@ class Talkback:
 
     def say(self, text: object, kind: str = "answer") -> Optional[str]:
         """Speak a line shown on screen. Returns the text that was queued, or None (off, quiet, nothing to say)."""
+        if self._ack_once and str(text or "").strip() == self._ack_once:  # the line announcing a read-aloud: not read out too
+            self._ack_once = ""
+            return None
         if not self.cfg.enabled or self._closed:
             return None
         reason = quiet_reason(self._windows(), self._opt("quiet", {}))
@@ -527,6 +531,19 @@ class Talkback:
         self._remember(prepared)
         self._enqueue(prepared, kind, sp.voice)
         return prepared
+
+    def read_aloud(self, text: str, ack: str = "") -> bool:
+        """Read text the user asked to hear (the selection, the clipboard) even while talkback is off, like a preview. The
+        text is spoken as it is (trimmed to a spoken length, not shortened like a reply). `ack` is the status line the
+        daemon is about to show for it; that one line is not spoken a second time. False when there is nothing to say."""
+        line = " ".join(str(text or "").split())[:1200].strip()
+        if not line or self._closed:
+            return False
+        self._unavailable = ""
+        self._ack_once = ack.strip()
+        self._remember(line)
+        self._enqueue(line, "answer", self._voice_for(None))
+        return True
 
     def _enqueue(self, text: str, kind: str, voice: Optional[str] = None) -> None:
         self._cancel_idle()

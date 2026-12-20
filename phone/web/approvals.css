@@ -1,0 +1,172 @@
+/* Nimbus phone: approvals (confirm sheet, review-pause card, extreme-action hold).
+   Mirrors PermissionPrompt.qml on a phone: 24 px card, 40 px tinted icon tile, 19 px title, 15 px body,
+   4 px countdown bar, 13 px caption. Tokens come from tokens.css; the fallbacks are the same values. */
+
+.apv {
+  --apv-cyan: var(--cyan, #83e4fa);
+  --apv-danger: var(--danger, #ff899c);
+  --apv-amber: var(--amber, #ffca89);
+  --apv-ink: var(--ink, #f5f5ff);
+  --apv-dim: var(--dim, #b0b4ce);
+  --apv-hair: var(--hairline, #ffffff24);
+  --apv-ease: var(--ease-out, cubic-bezier(.215, .61, .355, 1));
+  position: fixed; inset: 0; z-index: 1000;
+  pointer-events: none;
+  font-family: var(--sans, "Google Sans Flex", "Google Sans", Rubik, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif);
+  color: var(--apv-ink);
+  -webkit-tap-highlight-color: transparent;
+}
+.apv[data-open="0"] { visibility: hidden; }
+
+/* dim only for confirms: a review pause is a few seconds and must not trap the screen */
+.apv-scrim {
+  position: absolute; inset: 0;
+  background: rgba(8, 10, 20, .58);
+  opacity: 0; transition: opacity 170ms linear;
+}
+.apv[data-open="1"][data-modal="1"] .apv-scrim { opacity: 1; pointer-events: auto; }
+
+.apv-sheet {
+  --tone: var(--apv-amber);
+  position: absolute;
+  left: max(var(--gutter, 12px), var(--safe-left, env(safe-area-inset-left, 0px)));
+  right: max(var(--gutter, 12px), var(--safe-right, env(safe-area-inset-right, 0px)));
+  bottom: max(var(--gutter, 12px), var(--safe-bottom, env(safe-area-inset-bottom, 0px)));
+  max-width: 560px; margin: 0 auto; box-sizing: border-box;
+  padding: 20px 20px 18px;
+  border-radius: 24px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--tone) 9%, #1b1d30), #171928);
+  border: 1px solid color-mix(in srgb, var(--tone) 38%, transparent);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, .30);
+  display: flex; flex-direction: column; gap: 14px;
+  max-height: calc(100dvh - 24px - var(--safe-top, env(safe-area-inset-top, 0px)));
+  overflow: auto; overscroll-behavior: contain;
+  pointer-events: auto; outline: none;
+}
+.apv-sheet[data-tone="cyan"] { --tone: var(--apv-cyan); }
+.apv-sheet[data-tone="danger"] { --tone: var(--apv-danger); }
+.apv-sheet[data-tone="amber"] { --tone: var(--apv-amber); }
+.apv-sheet[data-tone="dim"] { --tone: var(--apv-dim); }
+
+.apv-in { animation: apv-arrive 300ms var(--apv-ease) both; }
+@keyframes apv-arrive {
+  from { opacity: 0; transform: translateY(28px) scale(.965); }
+  to   { opacity: 1; transform: none; }
+}
+
+/* ---- head ---- */
+.apv-head { display: flex; align-items: flex-start; gap: 14px; }
+.apv-tile {
+  flex: none; width: 40px; height: 40px; border-radius: 14px;
+  display: grid; place-items: center;
+  color: var(--tone);
+  background: color-mix(in srgb, var(--tone) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--tone) 28%, transparent);
+}
+.apv-tile svg, .apv-btn svg {
+  width: 22px; height: 22px; fill: none; stroke: currentColor;
+  stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
+}
+.apv-titles { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 3px; padding-top: 1px; }
+.apv-eyebrow { font-size: 13px; font-weight: 600; line-height: 1.2; color: var(--tone); }
+.apv-title { font-size: 19px; font-weight: 600; line-height: 1.22; color: var(--apv-ink); overflow-wrap: anywhere; }
+.apv-title-sm { font-size: 17px; font-weight: 500; }
+.apv-sub { font-size: 13px; line-height: 1.3; color: var(--apv-dim); }
+.apv-more {
+  flex: none; align-self: flex-start; margin-top: 2px;
+  font-size: 12px; line-height: 1; padding: 6px 9px; border-radius: 999px;
+  color: var(--apv-dim); background: rgba(255, 255, 255, .06); border: 1px solid var(--apv-hair);
+}
+
+/* ---- body ---- */
+.apv-body {
+  font-size: 15px; line-height: 1.22; color: var(--apv-ink);
+  padding: 12px 14px; border-radius: 14px;
+  background: rgba(1, 1, 1, .06); border: 1px solid rgba(1, 1, 1, .07);
+  white-space: pre-wrap; overflow-wrap: anywhere;
+  max-height: 32dvh; overflow: auto;
+}
+
+/* ---- countdown ---- */
+.apv-count { display: flex; flex-direction: column; gap: 8px; }
+.apv-track { height: 4px; border-radius: 2px; background: var(--apv-hair); overflow: hidden; }
+.apv-bar {
+  height: 100%; width: 100%; border-radius: 2px; background: var(--tone);
+  transform-origin: left center; transform: scaleX(1);
+  transition: transform 140ms linear;
+}
+.apv-cap {
+  font-size: 13px; line-height: 1.2; color: var(--tone);
+  font-feature-settings: "tnum" 1; font-variant-numeric: tabular-nums;
+}
+.apv-cap[data-low="1"] { color: #ffc986; }   /* time is short */
+.apv-sheet[data-tone="danger"] .apv-cap[data-low="1"] { color: var(--apv-danger); }
+
+/* ---- note (hints, errors, done) ---- */
+.apv-note { font-size: 12px; line-height: 1.3; color: var(--apv-dim); min-height: 0; }
+.apv-note:empty { display: none; }
+.apv-note[data-tone="bad"] { color: var(--apv-danger); font-size: 13px; }
+.apv-note[data-tone="ok"] { color: #80e3bc; }
+.apv-note-big { font-size: 15px; font-weight: 500; padding: 2px 0 2px; }
+.apv-sheet[data-phase="gone"] { animation: apv-settle 170ms linear both; }
+@keyframes apv-settle { from { opacity: .7; } to { opacity: 1; } }
+
+/* ---- actions: Cancel (quiet danger) + one primary, 52 px so thumbs never miss ---- */
+.apv-actions { display: flex; gap: 10px; }
+.apv-btn {
+  --accent: var(--tone);
+  position: relative; overflow: hidden; isolation: isolate;
+  min-height: 52px; min-width: var(--touch, 44px); padding: 0 18px; box-sizing: border-box;
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  font: inherit; font-size: 15px; font-weight: 500; line-height: 1;
+  border: 1px solid transparent; border-radius: 14px; cursor: pointer;
+  color: var(--accent); background: transparent;
+  touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+  transition: transform 90ms linear, background-color 120ms linear, opacity 120ms linear;
+}
+.apv-btn:active:not(:disabled) { transform: scale(.96); }
+.apv-btn:disabled { opacity: .5; cursor: default; }
+.apv-btn:focus-visible { outline: 2px solid var(--apv-ink); outline-offset: 2px; }
+.apv-btn-label { position: relative; z-index: 1; white-space: nowrap; }
+.apv-btn svg { position: relative; z-index: 1; width: 20px; height: 20px; flex: none; }
+
+.apv-cancel {
+  --accent: var(--apv-danger);
+  flex: 0 0 auto; min-width: 112px;
+  background: color-mix(in srgb, var(--apv-danger) 13%, transparent);
+}
+.apv-go, .apv-hold, .apv-pc { flex: 1 1 auto; border-radius: 999px; }
+.apv-go { background: var(--accent); color: var(--on-accent, #121929); font-weight: 600; }
+.apv-go:active:not(:disabled) { background: color-mix(in srgb, var(--accent) 90%, white); }
+
+/* Extreme: hold ~1.2 s. The fill grows from the left; text flips to dark once it is behind the fill. */
+.apv-hold {
+  --accent: var(--apv-danger); --p: 0;
+  color: var(--apv-danger);
+  background: color-mix(in srgb, var(--apv-danger) 14%, transparent);
+  border-color: color-mix(in srgb, var(--apv-danger) 50%, transparent);
+  font-weight: 600;
+}
+.apv-hold-fill {
+  position: absolute; inset: 0; z-index: 0; border-radius: inherit; background: var(--apv-danger);
+  transform-origin: left center; transform: scaleX(var(--p)); transition: none;
+}
+.apv-hold[data-holding="0"] .apv-hold-fill { transition: transform 160ms var(--apv-ease); }
+.apv-hold[data-half="1"] { color: var(--on-accent, #121929); }
+.apv-hold[data-holding="1"] { transform: scale(.985); }
+
+.apv-pc {
+  color: var(--apv-dim); background: rgba(255, 255, 255, .05); border: 1px dashed var(--apv-hair);
+}
+
+.apv-sheet[data-kind="review"] .apv-go { --accent: var(--apv-cyan); }
+.apv-sheet[data-kind="notice"] .apv-go { --accent: var(--apv-dim); }
+
+@media (prefers-reduced-motion: reduce) {
+  .apv-in, .apv-sheet[data-phase="gone"] { animation: none; }
+  .apv-scrim, .apv-btn, .apv-hold-fill { transition: none !important; }
+  .apv-bar { transition: none; }
+}
+@media (min-width: 700px) {
+  .apv-sheet { bottom: 24px; }
+}

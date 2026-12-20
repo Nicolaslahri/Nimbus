@@ -158,7 +158,7 @@ Rectangle {
     property var pending: ({ action: "", chord: "" })
     RowLayout {
         x: 16; y: 14; width: parent.width - 32; spacing: 6
-        // 13 tabs are wider than the 640 px panel: they scroll sideways and the close button stays put.
+        // 14 tabs are wider than the 640 px panel: they scroll sideways and the close button stays put.
         Flickable {
             id: tabScroll
             Layout.fillWidth: true; Layout.preferredHeight: tabRow.implicitHeight
@@ -355,6 +355,7 @@ Rectangle {
                     onClicked: { ui.diagnose = { running: true, checks: [], summary: { head: "Checking…" } }; ui.showSettings = false; ui.toClient({cmd: "diagnose"}) }
                 }
                 Action { symbol: "download"; text: "Save debug report"; onClicked: ui.toClient({cmd: "debug"}) }
+                Action { visible: !panel.windows; symbol: "smartphone"; text: "Phone access"; onClicked: ui.openPhone() }
                 Item { Layout.fillWidth: true }
                 Action { visible: panel.windows; text: "Quit Nimbus"; onClicked: panel.quitRequested() }
             }

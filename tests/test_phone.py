@@ -8,7 +8,7 @@ import time
 import unittest
 from unittest import mock
 
-import phone
+import phone_link as phone  # the KDE Connect module (the phone/ package is the remote-access gateway)
 import quick
 from tests.winpaths import assert_mode  # noqa: E402
 

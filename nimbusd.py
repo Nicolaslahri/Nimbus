@@ -380,7 +380,7 @@ def _emit_raw(ev: str, data) -> None:
             tap(ev, data)
         except Exception:  # noqa: BLE001
             pass
-    for hook in EMIT_HOOKS:
+    for hook in ([] if isinstance(data, dict) and data.get("pc_only") else EMIT_HOOKS):  # pc_only cards never reach a phone
         try:
             hook(ev, data)
         except Exception:  # noqa: BLE001
@@ -476,6 +476,11 @@ class Speaking:
 
 
 SPEAKING = Speaking()
+try:  # tts.py (voice output engines) tells the listener when it makes sound, like any other TTS engine
+    import tts as _tts
+    _tts.ON_SPEAK = SPEAKING.begin
+except Exception:  # noqa: BLE001
+    pass
 
 
 def orb_note(kind: str, on: bool = True, **kw) -> None:  # NIMBUS-ORB
@@ -4466,6 +4471,9 @@ class Task:
         self.working = grants.working_from_text(text)  # the folder this task is about, shown on its card
         self.guarded: dict[str, tuple] = {}  # card id -> (cart hash or None, action): yes answers must match
         self.source = "local"                # where the task came from: local, phone, mcp, api
+        # PHONE-HOOK begin
+        self.open_confirms: set[str] = set()   # confirms asked and not yet answered, so a late answer is told apart
+        # PHONE-HOOK end
         self.task_id = f"t{time.time_ns()}"
         self.page_url = ""                   # the active tab's URL (the guard and the pay checks need it)
         self.tab_id: int | None = None
@@ -4601,9 +4609,12 @@ class Task:
         w = takeover.parse_voice(text)
         return bool(w) and takeover.handle_voice(self.gate, w)
 
-    def answer_confirm(self, cid: str, ok: bool, always: bool = False, source: str = "local", cart_hash: str | None = None) -> None:
+    def answer_confirm(self, cid: str, ok: bool, always: bool = False, source: str = "local", cart_hash: str | None = None,
+                       by: str = "pc") -> bool:
         """A yes to a purchase or a wallet item must come from this computer and, for Pay, carry the cart hash the
-        card showed. Anything else counts as a no, and the refusal is audited."""
+        card showed. Anything else counts as a no, and the refusal is audited.
+        PHONE-HOOK: first answer wins across the PC bar and every phone (False = already answered, timed out or
+        stopped, the answer is ignored); confirm_done tells the others to clear the card."""
         want = self.guarded.get(cid)
         if want is not None and ok:
             st = wallet_settings()
@@ -4612,9 +4623,16 @@ class Task:
                 self.d.wallet.audit("confirm_yes", outcome="refused", reason="bad_answer_source" if not allowed else "cart_hash_mismatch", task=self.task_id)
                 ok = False
         with self.cv:
+            if cid in self.answers:  # PHONE-HOOK: the first answer wins
+                return False
             self.answers[cid] = ok
             self.always_ids[cid] = always and ok
+            asked = cid in self.open_confirms
+            self.open_confirms.discard(cid)
             self.cv.notify_all()
+        if asked:  # PHONE-HOOK
+            emit("confirm_done", {"id": cid, "by": by})
+        return True
 
     reply_confirm = answer_confirm  # the name the feedback tests use
 
@@ -4717,19 +4735,26 @@ class Task:
         self.open_cid = cid  # a spoken yes or no while this is open answers it (see Daemon.start)
         # Hand gestures may answer this prompt, but never confirm one that deletes or spends money (see camera/gesture_logic).
         self.d.pending_confirm = {"id": cid, "summary": summary, "destructive": destructive}
+        self.open_confirms.add(cid)  # PHONE-HOOK
         emit("confirm", {"id": cid, "summary": summary, "countdown_s": feedback.CONFIRM_S,
+                         "extreme": True,  # PHONE-HOOK: every card here asks for a delete, a send or a pay: a phone must sign its yes
                          "timeout_s": feedback.CONFIRM_S, **({"always": always} if always else {})})
         try:
             with self.waiting("confirm", "Waiting for your answer", feedback.CONFIRM_S):
                 with self.cv:
                     self.cv.wait_for(lambda: cid in self.answers or self.stopped, timeout=feedback.CONFIRM_S)
                     answered = cid in self.answers
+                    if not answered:  # PHONE-HOOK: nobody answered: a late answer must lose
+                        self.answers[cid] = False
+                        self.open_confirms.discard(cid)
                     ok = self.answers.get(cid, False) and not self.stopped
                     self.last_always = bool(ok and always and self.always_ids.get(cid))
         finally:
             self.open_cid = ""
             if (self.d.pending_confirm or {}).get("id") == cid:
                 self.d.pending_confirm = None
+        if not answered:  # PHONE-HOOK: tell every phone to clear the card
+            emit("confirm_done", {"id": cid, "by": "stop" if self.stopped else "timeout"})
         if self.stopped and not answered:
             self.last_confirm = ""  # a stop is not an answer; exit says so
             return False
@@ -7975,6 +8000,8 @@ LOGGED_CMDS = {"run", "heard", "confirm", "stop", "esc", "fix", "undo", "pause",
 class Daemon:
     talkback = None  # spoken replies (voice/talkback): set in __init__ when it loads; stand-in daemons in tests never have one
 
+    phone = None   # the phone gateway (phone/bridge.py), set in loop(); a class default so a bare Daemon works
+
     def emit(self, ev: str, data) -> None:  # the onboarding package's cmd_*.py modules emit through the daemon
         emit(ev, data)
 
@@ -8070,6 +8097,7 @@ class Daemon:
 
         self.sched_lock = threading.Lock()  # one scheduled prompt claims the task slot at a time
         self.talkback = self._make_talkback()
+        self.phone = None       # PHONE-HOOK: the phone bridge and gateway (phone/bridge.py), set up in loop()
         self.warm(self.model)
         if routing.enabled(self.cfg) and routing.fast_model(self.cfg, self.model):
             threading.Thread(target=self._warm_fast, args=(routing.fast_model(self.cfg, self.model),), daemon=True).start()
@@ -8470,6 +8498,11 @@ class Daemon:
             log_error("talkback")
             return None
         TALKBACK = tb
+        try:  # read-aloud, mute/unmute and speed (tts.py) go through this same Talkback: one speak path
+            import tts
+            tts.BACKEND = tb
+        except Exception:  # noqa: BLE001
+            pass
         accessibility.SUPERSEDED = lambda: tb.enabled  # one voice at a time: Talkback speaks, "read answers" stays quiet
         return tb
 
@@ -8775,6 +8808,21 @@ class Daemon:
         finally:
             brain.close()
 
+    # PHONE-HOOK begin
+    def start_task(self, text: str, source: str = "local", ask_before: str | None = None, mode: str = "drive") -> bool:
+        """Start a task the way the bar's run command does. True when it began, False when another task is running.
+        ask_before is the 'ask before acting' level (passed through as the bar's selector sends it; ask_deletes is not
+        used here). source is "local" for the PC and "phone" for a phone (Task.source; the wallet refuses a phone)."""
+        o = {"cmd": "run", "text": text, "mode": mode, "source": source}
+        if ask_before:
+            o["ask_before"] = ask_before
+        before = self.task
+        if before is not None and not before.stopped and getattr(before, "_running", False):
+            return False
+        self.start(o)
+        return self.task is not before and self.task is not None and self.task.text == text
+    # PHONE-HOOK end
+
     def dry_run_actions(self, text: str) -> list | None:
         """What the instant commands would do for this phrase, without doing it (a taught rule binds to it)."""
         try:
@@ -8927,6 +8975,10 @@ class Daemon:
             emit("say", line)
 
     def start(self, o: dict) -> None:
+        # PHONE-HOOK begin: "stop screen view" is the kill switch for the phone screen view, not a task
+        if self.phone is not None and o.get("source") != "phone" and self.phone.kill_phrase(str(o.get("text", ""))):
+            return
+        # PHONE-HOOK end
         if SCHED_SAFETY is not None:
             SCHED_SAFETY.touch()  # scheduler: someone is here
         cur = getattr(self, "task", None)
@@ -9022,6 +9074,10 @@ class Daemon:
         t.source = str(o.get("source") or "local")  # phone and MCP tasks cannot use the wallet or answer pay cards
         t._running = True
         self.task = t
+        # PHONE-HOOK begin
+        if self.phone is not None:
+            self.phone.task_started(t.text, t.source)
+        # PHONE-HOOK end
         if o.get("step_mode") is True:
             t.gate.step_mode(True)
         emit("step_mode", {"on": t.gate.step})
@@ -10056,6 +10112,13 @@ class Daemon:
         if lazyboot:
             lazyboot.warm_async()  # what start-up postponed, done now, so the first command does not wait for it
         emit("review_settings", review_pause.Settings.load(self.cfg).ui_dict())
+        # PHONE-HOOK begin: off unless phone.enabled is true in the config
+        try:
+            from phone import bridge as phone_bridge
+            self.phone = phone_bridge.attach(self, emit, EMIT_HOOKS, self.cfg)
+        except Exception:  # noqa: BLE001
+            log_error("phone gateway")
+        # PHONE-HOOK end
         threading.Thread(target=self.jobs.maintenance, daemon=True).start()
         emit("offline", self.net.snapshot())
         emit("appearance", themes.payload())
@@ -10176,9 +10239,15 @@ class Daemon:
                 threading.Thread(target=self._checkout, daemon=True, args=({"cmd": "checkout.confirm", "card_id": cid, "run_id": cards.pop(cid),
                                  "ok": o.get("ok") is True, "source": str(o.get("source") or "local"),
                                  "acknowledged": o.get("acknowledged") or [], "terms_accepted": o.get("terms_accepted") is True},)).start()
+            elif cmd == "confirm" and self.phone is not None and self.phone.answer_pc_confirm(str(o.get("id", "")), o.get("ok") is True):
+                pass  # PHONE-HOOK: the screen-view card answers the phone service, not a task
             elif cmd == "confirm" and t:
                 t.answer_confirm(str(o.get("id", "")), o.get("ok") is True, o.get("always") is True,
                                  str(o.get("source") or "local"), o.get("cart_hash"))
+            # PHONE-HOOK begin
+            elif cmd == "phone" and self.phone is not None:  # settings: enable / disable / status of phone access
+                self.phone.command(o)
+            # PHONE-HOOK end
             elif cmd == "review" and t:  # the review pill's Cancel / Send now
                 t.answer_review(str(o.get("id", "")), str(o.get("do", "")))
             elif cmd == "review_settings":  # settings: a partial update (or none: just report the current ones)
@@ -10390,6 +10459,11 @@ class Daemon:
                         emit("say", r["say"])
                 except (RuntimeError, ValueError, KeyError) as e:
                     emit("say", str(e))
+            elif cmd == "tts_read":  # "read the selected text aloud": spoken through Talkback (tts.read_selected), off this loop
+                def go_tts_read():
+                    import tts
+                    emit("say", tts.read_selected())
+                threading.Thread(target=go_tts_read, daemon=True).start()
             elif cmd == "status":
                 if camera_settings:
                     emit("camera_settings", camera_settings.state())

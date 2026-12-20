@@ -347,6 +347,11 @@ def apply(action: dict, emit, speaker: Speaker | None = None, path: str | None =
         return {"say": ""}  # the voice is the answer; repeating it as text would read it twice
     elif op == "stop":
         speaker.stop()
+        try:  # voice output (tts.py) may be the one talking: "stop talking" cuts that too
+            import tts
+            tts.stop()
+        except Exception:  # noqa: BLE001
+            pass
         return {"say": ""}
     else:
         raise ValueError(f"unknown accessibility action {op}")
