@@ -307,8 +307,8 @@ def _start_inner(fid: str, quiet: bool = False) -> tuple:
     if ok and fid in THREADS and not thread_alive(fid):
         # the feature said "on" but nothing is running (a loop that died in its first moments): never report that as on
         _unwant(fid)
-        return False, f"{spec.title} did not start: its camera loop stopped right away.", True
-    return bool(ok), ("" if ok else (text or f"{spec.title} could not start.")), True
+        return False, f"{spec.title} did not start: its camera loop stopped right away.", not quiet
+    return bool(ok), ("" if ok else (text or f"{spec.title} could not start.")), not quiet   # a quiet start hushed the feature's own failure line: say it
 
 
 def start(fid: str) -> str:

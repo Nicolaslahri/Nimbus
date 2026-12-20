@@ -195,6 +195,13 @@ class QuietResume(unittest.TestCase):
         self.assertEqual(self.said, ["Long start line."])
         self.assertEqual(len(self.cards), 1)
 
+    def test_failed_boot_start_is_still_told_aloud(self):
+        self.spec.run = lambda ctx, text: (ctx.say("Fake could not start."), Result(ok=False, text="Fake could not start."))[1]
+        with mock.patch.object(live.consent, "is_granted", return_value=True), mock.patch.object(live.kill, "is_tripped", return_value=False), \
+                mock.patch.dict(live.TABLE, {"fake-quiet": ("x", "go", "stop", False)}):
+            self.assertEqual(live._start("fake-quiet", True)[2], False)   # not "spoken": start_reporting says it itself
+            self.assertEqual(live._start("fake-quiet", False)[2], True)
+
     def test_router_boot_asks_for_quiet(self):
         with mock.patch.object(live, "start_reporting") as sr, mock.patch.object(router, "_start_ledger"), \
                 mock.patch.object(router.consent, "all_features", return_value={"gesture-keys": {"enabled": True}}), \
