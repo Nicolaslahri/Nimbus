@@ -35,7 +35,7 @@ QS_FIX=""
 # ---------------------------------------------------------------- system packages
 if have pacman; then
   PM=pacman
-  PKGS=(python python-pillow python-packaging python-numpy grim ydotool wtype wl-clipboard libpulse dbus)
+  PKGS=(python python-pillow python-packaging python-numpy grim ydotool wtype wl-clipboard libpulse dbus python-argon2-cffi python-pynacl python-keyring)
   missing=(); for p in "${PKGS[@]}"; do pacman -Qq "$p" >/dev/null 2>&1 || missing+=("$p"); done
   if [ ${#missing[@]} -gt 0 ]; then say "Installing: ${missing[*]}"; do_ sudo pacman -S --needed --noconfirm "${missing[@]}"; fi
   if ! have_qs; then
@@ -46,7 +46,7 @@ if have pacman; then
 elif have apt-get; then
   PM=apt
   say "Installing system packages (apt)"
-  do_ sudo apt-get install -y python3 python3-venv python3-pil python3-numpy python3-packaging grim ydotool wtype wl-clipboard pulseaudio-utils dbus
+  do_ sudo apt-get install -y python3 python3-venv python3-pil python3-numpy python3-packaging grim ydotool wtype wl-clipboard pulseaudio-utils dbus python3-argon2 python3-nacl python3-keyring
   have_qs || QS_FIX="build it from https://quickshell.org (it is not packaged for this distro)"
 elif have dnf; then
   PM=dnf
