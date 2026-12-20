@@ -163,6 +163,7 @@ import schedule_prompts  # noqa: E402
 import win_uia  # noqa: E402  (UI Automation controls list; inert off Windows)
 import nimbus_onboarding as onboarding  # noqa: E402  (setup detection and first-run state)
 from nimbus_onboarding import detect as _ob_detect  # noqa: E402
+import relay_guard  # noqa: E402  chat relay: only requests addressed to a chat, never holds a run open
 import instant_cmds  # noqa: E402  # speed-live: volume set/read, missing app, clear drawings
 import instant_more  # noqa: E402  # "play the X video", "go back to youtube", "click X": no model
 import terminal_apps  # noqa: E402  # "open btop": a terminal program in the user's terminal, no model
@@ -5006,6 +5007,7 @@ class Task:
         self.last_progress = 0.0
         self.user_paused, self.pause_req, self.control = False, "", "running"  # the bar's Pause (self.paused is the players the quiet step paused)
         self.finished = False
+        self.relay_sent = False         # a type_in to a chat app went out: see relay_guard
         self.hard_fail = ""   # winfix-r6: set when a failure must end the task now (no model retry)
         self.tell = ""        # a TellUser reply: said at once, the task ends done (no model retry)
         self.task_id = uuid.uuid4().hex[:8]  # provenance for memories learned during this task
@@ -7457,6 +7459,15 @@ class Task:
                 emit("result", {"id": sid, "ok": False, "error": str(e)})
                 results.append(f"{self.label(a)}: FAILED macro step {a.get('step', '?')} of {a.get('of', '?')} failed: {e}")
                 break
+            no_relay = relay_guard.refuse(self.text, a)
+            if no_relay:   # a command for Nimbus that a model tried to hand to a chat: say so and end, never hold the run
+                log_line(f"relay refused: {self.text!r}")
+                emit("say", no_relay)
+                self.said = no_relay
+                results.append(f"{self.label(a)}: NOT RUN. {no_relay}")
+                self.finish("failed", plain=no_relay, raw=no_relay)
+                break
+            relay = relay_guard.is_chat_send(a)
             el = self.element(a.get("n")) if a.get("do") in ("web_click", "web_type") else None
             self.cur_step = sid
             self.last_progress = 0.0
@@ -7467,8 +7478,12 @@ class Task:
             else:
                 if getattr(self, "watch", None) and not getattr(self, "dry", False):
                     self.watch.start()   # from here on the pointer is ours: the user's move pauses
-                verdict = self.gate.before_action(sid, label, [pts] if pts else [], timeout=PAUSE_LIMIT_S)  # blocks while paused
+                verdict = self.gate.before_action(sid, label, [pts] if pts else [], timeout=PAUSE_LIMIT_S if not relay
+                                                  else relay_guard.RELAY_PAUSE_LIMIT_S)  # blocks while paused
             if verdict == "timeout":
+                if relay:   # a relay never holds the run: nothing was sent, say so and end
+                    self.finish("failed", plain="I was paused, so I did not send it to the chat.", raw="relay paused")
+                    break
                 if not self.stopped:
                     self.stop("paused too long")
                 break
@@ -7535,6 +7550,8 @@ class Task:
                 else:
                     self.close_step(sid, "ok")
                     results.append(f"{label}: {r}{took}")
+                    if relay and not self.dry and not str(r).startswith("FAILED"):
+                        self.relay_sent = True   # the message left: the run ends with this turn
                     if not self.dry:
                         try:
                             macros.record(self, a, windows, el)
@@ -8041,6 +8058,11 @@ class Task:
             if getattr(self, "watch", None) and not getattr(self, "dry", False):
                 self.watch.start()   # the model drives the screen: a user's mouse move pauses it
             for turn in range(max_turns or self.d.cfg["max_turns"]):
+                if self.finished:   # an exit already went out (a refused or sent relay): nothing more to do
+                    return
+                if self.relay_sent and self.gate.paused and not self.stopped and not self.gate.wait_turn(relay_guard.RELAY_PAUSE_LIMIT_S):
+                    self.finish("done", t0, verified=True)   # it was sent: a pause cannot keep the run open
+                    return
                 if self.stopped or not self.gate.wait_turn(PAUSE_LIMIT_S):  # a pause holds the next look at the screen too
                     if not self.stopped and self.gate.paused:
                         self.stop("paused too long")
@@ -8219,6 +8241,11 @@ class Task:
                 if line:
                     emit("say", line)
                     self.said = line
+                if self.finished:   # a relay was refused or timed out inside the step batch
+                    return
+                if getattr(self, "relay_sent", False) and reply.get("done") and not any("FAILED" in r or "NO EFFECT" in r for r in results):
+                    self.finish("done", t0, verified=True)   # sent to the chat: finish now, no second look, nothing left open
+                    return
                 if any("said no" in r for r in results):  # winfix-r3:models  a declined confirm ends the task: no model retry
                     emit("exit", {"ok": True, "ms": round((time.time() - t0) * 1000)})
                     return
