@@ -16,7 +16,7 @@ Rectangle {
     readonly property bool active: d.active === true
     property real now: Date.now()
     readonly property real elapsed: d.since_ms ? Math.max(0, (now - d.since_ms) / 1000) : 0
-    readonly property bool icons: Qt.fontFamilies().includes("Material Symbols Rounded")
+    readonly property bool icons: ui.iconFont === true   // asked once by the root: Qt.fontFamilies() lists every font
     readonly property string who: d.device ? String(d.device) : "A phone"
 
     implicitWidth: row.implicitWidth + 28

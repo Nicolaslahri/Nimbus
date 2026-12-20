@@ -17,7 +17,7 @@ Rectangle {
     readonly property var devices: d.devices || []
     readonly property bool enabled_: d.enabled === true
     readonly property int maxDevices: d.max_devices || 5
-    readonly property bool icons: Qt.fontFamilies().includes("Material Symbols Rounded")
+    readonly property bool icons: ui.iconFont === true   // asked once by the root: Qt.fontFamilies() lists every font
     property real now: Date.now()
     property var pending: ({})          // key -> value just asked for, until the daemon answers
     property string armed: ""           // a Revoke waiting for its second click: a device id, or "*" for all

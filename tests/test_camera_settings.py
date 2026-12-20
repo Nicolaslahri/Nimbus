@@ -76,6 +76,7 @@ class DaemonWiring(CamCase):
         fake = mock.MagicMock()
         fake.loop_control.return_value = False   # loop_control (another feature) would otherwise be a truthy MagicMock and swallow the phrase
         fake.shortcut.side_effect = lambda o: o
+        fake.phone = None                        # no phone gateway in this test (a MagicMock one would claim every phrase as its kill phrase)
         with mock.patch.object(nimbusd, "emit", lambda ev, d: sent.append((ev, d))), \
                 mock.patch.object(nimbusd.camera_router, "_env", {"emit": lambda ev, d: sent.append((ev, d)), "confirm": None,
                                                                    "broker": None, "vision": None}):

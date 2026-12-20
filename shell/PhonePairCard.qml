@@ -29,7 +29,7 @@ Rectangle {
     readonly property real seconds: Math.max(0, (expiresAt - now) / 1000)
     readonly property color tint: phase === "denied" || phase === "expired" ? ui.dim : ui.cyan
     readonly property color clock: seconds < 60 ? "#ffca89" : ui.cyan   // time is short: the one warm hue
-    readonly property bool icons: Qt.fontFamilies().includes("Material Symbols Rounded")
+    readonly property bool icons: ui.iconFont === true   // asked once by the root: Qt.fontFamilies() lists every font
     readonly property var qr: normalizeQr(p.qr)
     readonly property bool hasQr: qr.length > 0
 
