@@ -10,6 +10,8 @@ Item {
     property int index: 0
     property bool offscreen: true
     property bool hc: false
+    property bool gpu: true
+    property bool hostVisible: true
     property real bg: 0
     readonly property var protoBeats: Proto.beats
     readonly property int count: Proto.beats.length
@@ -54,6 +56,6 @@ Item {
         property bool expanded: false
     }
     BloomFont { id: face }
-    BloomHost { id: host; fontFamily: face.family; screenW: rig.width; screenH: rig.height }
+    BloomHost { id: host; gpuDraw: rig.gpu; visible: rig.hostVisible; fontFamily: face.family; screenW: rig.width; screenH: rig.height }
     BloomStage { id: stage; anchors.fill: parent; ui: mockUi; host: host; offscreen: rig.offscreen; beatOverride: rig.cur }
 }

@@ -556,5 +556,5 @@ Item {
             }
         }
     }
-    function paint() { ink.requestPaint() }
+    function paint() { if (ink.visible) ink.requestPaint() }
 }

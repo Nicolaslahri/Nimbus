@@ -12,6 +12,8 @@ Canvas {
     property bool offscreen: false
     property real k: on ? 1 : 0
     Behavior on k { enabled: !ring.offscreen; NumberAnimation { duration: 400 } }
+    readonly property real reach: r + 30
+    x: cx - reach; y: cy - reach; width: 2 * reach; height: width       // a box round the orb, not the whole screen
     visible: k > 0.01
     renderTarget: offscreen ? Canvas.Image : Canvas.FramebufferObject
     renderStrategy: offscreen ? Canvas.Cooperative : Canvas.Threaded
@@ -19,7 +21,7 @@ Canvas {
     onCChanged: if (visible) requestPaint()
     onKChanged: if (visible) requestPaint()
     onPaint: {
-        const g = getContext("2d"); g.reset(); g.fillStyle = "#ffb26b"
+        const g = getContext("2d"); g.reset(); g.translate(-x, -y); g.fillStyle = "#ffb26b"
         const R = ring.r + 13, n = 54
         for (let i = 0; i < n; i++) {
             const a = i / n * 2 * Math.PI + c * 0.5, crest = Math.pow(Math.max(0, Math.cos(a * 2 - c * 3)), 6)

@@ -22,10 +22,23 @@ Item {
     Behavior on m { NumberAnimation { duration: form.active ? 900 : 500; easing.type: Easing.InOutCubic } }
     width: orbD; height: orbD
     visible: m > 0.004
-    function step(dt) { if (visible) { ink.dt = dt; ink.requestPaint() } }
+    property bool gpu: true             // draw the beads with a shader (DotField); false, or no usable GPU: the 2D canvas
+    readonly property bool useGpu: gpu && field.ready
+    function step(dt) {
+        if (!visible) return
+        ink.dt = dt
+        if (!useGpu) { ink.requestPaint(); return }
+        if (active && ink.key !== ink.rasterKey()) ink.requestPaint()       // a new figure: the canvas only rasterises it, the beads are drawn by the GPU
+        field.begin(); form.frame(dt, field.put); field.commit()
+    }
+    onVisibleChanged: if (!visible) field.clear()
+    onUseGpuChanged: if (!useGpu) field.clear()
+
+    DotField { id: field; anchors.centerIn: parent; width: ink.width; height: ink.height; c1: form.tint; c2: form.tint2; visible: form.useGpu }
 
     Canvas {
         id: ink
+        visible: !form.useGpu
         anchors.centerIn: parent
         width: Math.round(form.orbD * 1.7); height: width
         property real dt: 0.016
@@ -140,10 +153,11 @@ Item {
             }
             return true
         }
+        function rasterKey() { return form.text + "|" + form.glyph + "|" + Math.round(form.orbD) }
         onPaint: {
             const g = getContext("2d"); g.reset()
-            const w = width, c = w / 2, u = form.orbD / 184, T = form.clock, pi = Math.PI
-            const id = form.text + "|" + form.glyph + "|" + Math.round(form.orbD)
+            const w = width, c = w / 2, u = form.orbD / 184
+            const id = rasterKey()
             if (key !== id && form.active) {
                 key = id
                 if (calW !== w) calibrate(g, w, c)
@@ -177,85 +191,91 @@ Item {
                 }
                 beads = next
             }
-            const m = form.m, c1 = String(form.tint), c2 = String(form.tint2)
-            if (form.fraction >= 0 && m > 0.3) {
-                const n = 44, x0 = c - 62 * u, x1 = c + 62 * u, y = c + 40 * u, lit = Math.round(n * Math.min(1, form.fraction))
+            if (form.useGpu) return                 // the GPU path only needed the beads' targets
+            const c1 = String(form.tint), c2 = String(form.tint2), kinds = ["#ffffff", c1, c2, "#aab4c8"]
+            form.frame(dt, function (x, y, r, a, k) {
+                g.globalAlpha = a; g.fillStyle = kinds[k]
+                g.beginPath(); g.arc(x, y, r, 0, 2 * Math.PI); g.fill()
+            })
+        }
+    }
+
+    // One frame of the beads as dots, put(x, y, radius, alpha, kind) in drawing order (kinds: see DotField): the light under
+    // every bead first, then the core. The beads are little springs; this moves them and says where they are now.
+    function frame(dt, put) {
+        const w = ink.width, c = w / 2, u = form.orbD / 184, T = form.clock, pi = Math.PI, beads = ink.beads
+        const m = form.m
+        if (form.fraction >= 0 && m > 0.3) {
+            const n = 44, x0 = c - 62 * u, x1 = c + 62 * u, y = c + 40 * u, lit = Math.round(n * Math.min(1, form.fraction))
+            for (let i = 0; i <= n; i++) {
+                const on = i <= lit, head = i === lit
+                put(x0 + (x1 - x0) * i / n, y + Math.sin(T * 2 + i * 0.5) * (on ? 0.6 : 0), (head ? 2.3 : on ? 1.2 : 0.9) * Math.max(0.8, u),
+                    (on ? 0.9 : 0.22) * Math.min(1, (m - 0.3) * 2.5), head ? 0 : on ? 1 : 3)
+            }
+        }
+        if (form.glyph === "glass" && m > 0.3) {
+            // the water: rows of beads up to today's level, the top row rocking a little. Figure units are doubled (2.05).
+            const z = 2.05 * u, bot = c + 24 * z - 4.5 * u, top = c - 24 * z, sp = 5.2 * u, rows = Math.floor((bot - top) / sp)
+            const full = form.lv * rows, vis = Math.min(1, (m - 0.3) * 2.5)
+            for (let r = 0; r < Math.ceil(full); r++) {
+                const y = bot - r * sp, f = (c + 24 * z - y) / (48 * z), half = (12 + 5 * f) * z - 5.5 * u
+                const n = Math.max(1, Math.round(2 * half / sp)), last = r >= Math.ceil(full) - 1, part = last ? full - Math.floor(full) || 1 : 1
                 for (let i = 0; i <= n; i++) {
-                    const on = i <= lit, head = i === lit
-                    g.globalAlpha = (on ? 0.9 : 0.22) * Math.min(1, (m - 0.3) * 2.5)
-                    g.fillStyle = head ? "#ffffff" : on ? c1 : "#aab4c8"
-                    g.beginPath(); g.arc(x0 + (x1 - x0) * i / n, y + Math.sin(T * 2 + i * 0.5) * (on ? 0.6 : 0), (head ? 2.3 : on ? 1.2 : 0.9) * Math.max(0.8, u), 0, 2 * pi); g.fill()
+                    const x = c - half + 2 * half * i / n, wob = last ? Math.sin(T * 2.4 + i * 0.9) * 1.3 * u - Math.max(0, Math.sin(((T % 2.2) - 0.9) * 5)) * ((T % 2.2) > 0.9 && (T % 2.2) < 1.53 ? 1 : 0) * Math.cos((i / n - 0.5) * 9) * 3 * u : Math.sin(T * 1.3 + i * 0.7 + r) * 0.35 * u
+                    put(x, y + wob, (last ? 1.9 : 1.55) * Math.max(0.8, u), (last ? 1 : 0.62 + 0.3 * r / rows) * vis * part, last ? 0 : (i + r) % 5 === 0 ? 2 : 1)
                 }
             }
-            if (form.glyph === "glass" && m > 0.3) {
-                // the water: rows of beads up to today's level, the top row rocking a little. Figure units are doubled (2.05).
-                const z = 2.05 * u, bot = c + 24 * z - 4.5 * u, top = c - 24 * z, sp = 5.2 * u, rows = Math.floor((bot - top) / sp)
-                const full = form.lv * rows, vis = Math.min(1, (m - 0.3) * 2.5)
-                for (let r = 0; r < Math.ceil(full); r++) {
-                    const y = bot - r * sp, f = (c + 24 * z - y) / (48 * z), half = (12 + 5 * f) * z - 5.5 * u
-                    const n = Math.max(1, Math.round(2 * half / sp)), last = r >= Math.ceil(full) - 1, part = last ? full - Math.floor(full) || 1 : 1
-                    for (let i = 0; i <= n; i++) {
-                        const x = c - half + 2 * half * i / n, wob = last ? Math.sin(T * 2.4 + i * 0.9) * 1.3 * u - Math.max(0, Math.sin(((T % 2.2) - 0.9) * 5)) * ((T % 2.2) > 0.9 && (T % 2.2) < 1.53 ? 1 : 0) * Math.cos((i / n - 0.5) * 9) * 3 * u : Math.sin(T * 1.3 + i * 0.7 + r) * 0.35 * u
-                        g.globalAlpha = (last ? 1 : 0.62 + 0.3 * r / rows) * vis * part
-                        g.fillStyle = last ? "#ffffff" : (i + r) % 5 === 0 ? c2 : c1
-                        g.beginPath(); g.arc(x, y + wob, (last ? 1.9 : 1.55) * Math.max(0.8, u), 0, 2 * pi); g.fill()
+        }
+        const gl = form.glyph, live = m > 0.9 && gl !== "", z = 2.05 * u
+        // slow routines, all from the clock: a glance, a blink, a sway, a reach, a bell that rings in bursts
+        const look = Math.sin(T * 0.8) * Math.min(1, Math.abs(Math.sin(T * 0.8)) * 3), lookY = Math.sin(T * 0.53)
+        const bt = T % 3.6, blink = bt < 0.22 ? Math.sin(bt / 0.22 * pi) : 0
+        const sway = Math.sin(T * 1.25), reach = 0.5 + 0.5 * Math.sin(T * 2.5 - 1.2)
+        const rt = T % 2.4, ring = rt < 1.6 ? Math.sin(rt * 17) * 0.34 * (1 - rt / 1.6) : 0
+        const dt2 = T % 2.2, drop = dt2 > 0.9 && dt2 < 1.15 ? Math.sin((dt2 - 0.9) / 0.25 * pi) : 0
+        if (gl === "glass" && m > 0.9 && form.level >= 0 && dt2 < 0.9) {      // a drop falling into the glass
+            const y0 = c - 24 * z - 16 * u, rows = Math.floor((48 * z - 4.5 * u) / (5.2 * u)), ys = c + 24 * z - 4.5 * u - form.lv * rows * 5.2 * u
+            const f = dt2 / 0.9
+            put(c, y0 + (ys - y0) * f * f, 2.2 * u, 1, 0)
+        }
+        const pull = Math.min(1, dt * (live ? 16 : 9))
+        for (let i = 0; i < beads.length; i++) {
+            const b = beads[i], sd = b[4]
+            // scattered: a place on the turning globe the orb was. gathered: the figure, breathing a little.
+            const lat = Math.asin(2 * ((i * 0.618034) % 1) - 1), lon = i * 2.39996 + T * 0.5
+            const hx = c + Math.cos(lat) * Math.sin(lon) * form.orbD * 0.43, hy = c + Math.sin(lat) * form.orbD * 0.43
+            if (!b[5]) { b[0] = hx; b[1] = hy; b[5] = 1 }
+            const e = Math.max(0, Math.min(1, m * 1.35 - 0.35 * sd)), s = e * e * (3 - 2 * e)
+            let tx = b[2], ty = b[3]
+            if (live) {                                 // the figure moves: where this bead belongs right now
+                const dx = tx - c, dy = ty - c
+                if (gl === "eye") {
+                    if (dx * dx + dy * dy < 21 * 21 * u * u) { tx += look * 10 * u; ty += lookY * 3 * u }     // the iris looks about
+                    ty = c + (ty - c) * (1 - 0.92 * blink)                                                    // and it blinks
+                } else if (gl === "stretch") {
+                    const up = (28 * z - dy) / (56 * z)                     // 0 at the feet, 1 at the fingertips
+                    tx += sway * 9 * u * up * up + (dy < -9 * z ? sway * 5 * u * Math.sign(dx) * 0 : 0)
+                    if (dy < -9 * z) { ty -= reach * 5 * u; tx += dx * reach * 0.12 }       // arms push up and open
+                    else ty -= reach * 2 * u * up
+                } else if (gl === "cup") {
+                    if (dy < -9 * z) {                                       // steam curls and climbs
+                        const h = (-9 * z - dy) / (20 * z)
+                        tx += Math.sin(T * 2.2 + dy * 0.09) * 4.5 * u * (0.3 + h); ty -= ((T * 9 + sd * 30) % 8) * u * h
                     }
+                } else if (gl === "glass") { tx += Math.sin(T * 1.1) * 0.6 * u; ty += drop * 1.6 * u }      // a small jolt when a drop lands
+                else if (gl === "bell") {
+                    const a = ring, px = dx, py = dy + 26 * z
+                    tx = c + px * Math.cos(a) - py * Math.sin(a); ty = c - 26 * z + px * Math.sin(a) + py * Math.cos(a)
                 }
             }
-            const gl = form.glyph, live = m > 0.9 && gl !== "", z = 2.05 * u
-            // slow routines, all from the clock: a glance, a blink, a sway, a reach, a bell that rings in bursts
-            const look = Math.sin(T * 0.8) * Math.min(1, Math.abs(Math.sin(T * 0.8)) * 3), lookY = Math.sin(T * 0.53)
-            const bt = T % 3.6, blink = bt < 0.22 ? Math.sin(bt / 0.22 * pi) : 0
-            const sway = Math.sin(T * 1.25), reach = 0.5 + 0.5 * Math.sin(T * 2.5 - 1.2)
-            const rt = T % 2.4, ring = rt < 1.6 ? Math.sin(rt * 17) * 0.34 * (1 - rt / 1.6) : 0
-            const dt2 = T % 2.2, drop = dt2 > 0.9 && dt2 < 1.15 ? Math.sin((dt2 - 0.9) / 0.25 * pi) : 0
-            if (gl === "glass" && m > 0.9 && form.level >= 0 && dt2 < 0.9) {      // a drop falling into the glass
-                const y0 = c - 24 * z - 16 * u, rows = Math.floor((48 * z - 4.5 * u) / (5.2 * u)), ys = c + 24 * z - 4.5 * u - form.lv * rows * 5.2 * u
-                const f = dt2 / 0.9
-                g.globalAlpha = 1; g.fillStyle = "#ffffff"
-                g.beginPath(); g.arc(c, y0 + (ys - y0) * f * f, 2.2 * u, 0, 2 * pi); g.fill()
-            }
-            const pull = Math.min(1, dt * (live ? 16 : 9))
-            for (let i = 0; i < beads.length; i++) {
-                const b = beads[i], sd = b[4]
-                // scattered: a place on the turning globe the orb was. gathered: the figure, breathing a little.
-                const lat = Math.asin(2 * ((i * 0.618034) % 1) - 1), lon = i * 2.39996 + T * 0.5
-                const hx = c + Math.cos(lat) * Math.sin(lon) * form.orbD * 0.43, hy = c + Math.sin(lat) * form.orbD * 0.43
-                if (!b[5]) { b[0] = hx; b[1] = hy; b[5] = 1 }
-                const e = Math.max(0, Math.min(1, m * 1.35 - 0.35 * sd)), s = e * e * (3 - 2 * e)
-                let tx = b[2], ty = b[3]
-                if (live) {                                 // the figure moves: where this bead belongs right now
-                    const dx = tx - c, dy = ty - c
-                    if (gl === "eye") {
-                        if (dx * dx + dy * dy < 21 * 21 * u * u) { tx += look * 10 * u; ty += lookY * 3 * u }     // the iris looks about
-                        ty = c + (ty - c) * (1 - 0.92 * blink)                                                    // and it blinks
-                    } else if (gl === "stretch") {
-                        const up = (28 * z - dy) / (56 * z)                     // 0 at the feet, 1 at the fingertips
-                        tx += sway * 9 * u * up * up + (dy < -9 * z ? sway * 5 * u * Math.sign(dx) * 0 : 0)
-                        if (dy < -9 * z) { ty -= reach * 5 * u; tx += dx * reach * 0.12 }       // arms push up and open
-                        else ty -= reach * 2 * u * up
-                    } else if (gl === "cup") {
-                        if (dy < -9 * z) {                                       // steam curls and climbs
-                            const h = (-9 * z - dy) / (20 * z)
-                            tx += Math.sin(T * 2.2 + dy * 0.09) * 4.5 * u * (0.3 + h); ty -= ((T * 9 + sd * 30) % 8) * u * h
-                        }
-                    } else if (gl === "glass") { tx += Math.sin(T * 1.1) * 0.6 * u; ty += drop * 1.6 * u }      // a small jolt when a drop lands
-                    else if (gl === "bell") {
-                        const a = ring, px = dx, py = dy + 26 * z
-                        tx = c + px * Math.cos(a) - py * Math.sin(a); ty = c - 26 * z + px * Math.sin(a) + py * Math.cos(a)
-                    }
-                }
-                const gx = hx + (tx - hx) * s + Math.sin(T * 1.6 + sd * 40) * 0.45
-                const gy = hy + (ty - hy) * s + Math.cos(T * 1.3 + sd * 31) * 0.45
-                b[0] += (gx - b[0]) * pull; b[1] += (gy - b[1]) * pull
-                const tw = Math.pow(0.5 + 0.5 * Math.sin(T * 2.2 + sd * 60), 6)
-                const vis = Math.min(1, m * 1.6)
-                g.fillStyle = i % 4 === 0 ? c2 : c1
-                g.globalAlpha = 0.13 * vis; g.beginPath(); g.arc(b[0], b[1], 3.6 * u, 0, 2 * pi); g.fill()      // soft light under every bead
-                g.globalAlpha = Math.min(1, (0.82 + 0.18 * tw) * vis)
-                if (tw > 0.55 || i % 3 === 0) g.fillStyle = "#ffffff"
-                g.beginPath(); g.arc(b[0], b[1], (1.3 + 0.6 * tw) * Math.max(0.8, u), 0, 2 * pi); g.fill()
-            }
+            const gx = hx + (tx - hx) * s + Math.sin(T * 1.6 + sd * 40) * 0.45
+            const gy = hy + (ty - hy) * s + Math.cos(T * 1.3 + sd * 31) * 0.45
+            b[0] += (gx - b[0]) * pull; b[1] += (gy - b[1]) * pull
+            const tw = Math.pow(0.5 + 0.5 * Math.sin(T * 2.2 + sd * 60), 6)
+            const vis = Math.min(1, m * 1.6)
+            const k0 = i % 4 === 0 ? 2 : 1
+            put(b[0], b[1], 3.6 * u, 0.13 * vis, k0)                                                          // soft light under every bead
+            put(b[0], b[1], (1.3 + 0.6 * tw) * Math.max(0.8, u), Math.min(1, (0.82 + 0.18 * tw) * vis), tw > 0.55 || i % 3 === 0 ? 0 : k0)
         }
     }
 }
