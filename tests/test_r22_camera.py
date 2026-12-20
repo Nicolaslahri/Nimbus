@@ -41,7 +41,7 @@ class BootBringsBackWhatWasOn(CamCase):
         p = mock.patch.object(live, "start_reporting", side_effect=self._start_reporting)
         p.start(); self.addCleanup(p.stop)
 
-    def _start_reporting(self, fid, on_fail=None):
+    def _start_reporting(self, fid, on_fail=None, quiet=False):
         if self.fail and on_fail:
             on_fail(fid)
         self.starts.append(fid)

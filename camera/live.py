@@ -188,23 +188,31 @@ def _release_leases(fid: str) -> None:
         pass
 
 
-def _run_phrase(fid: str, phrase: str) -> tuple:
+def _run_phrase(fid: str, phrase: str, quiet: bool = False) -> tuple:
     """Run the feature with `phrase` through the router's context. -> (ok, what it said). The feature has already said
-    it aloud and on a card by the time this returns."""
+    it aloud and on a card by the time this returns. quiet: a start nobody asked for just now (the boot resume of what the
+    user had on): the feature starts, but its start line and start card are not spoken or shown; once run() has returned the
+    context is normal again, so what the feature says later (a break reminder, away notice) is heard."""
     from . import router  # noqa: PLC0415
     spec = feat.registry.get(fid)
     if spec is None:
         return False, "Unknown camera feature."
     said = []
     ctx = router.make_context(spec)
-    real_say = ctx.say
+    real_say, real_card = ctx.say, ctx.card
+    hush = [bool(quiet)]
 
     def say(text):
         said.append(str(text))
-        real_say(text)
+        if not hush[0]:
+            real_say(text)
+
+    def card(c):
+        if not hush[0]:
+            real_card(c)
 
     try:
-        res = spec.run(dataclasses.replace(ctx, say=say), phrase)
+        res = spec.run(dataclasses.replace(ctx, say=say, card=card), phrase)
         ok = bool(getattr(res, "ok", True))
         text = (getattr(res, "text", "") or (said[-1] if said else "")).strip()
     except CameraError as e:
@@ -214,6 +222,8 @@ def _run_phrase(fid: str, phrase: str) -> tuple:
     except Exception as e:  # noqa: BLE001
         ok, text = False, f"{spec.title} hit a problem: {type(e).__name__}."
         router._info(spec.title, text)
+    finally:
+        hush[0] = False
     return ok, text
 
 
@@ -261,15 +271,15 @@ def _tell(fid: str, res: tuple) -> None:
             pass
 
 
-def _start(fid: str) -> tuple:
+def _start(fid: str, quiet: bool = False) -> tuple:
     _starting.add(fid)
     try:
-        return _start_inner(fid)
+        return _start_inner(fid, quiet)
     finally:
         _starting.discard(fid)
 
 
-def _start_inner(fid: str) -> tuple:
+def _start_inner(fid: str, quiet: bool = False) -> tuple:
     """-> (ok, text, spoken). ok is True / False / None (still starting). spoken: the feature already said `text`."""
     feat.discover()
     spec = feat.registry.get(fid)
@@ -289,7 +299,7 @@ def _start_inner(fid: str) -> tuple:
     if fid in THREADS:   # a lease whose loop is gone (it died, or never got going) would keep the camera held: let it go
         _release_leases(fid)
     _want(fid)   # after the release above (its lease-close event unwants): the user asked for it, so it is wanted
-    ok, text = _with_timeout(_run_phrase, fid, row[1])
+    ok, text = _with_timeout(_run_phrase, fid, row[1], quiet)
     if ok is False:
         _unwant(fid)
     if ok is None:   # still starting after START_WAIT_S: not a failure, not a success; the outcome is pushed later
@@ -307,11 +317,12 @@ def start(fid: str) -> str:
     return text if ok is None else ("" if ok else text)
 
 
-def start_reporting(fid: str, on_fail=None) -> None:
+def start_reporting(fid: str, on_fail=None, quiet: bool = False) -> None:
     """start() for callers that have nobody to return a sentence to (the Resume button, a spoken grant): the outcome goes
-    to the user, a failure as a card (and aloud when the feature itself did not already say it) and to Settings."""
+    to the user, a failure as a card (and aloud when the feature itself did not already say it) and to Settings. quiet: the
+    boot resume; a success says nothing (the camera indicator shows it is on), a failure is still reported."""
     try:
-        ok, text, spoken = _start(fid)
+        ok, text, spoken = _start(fid, quiet)
     except Exception as e:  # noqa: BLE001
         ok, text, spoken = False, f"The camera is not available: {type(e).__name__}.", False
     if ok is None:

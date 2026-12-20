@@ -541,10 +541,7 @@ def run(ctx, text: str) -> Result:
     if LOCK_RE.match(t):
         w.lock_on = True
     w.start_loop()
-    mins = max(1, round(w.lock_s / 60))
-    msg = (f"Okay. I will pause when you step away for {int(w.away_s)} seconds"
-           + (f" and lock the screen after {mins} minutes." if w.lock_on else ".")
-           + " The camera light is on while I watch. Say stop watching to end it.")
+    msg = "Watching for you to leave." + (f" The screen locks after {max(1, round(w.lock_s / 60))} min away." if w.lock_on else "")
     ctx.say(msg)
     return Result(ok=True, text=msg)
 

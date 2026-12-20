@@ -447,8 +447,7 @@ def run(ctx, text: str) -> Result:
         c = Coach(ctx)
         c.start()
         _current["coach"] = c
-        return reply("Posture coach is on. I look at you every couple of seconds, on this computer, and keep nothing. "
-                     "Say stop posture coach any time to turn it off.")
+        return reply("Posture coach on.")
     return Result(ok=False, text="")
 
 

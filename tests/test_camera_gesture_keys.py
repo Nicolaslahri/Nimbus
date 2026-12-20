@@ -559,7 +559,7 @@ class Feature(LoopCase):
             with self.subTest(p=p):
                 self.assertTrue(self.go(p))
                 self.assertTrue(gk.is_running())
-                self.assertIn("Gestures are", self.said[-1])
+                self.assertEqual(self.said[-1], "Gestures on.")
                 self.assertEqual(self.broker.active_leases()[0]["fps"], 10)
                 self.assertTrue(self.go("gestures off"))
                 self.assertFalse(gk.is_running())

@@ -19,13 +19,15 @@ from typing import Callable
 
 from .. import consent, kill, paths
 from ..errors import CameraError
-from ..gesture_logic import ARMED_S, FPS, REFUSED_TEXT, GestureMachine, NAMES, Prompt, is_destructive, palm_faces_camera
+from ..gesture_logic import ARMED_S, FPS, REFUSED_TEXT, GestureMachine, NAMES, Prompt, hand_shape, is_destructive, palm_faces_camera
 from . import FeatureSpec, Result, register_feature
 
 FEATURE_ID = "gesture-keys"
 MODEL_FILE = "gesture_recognizer.task"
 MODEL_PAGE = "ai.google.dev/edge/mediapipe/solutions/vision/gesture_recognizer"
 POLL_S = 0.05
+STARTED_TEXT = "Gestures on."   # short on purpose: how they work is in HELP ("what gestures work") and Settings
+ALREADY_ON_TEXT = "Gestures are already on."
 
 HELP = ("Raise an open palm to the camera for a second and the Gestures pill shows for eight seconds. While it shows, "
         "hold a sign for under a second: thumbs up confirms a prompt (never one that deletes or spends money), "
@@ -90,7 +92,7 @@ def _emit(ev: str, data: dict, actions: Actions | None = None) -> None:
 # ---------------------------------------------------------------- the recognizer (optional dependency)
 
 class MediaPipeRecognizer:
-    """MediaPipe Gesture Recognizer on the CPU. recognize(bgr_frame) -> (label, confidence, facing). The model file comes
+    """MediaPipe Gesture Recognizer on the CPU. recognize(bgr_frame) -> (label, confidence, facing, hand); hand is (height, upright) or None. A 3-tuple (no hand) is accepted. The model file comes
     from camera.models (Settings, Camera, Download model)."""
 
     def __init__(self) -> None:
@@ -113,13 +115,14 @@ class MediaPipeRecognizer:
     def recognize(self, bgr):
         res = self._rec.recognize(self._mp.Image(image_format=self._mp.ImageFormat.SRGB, data=bgr[:, :, ::-1].copy()))
         if not res.gestures or not res.gestures[0]:
-            return None, 0.0, None
+            return None, 0.0, None, None
         top = res.gestures[0][0]
-        facing = None
+        facing, hand = None, None
         if res.hand_landmarks and res.handedness and res.handedness[0]:
             pts = [(p.x, p.y, p.z) for p in res.hand_landmarks[0]]   # used on this line only, never kept
             facing = palm_faces_camera(pts, res.handedness[0][0].category_name)
-        return top.category_name, float(top.score), facing
+            hand = hand_shape(pts)
+        return top.category_name, float(top.score), facing, hand
 
     def close(self) -> None:
         try:
@@ -227,11 +230,13 @@ class GestureLoop:
         else:
             self._seq = frame.seq
             try:
-                label, conf, facing = self.rec.recognize(frame.data)
+                out = self.rec.recognize(frame.data)
+                label, conf, facing = out[:3]
+                hand = out[3] if len(out) > 3 else None
             except Exception as e:  # noqa: BLE001
                 self.stop(f"Gestures stopped: the recognizer failed ({type(e).__name__}).")
                 return False
-            events = self.machine.feed(label, conf, frame.ts, facing=facing, prompt=self._prompt())
+            events = self.machine.feed(label, conf, frame.ts, facing=facing, prompt=self._prompt(), hand=hand)
         for e in events:
             self._handle(e)
         return self.running
@@ -320,7 +325,7 @@ def start(ctx) -> str:
     global _loop
     with _lock:
         if is_running():
-            return "Gestures are already on."
+            return ALREADY_ON_TEXT
         try:
             rec = recognizer_factory()
         except CameraError as e:
@@ -332,7 +337,7 @@ def start(ctx) -> str:
                 rec.close()
             return {"no consent": "Gestures are not turned on in Settings, Camera.", "killed": "The camera is switched off."}.get(
                 str(e), f"Gestures could not start: {e}.")
-    return "Gestures are on. Raise an open palm to the camera for a second to arm them."
+    return STARTED_TEXT
 
 
 def stop(why: str = "") -> bool:
@@ -356,7 +361,7 @@ def run(ctx, text: str) -> Result:
         return Result(ok=True, text=msg)
     msg = start(ctx)
     ctx.say(msg)
-    return Result(ok=msg.startswith("Gestures are"), text=msg)
+    return Result(ok=msg in (STARTED_TEXT, ALREADY_ON_TEXT), text=msg)
 
 
 _LEAD = r"^\W*(?:(?:hey\s+)?nimbus\W+)?"
