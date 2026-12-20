@@ -34,6 +34,7 @@ from . import pairing as pairingmod
 from . import push as pushmod
 from . import qr
 from . import quick_actions as quickmod
+from . import reach as reachmod
 from . import screen as screenmod
 from . import share as sharemod
 
@@ -171,6 +172,10 @@ class PhoneService:
         self.gateway: gatewaymod.Gateway | None = None
         self.running = False
         self._pair_url = ""
+        self._pair_path = ""
+        self._reach_snap: dict | None = None      # last answer of phone/reach.py: which path the QR uses
+        self.reach_ctx = None                       # tests inject an installer.testing.FakeCtx
+        self.reach_read = reachmod._read            # file reader seam for the same
         self._pair_qr: list[str] = []
         self._pair_total = 0
         self._pair_expires_ms = 0
@@ -370,6 +375,10 @@ class PhoneService:
         if gw is None:
             return ""
         kinds = {l["kind"] for l in gw.listeners}
+        if self._pair_path == "home":
+            return "Home Wi-Fi"
+        if self._pair_path == "tailscale" and not gw.serve_url:
+            return "Tailscale"
         if gw.serve_url:
             return "Tailscale (HTTPS)"
         if "tailnet" in kinds:
@@ -387,7 +396,8 @@ class PhoneService:
         except pairingmod.PairingError as e:
             self.emit("phone_pair_card", {"id": "pair", "state": "expired", "error": e.code})
             return
-        url = self.pairing.qr_payload(self.gateway.base_url() or "", w["secret"], self.gateway.fingerprint() or "")
+        base, fp, self._pair_path = reachmod.pair_target(self._reach_snap, self.gateway.listeners, self.gateway.serve_url)
+        url = self.pairing.qr_payload(base or self.gateway.base_url() or "", w["secret"], fp if base else (self.gateway.fingerprint() or ""))
         self._pair_url = url
         try:
             self._pair_qr = qr.encode(url)
@@ -396,6 +406,53 @@ class PhoneService:
         self._pair_expires_ms = int(w["expires"] * 1000)
         self._pair_total = max(1, int(w["expires"] - time.time()))
         self._push_pair("waiting")
+
+    # ------------------------------------------------------------------ can a phone really get here?
+    def _ctx(self):
+        if self.reach_ctx is not None:
+            return self.reach_ctx
+        from installer.runner import RealCtx
+        return RealCtx()
+
+    def reach_check(self, last: dict | None = None) -> dict | None:
+        """Work out, path by path, whether a phone can open Nimbus, and tell the settings page ("phone_reach"). Slow (runs
+        a few read-only commands): call from a worker thread. `last` is the result of a fix or close, shown on the page."""
+        gw = self.gateway
+        if gw is None:
+            self._reach_snap = None
+            self.emit("phone_reach", None)
+            return None
+        try:
+            snap = reachmod.snapshot(self._ctx(), listeners=gw.listeners, serve_url=gw.serve_url, cfg=self.gateway_cfg(),
+                                     lan_ip=gatewaymod.lan_ip() if hasattr(gatewaymod, "lan_ip") else None,
+                                     lan_seen=gw.lan_seen, read=self.reach_read)
+        except Exception:  # noqa: BLE001  (a probe that breaks must not break the page)
+            log.exception("phone reach check failed")
+            return None
+        snap["last"] = last
+        self._reach_snap = snap
+        self.emit("phone_reach", snap)
+        return snap
+
+    def reach_change(self, opening: bool, source="local") -> dict:
+        """Fix it / Close it again. Only from a click on this computer: a phone, MCP or the model never gets here."""
+        try:
+            reachmod.ensure_local(source)
+        except reachmod.Refused as e:
+            return {"ok": False, "message": str(e), "needs_terminal": "", "cancelled": False, "detail": ""}
+        snap = self._reach_snap or self.reach_check() or {}
+        fn = reachmod.fix_firewall if opening else reachmod.close_firewall
+        res = fn(self._ctx(), int(snap.get("port") or 0), snap.get("subnet") or None, self.reach_read, source)
+        self.reach_check(last=res)
+        return res
+
+    def reach_command(self, what: str, source="local") -> None:
+        def job():
+            if what == "reach_check":
+                self.reach_check()
+            else:
+                self.reach_change(what == "reach_fix", source)
+        threading.Thread(target=job, name="phone-reach", daemon=True).start()
 
     def _push_pair(self, state: str, **extra) -> None:
         d = {"id": "pair", "state": state, "where": self._where(), "total_s": self._pair_total,
@@ -449,6 +506,9 @@ class PhoneService:
     def command(self, o: dict) -> None:
         """{"cmd":"phone","what":...} from the bar's settings and pairing cards."""
         what = str(o.get("what", ""))
+        if what in ("reach_check", "reach_fix", "reach_close"):
+            self.reach_command(what, str(o.get("source") or "local"))
+            return
         if self.registry is None:  # never started: only the switches mean anything
             if what == "setting":
                 self.set_setting(str(o.get("key", "")), o.get("value"))
@@ -492,6 +552,7 @@ class PhoneService:
         elif key == "allow_lan" and self.running:
             self.stop()
             self.start()
+            self.reach_command("reach_check")   # the home path just changed: re-check it for the page
         elif key == "push" and self.notifier is not None:
             self.notifier.set_config(dict(self.cfg.get("push") or {}, enabled=value))
 

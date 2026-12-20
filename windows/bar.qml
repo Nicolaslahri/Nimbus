@@ -63,6 +63,7 @@ Item {
     property var dispatchState: null          // "dispatch" event payload (Settings > Phone, quick task page)
     property var behaviourState: ({})         // "behaviour_state" event payload (Settings > Behaviour)
     property var phoneDevices: null           // "phone_devices" payload (Settings > Phone)
+    property var phoneReach: null             // "phone_reach" payload (can a phone really get here)
     property var phonePair: null              // "phone_pair_card" payload + recv, null = no pairing going on
     UI.WalletHost { id: walletHostObj; ui: root; onAttention: { root.expanded = true; root.wake() } }
     readonly property var walletHost: walletHostObj   // pay / approval / handoff cards and Settings > Wallet
@@ -715,6 +716,7 @@ Item {
         root.routeLive(o.ev, d)
         if (walletHostObj.handles(o.ev)) { walletHostObj.onEvent(o.ev, d); return }
         if (o.ev === "phone_devices") root.phoneDevices = d || null
+        else if (o.ev === "phone_reach") root.phoneReach = d || null
         else if (o.ev === "phone_pair_card") root.phonePair = (!d || d.state === "closed") ? null : Object.assign({ recv: Date.now() }, d)
         if (o.ev === undefined && o.error) {      // a message from bar.py itself (the agent or voice process would not start)
             root.errorText = o.error
