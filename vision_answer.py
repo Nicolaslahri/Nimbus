@@ -255,6 +255,7 @@ def describe(task, model: str, t0: float, host) -> bool:
     emit = host.emit
     emit("status", "Looking…")
     emit("screenshot", {})   # the bar's arc animation
+    emit("looking", {"hold_ms": 2400})   # the orb's Looking pill
     cfg = task.d.cfg
     m = pick_model(cfg, model)
     shot_box: list = []

@@ -61,7 +61,8 @@ Rectangle {
         return m + ":" + (r < 10 ? "0" : "") + r
     }
 
-    visible: shown && ui.expanded && ui.showResults
+    property bool bloom: false       // the bloom pill draws a standing goal (bloom/design0_beats.js); this card stays for chess (strength slider)
+    visible: shown && ui.expanded && ui.showResults && (!bloom || chess)
     Layout.fillWidth: true
     implicitHeight: body.implicitHeight + 32
     radius: 22

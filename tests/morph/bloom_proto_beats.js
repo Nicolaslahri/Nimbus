@@ -6,7 +6,7 @@ var beats = [
         { g: "Talking", n: "Resting", scene: "ready", ms: 2400 },
         { g: "Talking", n: "Idle: the eyes", scene: "ready", ms: 16500, eyes: true },
         { g: "Talking", n: "The orb’s menu", scene: "ready", ms: 6000, menu: true },
-        { g: "Talking", n: "Asleep", scene: "dormant", ms: 2400 },
+        { g: "Talking", n: "Asleep", scene: "ready", ms: 5000, eyes: true, asleep: true },
         { g: "Talking", n: "Waking", scene: "waking", ms: 1800, label: "Yes?", text: "I heard my name." },
         { g: "Talking", n: "Listening", scene: "listening", ms: 2600, label: "Listening", text: "Go ahead, I’m listening." },
         { g: "Talking", n: "Hearing you", scene: "userspeaking", ms: 3600, label: "Hearing you", say: "What is the weather in Lisbon tomorrow" },

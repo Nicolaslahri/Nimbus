@@ -16,7 +16,12 @@ Item {
     id: root
     required property var ui
     required property var host
-    readonly property bool shown: host.confirm !== null || host.handoff !== null
+    // The bloom pill draws the pay confirmation and the bank / UPI / CVV steps (bloom/design0_beats.js); the other cards stay here.
+    property bool bloom: false
+    readonly property var bloomHandoff: ["waiting_user_otp", "waiting_user_3ds", "waiting_user_upi", "waiting_user_cvv", "confirming_result"]
+    readonly property bool payHere: host.confirm !== null && !(bloom && host.confirm.kind === "pay")
+    readonly property bool handoffHere: host.handoff !== null && !(bloom && bloomHandoff.indexOf(String(host.handoff.state)) >= 0)
+    readonly property bool shown: payHere || handoffHere
 
     Layout.fillWidth: true
     implicitHeight: shown ? col.implicitHeight : 0
@@ -50,7 +55,7 @@ Item {
             id: pay
             objectName: "payLoader"
             Layout.fillWidth: true
-            active: root.host.confirm !== null && root.host.confirm.kind === "pay"
+            active: root.payHere && root.host.confirm.kind === "pay"
             visible: active
             Component.onCompleted: setSource("../shop_confirm_card.qml", { ui: root.ui })
             onLoaded: {
@@ -129,7 +134,7 @@ Item {
             id: handoff
             objectName: "handoffLoader"
             Layout.fillWidth: true
-            active: root.host.handoff !== null
+            active: root.handoffHere
             visible: active
             Component.onCompleted: setSource("../shop_handoff_card.qml", { ui: root.ui })
             onLoaded: {

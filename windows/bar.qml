@@ -1425,7 +1425,7 @@ Item {
             width: 640
             spacing: 10
 
-            UI.WalletCards { id: walletCards; ui: root; host: walletHostObj }
+            UI.WalletCards { id: walletCards; ui: root; host: walletHostObj; bloom: true }
             UI.PremiereHost { id: premiereHostObj; ui: root; }   // shows only while Premiere is the active app
             GrantsCard { id: grantsCard; ui: root }
             ColumnLayout {  // the "test my setup" result
@@ -1435,7 +1435,7 @@ Item {
                 DiagnoseCard { id: diagnoseCard; ui: root }
             }
             MicCard { id: micCard; ui: root }
-            GoalPill { id: goalPill; ui: root }
+            GoalPill { id: goalPill; ui: root; bloom: true }
             ProfileChip { id: profileChip; ui: root; visible: false }   // old-look mode strip: not part of bloom (as in shell.qml)
             RepoStack { id: repoStack; ui: root; bloom: true }
             Rectangle {   // the review pause's learning offer ("you usually skip the pause for emails, shorten it?")
@@ -1469,7 +1469,7 @@ Item {
             Item {   // what is running (keep scrolling, skipping ads...) with a stop button, always visible
                 id: loopSlot
                 Layout.alignment: Qt.AlignHCenter
-                visible: root.loopList.length > 0
+                visible: root.loopList.length > 1       // one loop is the orb's "A repeating task" pill (bloom/design0_beats.js)
                 implicitWidth: loopPill.implicitWidth
                 implicitHeight: loopPill.implicitHeight
                 LoopPill {

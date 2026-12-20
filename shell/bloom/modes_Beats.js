@@ -235,9 +235,8 @@ function notice(ev, d, ui) {
         if (v !== "block" && v !== "deny" && v !== "refuse" && v !== "blocked") return null
         return { text: "Blocked an action", tone: "warn", more: str(d.why).length > 0 ? str(d.why).slice(0, 48) : "" }
     }
-    case "change":
-        if (!d.undo_id || d.dry) return null
-        return { text: str(d.summary) || "Done", tone: "", action: "Undo", act: { k: "modes", d: { "do": "undo", id: str(d.undo_id) } } }
+    case "change":      // the "Done" pill says it, with Undo (design0_beats.js), so there is no toast as well
+        return null
     case "notice": {
         if (!d.text) return null
         var fix = d.fix && d.fix.id && d.fix.id !== "dismiss" ? d.fix : null

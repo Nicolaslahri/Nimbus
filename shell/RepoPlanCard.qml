@@ -21,7 +21,7 @@ RepoCard {
     tint: lowTrust ? ui.danger : admin ? amber : ui.cyan
     property var skipped: ({})       // step id -> true when its box is unticked
     property bool editingFolder: false
-    visible: stack.plan !== null
+    visible: stack.plan !== null && !stack.bloom
     onAskChanged: { skipped = ({}); editingFolder = false; folder.text = ask.projects_dir || ""; flick.contentY = 0 }
 
     function stars(n) { return n >= 10000 ? (n / 1000).toFixed(0) + "k" : n >= 1000 ? (n / 1000).toFixed(1) + "k" : String(n || 0) }

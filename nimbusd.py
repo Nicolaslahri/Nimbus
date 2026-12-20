@@ -2282,6 +2282,9 @@ Do not switch to a window that is already focused, and do not open a page the ac
 - "say" is brief and in the same language the user wrote the task in (English for an English task).
 - When the user asks HOW to do something or WHERE something is ("how do I…", "show me where…", "teach me…"), do not \
 do it for them: point with arrows and short labels drawn on the screen, step by step, and set "done": true.
+- When the request fits two or more things and the screen cannot tell which (two projects, two files with the same name), \
+ask with {{"do":"choose","question":"Which project?","text":"one short line","options":[{{"text":"…","note":"…"}}]}} (2 to 6 \
+options); the answer comes back as "the user picked: …". Never ask with "choose" when one option is clearly the one.
 - When you learn something about an app that will save time next time (where a setting lives, a shortcut that works, \
 a trap), save it: {{"do":"note","app":"<window app id>","text":"one short line"}}. Notes for the focused app come \
 back to you as "app_notes".
@@ -4934,6 +4937,8 @@ class Task:
         self.why = ""
         self.escs: list[float] = []
         self.answers: dict[str, bool] = {}
+        self.choices: dict[str, int] = {}  # a pick on the orb's choice pill (ask_choice)
+        self.choice_open: set[str] = set()  # the choice pills still waiting for a pick
         self.always_ids: dict[str, bool] = {}
         self.last_always = False
         self.working = grants.working_from_text(text)  # the folder this task is about, shown on its card
@@ -5110,6 +5115,40 @@ class Task:
     def answer_review(self, cid: str, what: str) -> None:
         review_pause.answer(self, cid, what)
 
+    def ask_choice(self, label: str, options: list, text: str = "", timeout: float = 120) -> int | None:
+        """Ask the user to pick one of a few options (the orb's "A choice" pill). Returns the index picked, or None
+        when nothing was picked in time or the task was stopped. Options: [{"text", "note"}] (at most 6)."""
+        opts = []
+        for o in list(options or [])[:6]:
+            o = o if isinstance(o, dict) else {"text": str(o)}
+            if str(o.get("text", "")).strip():
+                opts.append({"text": str(o["text"])[:80], "note": str(o.get("note", ""))[:40]})
+        if len(opts) < 2 or self.unattended:  # one option is no question; a scheduled job has nobody to ask
+            return None
+        cid = f"q{time.time_ns()}"
+        self.choice_open.add(cid)
+        emit("choice", {"id": cid, "label": str(label or "Which one?")[:60], "text": str(text or "")[:140], "options": opts,
+                        "timeout_s": int(timeout)})
+        try:
+            with self.waiting("choice", "Waiting for your pick", timeout):
+                with self.cv:
+                    self.cv.wait_for(lambda: cid in self.choices or self.stopped, timeout=timeout)
+                    pick = self.choices.pop(cid, None)
+        finally:
+            self.choice_open.discard(cid)
+        emit("choice_done", {"id": cid, "index": pick})
+        if self.stopped or pick is None or not 0 <= int(pick) < len(opts):
+            return None
+        return int(pick)
+
+    def answer_choice(self, cid: str, index) -> bool:
+        with self.cv:
+            if cid not in self.choice_open or cid in self.choices:  # nothing is asking, or it was answered already
+                return False
+            self.choices[cid] = index if isinstance(index, int) and not isinstance(index, bool) else -1
+            self.cv.notify_all()
+        return True
+
     def hear(self, text: str, typed: bool = False) -> bool:
         """Words said while this task runs: True when a live review pause took them ("wait", "send now")."""
         return review_pause.hear(self, text, typed)
@@ -5122,7 +5161,7 @@ class Task:
         """Run the confirmation policy on one action. Returns a result string to stop (dry run), raises
         PermissionError when denied or declined, and None when the action may go ahead."""
         cfg = self.guard_cfg()
-        if cfg["mode"] == "off" or a.get("do") in ("draw", "draw_edit", "draw_step", "clear_drawing", "wait", "confirm_step", "routine"):
+        if cfg["mode"] == "off" or a.get("do") in ("draw", "draw_edit", "draw_step", "clear_drawing", "wait", "confirm_step", "routine", "choose"):
             return None
         do = a.get("do")
         el = self.element(a.get("n")) if do in ("web_click", "web_type") else None
@@ -6119,6 +6158,12 @@ class Task:
         if do == "web_click_selector" and self.d.bridge.up and re.search(
                 r"(?i)pay|place[-_ ]?order|buy[-_ ]?now|confirm[-_ ]?order", str(a.get("selector", ""))):
             raise PermissionError("that selector looks like a pay control: only the order flow presses those")
+        if do == "choose":  # ask the user to pick one of a few things: the orb's "A choice" pill
+            if self.dry:
+                return "would ask you to pick one"
+            opts = [o if isinstance(o, dict) else {"text": str(o)} for o in (a.get("options") or [])]
+            i = self.ask_choice(str(a.get("question") or "Which one?"), opts, str(a.get("text") or ""))
+            return "the user picked nothing" if i is None else f"the user picked: {opts[i].get('text', '')}"
         if do == "confirm_step":  # a routine's sensitive step: asked every run, whatever the settings
             if self.dry:
                 return f"would ask you first ({a.get('why')})"
@@ -6144,7 +6189,7 @@ class Task:
             elif card:
                 emit("card", card)
             return say
-        if do not in ("install", "wait", "quiet", "note", "remember", "draw", "draw_edit", "draw_step", "clear_drawing", "confirm_step", "routine", "macro_say"):
+        if do not in ("install", "wait", "quiet", "note", "remember", "draw", "draw_edit", "draw_step", "clear_drawing", "confirm_step", "routine", "macro_say", "choose"):
             verdict = self.risk_gate(safety_risk.action_from_act(a, words, self.text), self.label(a))
             if verdict.level == safety_risk.ASK:  # only reachable in a dry run: nothing was asked
                 return f"would ask you first ({verdict.reason})"
@@ -8171,6 +8216,7 @@ class Task:
                              {"type": "text", "text": _note_dumps(note)}]
                     last_sent = img
                     shot_stats = {**shot_stats, "sent": True}
+                    emit("looking", {"hold_ms": 2400})  # the orb's Looking pill: a screenshot goes to the model
                 with self.waiting("model", f"Waiting for {self.model_name}", TURN_TIMEOUT):
                     reply, brain = self.ask_brain(brain, model, note, img, on_action, first, text, parts)
                 emit("think", {"ms": round((time.time() - ts) * 1000), "first_ms": round(((first or [time.time()])[0] - ts) * 1000),
@@ -10370,7 +10416,7 @@ class Daemon:
                     self.changes_seen.add(data["id"])
                     name = os.path.basename(str(job.out))
                     emit("change", {"id": f"ch{data['id'][:8]}", "summary": f"{data.get('label', 'Saved')}: saved {name}",
-                                    "items": [{"label": name}], "undo_id": f"job:{data['id']}",
+                                    "items": [{"label": name}], "undo_id": f"job:{data['id']}", "folder": os.path.dirname(str(job.out)),
                                     "undo_until": feedback.ms() + feedback.UNDO_MIN * 60000, "dry": False})
         except Exception:  # noqa: BLE001
             log_error("change receipt")
@@ -11115,6 +11161,8 @@ class Daemon:
                 self._answer_checkout_card(o, str(o.get("id", "")), str(o.get("source") or "local"))
             elif cmd == "confirm" and self.phone is not None and self.phone.answer_pc_confirm(str(o.get("id", "")), o.get("ok") is True):
                 pass  # PHONE-HOOK: the screen-view card answers the phone service, not a task
+            elif cmd == "choice" and t:  # the pick on the orb's "A choice" pill: {"cmd":"choice","id":..,"index":n}
+                t.answer_choice(str(o.get("id", "")), o.get("index"))
             elif cmd == "confirm" and t:
                 t.answer_confirm(str(o.get("id", "")), o.get("ok") is True, o.get("always") is True,
                                  str(o.get("source") or "local"), o.get("cart_hash"))

@@ -117,7 +117,7 @@ class GoalLoop:
     # ---- internals
     def _pill(self, summary: str) -> None:
         self.last_pill = pill_text(self.spec.kind, self.cycle, summary, self.meter.total, self.limits.max_cost)
-        self.emit("goal", {"id": self.id, "state": self.state, "cycle": self.cycle, "pill": self.last_pill,
+        self.emit("goal", {"id": self.id, "state": self.state, "cycle": self.cycle, "pill": self.last_pill, "text": self.spec.text,
                            "cost": round(self.meter.total, 4), "elapsed": round(self.limits.elapsed()),
                            "history": list(self.memory)})
         self.emit("status", self.last_pill)   # old bars still show a line
