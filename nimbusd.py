@@ -1483,7 +1483,6 @@ def _fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str =
                 return got
     text = re.sub(r"^(?:(?:hey|hi|ok|okay|yo)\s+)?nimbus\s*[,.!]?\s+", "", text.strip(), flags=re.I)
     t = text.rstrip(".!?").strip()
-    t = re.sub(r"[,\s]+please$", "", t, flags=re.I)  # "close this, please" is the same command
     low = t.lower()
     dm = deictic_media(low, ctx)
     if dm is not False:
