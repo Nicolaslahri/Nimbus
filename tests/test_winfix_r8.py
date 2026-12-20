@@ -108,3 +108,16 @@ class MouseWatchStartsWithHands(unittest.TestCase):
         src = read("nimbusd.py")
         self.assertIn("self.watch.start()   # from here on the pointer is ours", src)
         self.assertIn("self.watch.start()   # the model drives the screen", src)
+
+
+class FirstCommandWarmUp(unittest.TestCase):
+    def test_runs_without_acting(self):
+        d = mock.Mock()
+        d.bridge = nimbusd._NoBridge()
+        with mock.patch.object(nimbusd, "media_control") as mc, mock.patch.object(nimbusd, "emit") as em:
+            nimbusd.warm_first_command(d)
+        mc.assert_not_called()
+        em.assert_not_called()
+
+    def test_started_from_main(self):
+        self.assertIn('target=warm_first_command', read("nimbusd.py"))

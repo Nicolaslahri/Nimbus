@@ -6384,7 +6384,11 @@ class Task:
             return "ok"
         if do == "media":
             act, hint = str(a.get("action", "toggle")), str(a.get("hint", "") or a.get("player", ""))
-            return media_control(act, hint, br if br.up else None)
+            _t = time.perf_counter()
+            try:
+                return media_control(act, hint, br if br.up else None)
+            finally:
+                log_line(f"media {act} {round((time.perf_counter() - _t) * 1000)} ms")
 
         if do == "web_tab_site":  # instant_more: switch to the tab already on that site, else open it
             url = str(a.get("url", ""))
@@ -7334,7 +7338,9 @@ class Task:
             return
         if self.reply_request(model, t0):
             return
+        _st = [time.perf_counter()]   # per-stage ms for the route line: where a cold first command spends its time
         fw = self.windows()
+        _st.append(time.perf_counter())
         fo = next((w for w in fw if w.get("focused")), None) or {}
         lh.set_confirm(self.confirm)
         self.lctx = lh.begin(self.text, self.source, str(fo.get("app", "")), str(fo.get("title", "")))
@@ -7349,7 +7355,9 @@ class Task:
             self.text = sentences.rewrite(self.text)  # a custom "prompt"/"skill" sentence becomes the words for the AI
             if self.d.region_engine().handle_text(self.text):  # circle-ask, "describe my screen", or the question for a crop
                 return
+        _st.append(time.perf_counter())
         route = self.route = routing.classify(self.text, quick_match=quick.match) if (routing.enabled(self.d.cfg) and not lm) else None
+        _st.append(time.perf_counter())
         if route and route.tier in (routing.FAST, routing.FULL) and time.time() >= self.d.overlay_until:
             # a screen task: grab the screenshot now, while the instant-command check and the brain hand-over run
             self.spec = routing.Speculative(self.screen.shot_ex, self.screen)
@@ -7358,6 +7366,7 @@ class Task:
         fp = (lm[0], lm[1]) if lm else fast_path(self.text, self.d.bridge, time.time() < self.d.overlay_until,
                        self.d.last_app if time.time() - self.d.last_task_end < 600 else "",
                        ctx=screen_ctx(self.d.bridge))
+        _st.append(time.perf_counter())
         asked = self.text
         if self.d.offline_gate(self, fp):  # no internet: queued, or an offline-mode command
             return
@@ -7375,7 +7384,9 @@ class Task:
         if fp:
             self.spec = None  # the screen is about to change under it
         if route:
-            log_line(f"route {route} text={self.text[:60]!r} instant_hit={bool(fp)}")
+            _ms = [round((b - a) * 1000) for a, b in zip(_st, _st[1:])]
+            log_line(f"route {route} text={self.text[:60]!r} instant_hit={bool(fp)} "
+                     f"ms(windows,learn,classify,fast)={_ms}")
         if not fp and self.d.overlay_until and not re.search(r"\b(?:it|that|there|this|here|them|those)\b", self.text, re.I):
             self.d.draw.clear({})  # a new request that does not point at the highlight: it is done with
             self.d.overlay_until, self.d.overlay = 0.0, []
@@ -10885,6 +10896,25 @@ def run_job_main(argv: list[str], daemon_factory=None, notify=None) -> int:
     return 1 if out.get("status") in ("error", "missing") else 0
 
 
+def warm_first_command(d) -> None:
+    """Pay the first-command costs at boot (lazy imports, regex compiles, the learned-trigger index, Windows' media
+    session manager and front-window lookup), so the first "pause" after a start is as fast as the second. Read-only:
+    nothing here acts, speaks or records a turn."""
+    t = time.perf_counter()
+    for step in (lh.warm,
+                 lambda: routing.classify("pause", quick_match=quick.match),
+                 lambda: sentences.rewrite("pause"),
+                 lambda: fast_path("pause", _NoBridge(), False, ""),
+                 lambda: fast_path("volume 50", _NoBridge(), False, ""),
+                 lambda: visible_player(mpris_players()) if WIN else None,
+                 lambda: fast_path("pause", d.bridge, False, "", ctx=screen_ctx(d.bridge))):   # read-only page state
+        try:
+            step()
+        except Exception:  # noqa: BLE001
+            pass
+    log_line(f"first-command warm-up {round((time.perf_counter() - t) * 1000)} ms")
+
+
 def main() -> None:
     if "--run-job" in sys.argv:  # scheduler: an OS timer woke us for one job
         sys.exit(run_job_main(sys.argv))
@@ -10909,8 +10939,7 @@ def main() -> None:
     d = Daemon()
     d.wallet.autostart = True
     threading.Thread(target=d.wallet.ensure_running, name="wallet-start", daemon=True).start()
-    if WIN:  # the first media-session query on Windows is slow (~300 ms): pay it at boot, not on the first "pause"
-        threading.Thread(target=lambda: visible_player(mpris_players()), name="media-warm", daemon=True).start()
+    threading.Thread(target=warm_first_command, args=(d,), name="first-cmd-warm", daemon=True).start()
     d.loop()
 
 

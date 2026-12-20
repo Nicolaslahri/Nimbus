@@ -91,6 +91,18 @@ def set_confirm(fn: Callable[[str], bool] | None) -> None:
     _confirm = fn
 
 
+def warm() -> None:
+    """Build the trigger index and touch the concept expander now (boot), not inside the first command."""
+    if _L is None:
+        return
+    try:
+        if _L.has_service("matcher"):
+            _L.service("matcher").warm()
+        _L.service("concepts").expand("pause", "")
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def begin(text: str, source: str = "", app: str = "", window: str = "", url: str | None = None):
     if _L is None:
         return None
