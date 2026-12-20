@@ -63,6 +63,9 @@ def load() -> dict:
             out[str(k)] = {"phrases": [str(p) for p in v.get("phrases", []) if isinstance(p, str)],
                            "steps": [str(s) for s in v["steps"] if isinstance(s, str) and s.strip()],
                            "created": v.get("created", 0)}
+            for extra in ("schedule", "job"):  # kept for the Settings editor (routines_ui.py): the schedule words and the scheduler job id
+                if isinstance(v.get(extra), str) and v[extra]:
+                    out[str(k)][extra] = v[extra]
     _cache["key"], _cache["data"] = key, out
     return json.loads(json.dumps(out))
 
@@ -87,6 +90,19 @@ def clean_name(s: str) -> str:
     s = re.sub(r"^(?:the|my|a|an)\s+", "", s)
     s = re.sub(r"\s+(?:routine|macro)$", "", s)
     return s.strip()[:MAX_NAME]
+
+
+def _drop_schedule(rt: dict) -> None:
+    """Remove the scheduler job a routine was scheduled with (Settings > Routines), if any."""
+    if not rt.get("job"):
+        return
+    try:
+        import scheduler
+        eng = scheduler.SCHED.engine
+        if eng is not None:
+            eng.delete(rt["job"])
+    except Exception:  # noqa: BLE001
+        pass
 
 
 # ---------------------------------------------------------------- finding a routine to run
@@ -345,7 +361,7 @@ def apply(a: dict, history: list[dict], resolver, confirm) -> str:
                 return f"You already have {MAX_ROUTINES} routines. Delete one first."
             fast, slow = check_steps(steps, resolver)
             existed = name in rs
-            rs[name] = {"phrases": rs.get(name, {}).get("phrases", []), "steps": steps, "created": time.time()}
+            rs[name] = {**rs.get(name, {}), "phrases": rs.get(name, {}).get("phrases", []), "steps": steps, "created": time.time()}
             save(rs)
             tail = ("all instant, no model needed" if not slow else
                     f"{len(slow)} will use the model: {slow[0]}" + ("…" if len(slow) > 1 else ""))
@@ -359,6 +375,7 @@ def apply(a: dict, history: list[dict], resolver, confirm) -> str:
         if op == "delete":
             if not confirm(f"Delete routine {name} ({len(rt['steps'])} steps)"):
                 return "Okay, kept it."
+            _drop_schedule(rs[name])
             del rs[name]
             save(rs)
             return f"Deleted routine {name}."
@@ -367,6 +384,9 @@ def apply(a: dict, history: list[dict], resolver, confirm) -> str:
             if not new or new in rs or parse_manage(new, {}) is not None:
                 return f"Cannot rename to “{new}”." if new else "Rename it to what?"
             rs[new] = rs.pop(name)
+            if rs[new].get("job"):  # its scheduler job asks for the old name: drop it (re-add the schedule in Settings > Routines)
+                _drop_schedule(rs[new])
+                rs[new].pop("schedule", None), rs[new].pop("job", None)
             save(rs)
             return f"Renamed {name} to {new}."
         if op == "add_step":
