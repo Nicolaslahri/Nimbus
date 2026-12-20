@@ -180,6 +180,23 @@ class DescribeRoute(unittest.TestCase):
     def setUp(self):
         va._spare.clear()
 
+    def test_one_exit_marks_the_run_finished(self):
+        """r29b: describe sent its own exit but left task.finished False, so the task wrapper added a second,
+        failed exit ("Something went wrong") 6 ms later."""
+        brain = MockBrain(['{"say": "You are on GitHub."', "}"], delay=0)
+        task, host, ev = make_task(brain)
+        task.finished = False
+        self.assertTrue(va.describe(task, "claude-sonnet-5-5", time.time(), host))
+        self.assertEqual([d["ok"] for e, d in ((e, d) for _, e, d in ev) if e == "exit"], [True])
+        self.assertTrue(task.finished)
+
+    def test_wrapper_does_not_close_a_run_that_already_exited(self):
+        """The task thread's last step must not call finish() when an instant answer already sent the exit."""
+        import inspect
+        import nimbusd
+        src = inspect.getsource(nimbusd.Daemon.start)
+        self.assertRegex(src, r"if not t\.finished and not reliability\.exit_was_sent\(\):\s*#?[^\n]*\n\s*t\.finish\(\"stopped\" if t\.stopped else \"failed\"")
+
     def test_streams_first_sentence_early(self):
         pieces = ['{"say": "You are on GitHub in Firefox.', ' A pull request is open.', ' Two checks failed."', "}"]
         brain = MockBrain(pieces, delay=0.2)
