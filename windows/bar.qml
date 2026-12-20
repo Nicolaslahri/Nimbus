@@ -1446,7 +1446,7 @@ Item {
     Window {
         id: extraWin
         objectName: "extraWin"
-        readonly property var cards: [walletCards, premiereHostObj, grantsCard, diagnoseBox, micCard, goalPill, profileChip, repoStack,
+        readonly property var cards: [premiereHostObj, grantsCard, diagnoseBox, micCard, goalPill, profileChip, repoStack,
                                       suggestCard, loopSlot, loopFeedback, receiptSlot, notice]
         readonly property bool wanted: cards.some(i => i && i.visible && i.implicitHeight > 0)   // LoopFeedback is "visible" but empty
         visible: wanted && host.visible && !host.screenLocked
@@ -1465,7 +1465,6 @@ Item {
             width: 640
             spacing: 10
 
-            UI.WalletCards { id: walletCards; ui: root; host: walletHostObj; bloom: true }
             UI.PremiereHost { id: premiereHostObj; ui: root; }   // shows only while Premiere is the active app
             GrantsCard { id: grantsCard; ui: root }
             ColumnLayout {  // the "test my setup" result

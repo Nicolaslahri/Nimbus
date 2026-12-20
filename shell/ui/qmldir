@@ -49,5 +49,4 @@ VoicePage 1.0 VoicePage.qml
 WidgetsPage 1.0 WidgetsPage.qml
 WalletPage 1.0 WalletPage.qml
 WalletHost 1.0 WalletHost.qml
-WalletCards 1.0 WalletCards.qml
 MeetingsPage 1.0 MeetingsPage.qml

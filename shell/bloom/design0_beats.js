@@ -196,23 +196,77 @@ var BANK = {
     confirming_result: { label: "Checking the order", text: "Checking the order result." }
 }
 var DEFAULT_HANDOFF = "Finish this in the browser, then press Continue."    // nimbusd wait_continue's generic line: the design's own copy says more
+var GENERIC_WAIT = { label: "Finish in the browser", text: "Finish this in the browser, then press Continue." }
+var FINISHED = { done: 1, cancelled: 1, unconfirmed: 1 }
 function bankCheck(ui) {
     var wh = ui ? ui.walletHost : null, h = wh ? wh.handoff : null
-    if (!h || !BANK[str(h.state)]) return null
-    var k = BANK[h.state], waiting = h.state !== "confirming_result"
+    if (!h || FINISHED[str(h.state)] || str(h.state) === "" || str(h.state) === "idle") return null
+    var k = BANK[h.state] || GENERIC_WAIT, waiting = h.state !== "confirming_result"
     var acts = []
     if (h.cancellable !== false) acts.push(d0("Cancel", { op: "handoff", what: "cancel" }))
-    if (waiting) acts.push(d0("I have finished", { op: "handoff", what: "continue" }))
-    var b = mk("bank-check", WORKING, { scene: "otp", label: k.label, text: (str(h.message) === "" || str(h.message) === DEFAULT_HANDOFF) ? k.text : str(h.message),
+    // The daemon can take the card code in a field of ours (secure_input): the secret field of the pill, straight to shop.cvv, never kept.
+    var cvv = h.state === "waiting_user_cvv" && h.secure_input === true
+    if (waiting && !cvv) acts.push(d0("I have finished", { op: "handoff", what: "continue" }))
+    var msg = str(h.message)
+    var b = mk("bank-check", WORKING, { scene: "otp", label: k.label, text: (msg === "" || msg === DEFAULT_HANDOFF) ? k.text : msg,
         sub: waiting ? "Nimbus never sees it  ·  waiting for you 0:00" : "Checking  ·  0:00", acts: acts, needsAnswer: true, exclusive: true })
+    if (cvv) {
+        b.input = true; b.secret = true; b.hint = "Card security code"; b.cvvTask = str(h.task); b.wantsKeys = true
+        b.sub = "Goes straight to the page, never kept  ·  waiting for you 0:00"
+    }
     var t0 = num(h.at, num(wh.nowS, 0))
-    if (t0 > 0) b.tick = { field: "sub", pre: waiting ? "Nimbus never sees it  ·  waiting for you " : "Checking  ·  ", post: "", t0: Math.round(t0), dir: 1 }
+    if (t0 > 0) b.tick = { field: "sub", pre: cvv ? "Goes straight to the page, never kept  ·  waiting for you " : waiting ? "Nimbus never sees it  ·  waiting for you " : "Checking  ·  ", post: "", t0: Math.round(t0), dir: 1 }
     return b
+}
+
+// A shop or wallet question that is not a payment: "Is this the right product?", "First order from this shop". The design's A choice
+// (label, text, a No and a Yes), the same layout the goal question uses. Yes is ignored for a moment after it shows (the old card's arming).
+function walletAsk(ui) {
+    var wh = ui ? ui.walletHost : null, c = wh ? wh.confirm : null
+    if (!c || c.kind !== "ask") return null
+    var reasons = (c.reasons || []).map(function (r) { return str(r).replace(/^[a-z_]+:\s*/, "") }).filter(function (r) { return r !== "" })
+    var lines = (c.lines || []).map(function (l) { return str(l.name) }).filter(function (n) { return n !== "" })
+    return mk("a-choice", WORKING, { scene: "waiting", label: str(c.merchant) || "Nimbus has a question", text: cut(reasons.join(" "), 140),
+        sub: cut(lines.join("  ·  "), 90),
+        acts: [d0("No", { op: "ask", yes: false, id: c.id }), d0("Yes", { op: "ask", yes: true, id: c.id })], needsAnswer: true, exclusive: true, wantsKeys: true })
+}
+
+// A saved login, card or address Nimbus wants to fill on a site: the design's Permission, with its "denies itself" countdown.
+function walletApproval(ui) {
+    var wh = ui ? ui.walletHost : null, c = wh ? wh.confirm : null
+    if (!c || c.kind !== "approval") return null
+    var hint = typeof wh.hintFor === "function" ? str(wh.hintFor(c.payment_hint)) : str(c.payment_hint)
+    var where = str(c.merchant || c.origin)
+    var total = Math.max(1, Math.round((num(c.exp) - num(c.seen, num(c.exp))) / 1000))
+    var b = mk("permission", WORKING, { scene: "vault", label: "Permission", text: "Let Nimbus use " + (hint || "this") + (where ? " on " + where : "") + "?",
+        sub: "Nimbus never sees the value  ·  the browser fills it only on this site",
+        acts: [d0("Deny", { op: "approve", answer: "deny", id: c.id }), d0("Allow once", { op: "approve", answer: "allow_once", id: c.id }),
+               d0("Allow for this task", { op: "approve", answer: "allow_task", id: c.id })], needsAnswer: true, exclusive: true, wantsKeys: true })
+    if (num(c.exp) > 0) b.countdown = { end: num(c.exp), total: total, text: "Denies itself in" }
+    return b
+}
+
+// A finished handoff: the order placed (Done), or stopped / not sure / did not complete (Couldn't finish). Dismissed with Done.
+function walletResult(ui) {
+    var wh = ui ? ui.walletHost : null, h = wh ? wh.handoff : null
+    if (!h || !FINISHED[str(h.state)]) return null
+    var st = str(h.state), msg = str(h.message)
+    var placed = st === "done" && (str(h.order_id) !== "" || str(h.result) === "placed" || msg.replace(/[.\s]+$/, "").toLowerCase() === "order placed")
+    var close = d0("Done", { op: "handoff", what: "dismiss" })
+    if (placed) {
+        var inr = (str(h.currency) === "" || str(h.currency) === "INR") ? "₹" : str(h.currency) + " "
+        var sub = join([str(h.order_id) !== "" ? "Order " + str(h.order_id) : "", str(h.eta) !== "" ? "Arrives " + str(h.eta) : "",
+                        h.total !== undefined && h.total !== null && num(h.total) > 0 ? "Paid " + inr + num(h.total) : ""])
+        return mk("done", WORKING, { scene: "complete", label: "Done", text: "Order placed" + (str(h.merchant) !== "" ? " at " + str(h.merchant) : "") + ".", sub: sub, acts: [close], dismissable: true, walletResult: true })
+    }
+    var label = st === "cancelled" ? "Stopped" : st === "unconfirmed" ? "Not sure it went through" : "Couldn’t finish"
+    var text = msg !== "" ? msg : (st === "done" ? (str(h.title) || "Payment did not complete") : st === "cancelled" ? "The order was stopped." : "Check your orders before you try again.")
+    return mk("could-not-finish", WORKING, { scene: "fault", label: label, text: text, sub: str(h.merchant), acts: [close], dismissable: true, walletResult: true })
 }
 
 // beats that need an answer before anything else on a card or in the voice: the host calls this ahead of the modes
 function ask(ui, ctx, skipBank) {
-    return paying(ui) || (skipBank ? null : bankCheck(ui)) || installPlan(ui) || choice(ctx)
+    return paying(ui) || (skipBank ? null : bankCheck(ui)) || walletAsk(ui) || walletApproval(ui) || installPlan(ui) || choice(ctx) || walletResult(ui)
 }
 
 // ---------------------------------------------------------------- Working: what is going on
@@ -322,6 +376,20 @@ function run(host, d, s, now) {
         if (!c || c.id !== d.id) return null
         if (d.answer === "pay" && now - num(s.payAt, 0) < 900) return null    // a card just shown ignores clicks for a moment
         wh.answerPay(d.answer, d.ack === true)
+        return null
+    }
+    case "ask": {       // a shop question: the old question card's Yes waited 700 ms after it showed
+        var wa = host.walletHost, ca = wa ? wa.confirm : null
+        if (!ca || ca.kind !== "ask" || ca.id !== d.id) return null
+        if (d.yes === true && now - num(s.payAt, 0) < 700) return null
+        wa.answerAsk(d.yes === true)
+        return null
+    }
+    case "approve": {   // a saved item on a site: Allow waits 700 ms like the old card; Deny never waits
+        var wp = host.walletHost, cp = wp ? wp.confirm : null
+        if (!cp || cp.kind !== "approval" || cp.id !== d.id) return null
+        if (d.answer !== "deny" && now - num(s.payAt, 0) < 700) return null
+        wp.answerApproval(d.answer)
         return null
     }
     case "handoff":

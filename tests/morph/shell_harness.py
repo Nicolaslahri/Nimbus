@@ -22,6 +22,8 @@ BACKDROPS = {"dark": ("#0e1018", "#1b1d30"), "mid": ("#5b6b86", "#8b7fa6"), "bri
 
 def rewrite(src):
     src = re.sub(r"anchors \{ top: true; bottom: true; left: true; right: true \}", "full: true", src)
+    src = re.sub(r"anchors \{ bottom: !below; top: below; left: true \}", "aBottom: !below; aTop: below", src)       # extraWin: above the orb, or below it
+    src = re.sub(r"margins \{ left: (.+?); bottom: (.+?); top: (.+?) \}\n", r"mLeft: \1; mBottom: \2; mTop: \3\n", src)
     src = re.sub(r"anchors \{ bottom: true; left: true \}", "aBottom: true", src)
     src = re.sub(r"margins \{ left: (.+?); bottom: (.+?) \}", r"mLeft: \1; mBottom: \2", src)
     src = re.sub(r"anchors \{ top: true; left: true \}", "aTop: true", src)

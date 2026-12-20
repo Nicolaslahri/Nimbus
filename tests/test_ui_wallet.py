@@ -1,5 +1,5 @@
-"""Settings > Wallet and the pay / approval cards, offscreen: WalletPage (settings_wiring2/wallet.js) and WalletCards over the
-real WalletHost, with the daemon's event payloads fed in and every command it would receive recorded. Secrets never appear
+"""Settings > Wallet and the pay / approval / question / handoff flow, offscreen: WalletPage (settings_wiring2/wallet.js) and the
+real WalletHost (the bloom pill draws its cards now: tests/morph/design0_beats.test.js), with the daemon's event payloads fed in and every command it would receive recorded. Secrets never appear
 in any readout; a yes goes out only after a click and never carries a remote `source`.
 
 Run:  QT_QPA_PLATFORM=offscreen PYTHONPATH=. python3 -m unittest tests.test_ui_wallet
@@ -69,9 +69,8 @@ Item {
     width: 620; height: 1400
     property string sentJson: "[]"
     property string readout: JSON.stringify({ confirm: wh.confirm ? wh.confirm.kind : null, handoff: wh.handoff ? wh.handoff.state : null,
-        notice: wh.notice })
+        result: wh.handoff ? wh.handoff.result : null, notice: wh.notice })
 """ + UI + """
-    ColumnLayout { width: 600; WalletCards { id: cards; objectName: "cards"; ui: ui; host: wh } }
 }
 """
 
@@ -359,111 +358,79 @@ class WalletPageTests(Base):
 
     def test_no_wallet_text_is_markup(self):
         import re
-        for f in ("ui/WalletPage.qml", "ui/WalletCards.qml", "wallet_panel.qml", "wallet_items.qml"):
+        for f in ("ui/WalletPage.qml", "wallet_panel.qml", "wallet_items.qml"):
             src = (ROOT / "shell" / f).read_text(encoding="utf-8")
             self.assertIsNone(re.search(r"StyledText|RichText|Text\.AutoText", src), f)
 
 
 @unittest.skipUnless(HAVE_QT, "PySide6 missing")
-class WalletCardsTests(Base):
+class WalletFlowTests(Base):
+    """The answers the pill's buttons call (design0_beats.js run -> WalletHost.answer*): same commands as the old cards sent."""
+
     def setUp(self):
         self.s = Scene(CARDS)
         self.top = self.s.root
 
-    def test_nothing_shows_until_the_daemon_asks(self):
-        self.assertFalse(self.s.find("cards").isVisible())
+    def test_no_old_card_is_mounted(self):
+        for f in ("shell/shell.qml", "windows/bar.qml"):
+            src = (ROOT / f).read_text(encoding="utf-8")
+            self.assertNotIn("WalletCards", src, f)
+        self.assertFalse((ROOT / "shell/ui/WalletCards.qml").exists())
+        self.assertNotIn("WalletCards", (ROOT / "shell/ui/qmldir").read_text(encoding="utf-8"))
 
-    def test_pay_card_pay_needs_the_arm_delay_the_box_and_a_click_then_carries_the_cart_hash(self):
-        self.feed("confirm_card", card(needs_extra_confirm=True, reasons=["first_time_merchant: First order from Blinkit"]))
+    def test_pay_carries_the_cart_hash_and_a_second_answer_goes_nowhere(self):
+        self.feed("confirm_card", card(needs_extra_confirm=True))
         self.assertEqual(self.r()["confirm"], "pay")
-        self.assertTrue(self.s.find("payLoader").isVisible())
-        pay = self.s.find("pay")
-        self.assertFalse(pay.property("enabled"), "a fresh card ignores clicks")
-        pump(1.1)
-        self.assertFalse(pay.property("enabled"), "an extra-confirm card needs the box ticked")
-        self.s.find("payLoader").property("item").setProperty("acknowledged", True)
-        pump(0.1)
-        self.assertTrue(pay.property("enabled"))
         self.clear()
-        self.click("pay")
+        self.call("answer", "answerPay", "pay")
         a = self.sent()
         self.assertEqual(len(a), 1)
-        self.assertEqual({k: a[0][k] for k in ("cmd", "id", "ok", "action", "cart_hash", "acknowledged")},
-                         {"cmd": "shop.confirm", "id": "c1", "ok": True, "action": "pay", "cart_hash": "sha256:abc", "acknowledged": True})
+        self.assertEqual({k: a[0][k] for k in ("cmd", "id", "ok", "action", "cart_hash")},
+                         {"cmd": "shop.confirm", "id": "c1", "ok": True, "action": "pay", "cart_hash": "sha256:abc"})
         self.no_remote_source()
         self.assertIsNone(self.r()["confirm"])
-        self.call("answer", "answerPay", "pay")           # a second answer for the same card goes nowhere
+        self.call("answer", "answerPay", "pay")
         self.assertEqual(len(self.sent()), 1)
 
-    def test_pay_card_has_no_review_button_and_cancel_is_a_no(self):
+    def test_pay_deny_is_a_no(self):
         self.feed("confirm_card", card())
-        self.assertFalse(self.s.find("review").isVisible())
         self.clear()
-        self.click("cancel")
+        self.call("answer", "answerPay", "deny")
         a = self.sent()[0]
         self.assertEqual((a["cmd"], a["ok"], a["action"], a["id"]), ("shop.confirm", False, "deny", "c1"))
 
-    def test_approval_card_names_the_item_and_allow_is_one_click_after_the_arm_delay(self):
-        self.feed("wallet", {"cmd": "wallet.hints", "ok": True, "result": HINTS})
+    def test_approval_allow_and_deny(self):
         self.feed("confirm_card", APPROVAL)
         self.assertEqual(self.r()["confirm"], "approval")
-        shown = self.s.shown_texts()
-        self.assertIn("Let Nimbus use this?", shown)
-        self.assertIn("Blinkit: n•••@example.com", shown)
         self.clear()
-        self.click("allowOnce")
-        self.assertEqual(self.sent(), [], "not armed yet")
-        pump(0.9)
-        self.click("allowOnce")
+        self.call("answer", "answerApproval", "allow_once")
         a = self.sent()
-        self.assertEqual(len(a), 1)
         self.assertEqual((a[0]["cmd"], a[0]["id"], a[0]["ok"], a[0]["action"]), ("shop.confirm", "a1", True, "approve_item"))
         self.no_remote_source()
-
-    def test_approval_deny_is_a_no(self):
         self.feed("confirm_card", APPROVAL)
         self.clear()
-        self.click("deny")
-        a = self.sent()[0]
-        self.assertEqual((a["id"], a["ok"]), ("a1", False))
+        self.call("answer", "answerApproval", "deny")
+        self.assertEqual((self.sent()[0]["id"], self.sent()[0]["ok"]), ("a1", False))
 
-    def test_question_card_yes_waits_for_the_arm_delay(self):
+    def test_question_is_kind_ask_and_yes_goes_out_as_continue(self):
         self.feed("confirm_card", dict(APPROVAL, id="m1", payment_hint="", merchant="Blinkit", reasons=["First order from this shop: check the address."],
                                        first_time_merchant=True))
         self.assertEqual(self.r()["confirm"], "ask")
-        self.assertTrue(self.s.find("askCard").isVisible())
         self.clear()
-        self.click("askYes")
-        self.assertEqual(self.sent(), [])
-        pump(0.8)
-        self.click("askYes")
+        self.call("answer", "answerAsk", True)
         a = self.sent()[0]
         self.assertEqual((a["cmd"], a["id"], a["ok"], a["action"]), ("shop.confirm", "m1", True, "continue"))
 
-    def test_handoff_waits_for_the_users_finished_click_and_the_page_holds_the_cvv(self):
-        self.feed("handoff", {"task": "o9", "state": "waiting_user_otp", "merchant": "Blinkit", "message": "Finish this in the browser, then press Continue.",
-                              "cancellable": True, "at": time.time()})
+    def test_handoff_continue_and_cvv_stay_as_before(self):
+        self.feed("handoff", {"task": "o9", "state": "waiting_user_otp", "merchant": "Blinkit", "message": "x", "cancellable": True, "at": time.time()})
         self.assertEqual(self.r()["handoff"], "waiting_user_otp")
-        self.assertTrue(self.s.find("continue").isVisible())
-        self.assertFalse(self.s.find("showBrowser").isVisible(), "there is no daemon command to raise the browser")
         self.clear()
-        self.click("continue")
+        self.call("answer", "answerHandoff", "continue")
         a = self.sent()
         self.assertEqual((a[0]["cmd"], a[0]["id"], a[0]["ok"], a[0]["action"]), ("shop.confirm", "ho9", True, "continue"))
         self.no_remote_source()
 
-    def test_cvv_is_typed_in_the_shops_page_not_in_a_nimbus_field(self):
-        self.feed("handoff", {"task": "o9", "state": "waiting_user_cvv", "merchant": "Blinkit", "message": "Finish this in the browser, then press Continue.",
-                              "cancellable": True, "at": time.time()})
-        loader = self.s.find("cvvLoader")
-        self.assertTrue(loader is None or loader.property("item") is None, "no native CVV field when the daemon cannot take one")
-        self.assertTrue(self.s.find("continue").isVisible())
-
-    def test_cvv_secure_field_appears_when_the_daemon_asks_and_the_code_goes_out_once_as_shop_cvv(self):
-        self.feed("handoff", {"task": "o9", "state": "waiting_user_cvv", "merchant": "Blinkit", "message": "Type your card CVV below.",
-                              "cancellable": True, "secure_input": True, "at": time.time()})
-        self.assertIsNotNone(self.s.find("secureField"), "the daemon can take a typed CVV now")
-        self.assertFalse(self.s.find("continue").isVisible(), "Continue comes after the CVV was filled in")
+    def test_cvv_goes_out_once_as_shop_cvv_and_a_bad_code_is_not_taken(self):
         self.clear()
         self.submit("cvv", "913", task="o9")
         sent = self.sent()
@@ -472,13 +439,9 @@ class WalletCardsTests(Base):
         self.assertNotIn("source", sent[0])
         self.assertNotIn("913", json.dumps(self.r()))
         self.clear()
-        self.submit("cvv", "12", task="o9")                       # not 3 or 4 digits: not taken, nothing sent
+        self.submit("cvv", "12", task="o9")
         self.submit("cvv", "12a4", task="o9")
         self.assertEqual(self.sent(), [])
-        # the daemon says it was filled: the field goes, Continue stays
-        self.feed("handoff", {"task": "o9", "state": "waiting_user_cvv", "merchant": "Blinkit", "message": "Your CVV was filled in.",
-                              "cancellable": True, "at": time.time()})
-        self.assertTrue(self.s.find("continue").isVisible())
 
     def test_a_cvv_the_page_refused_says_so_in_a_notice(self):
         self.feed("shop", {"cmd": "shop.cvv", "ok": False, "error": "the page did not take the CVV"})
@@ -487,22 +450,21 @@ class WalletCardsTests(Base):
     def test_cancel_a_handoff_answers_no_and_stops_the_order(self):
         self.feed("handoff", {"task": "o9", "state": "waiting_user_3ds", "merchant": "Blinkit", "message": "x", "cancellable": True, "at": time.time()})
         self.clear()
-        self.click("cancel")
+        self.call("answer", "answerHandoff", "cancel")
         c = self.sent()
         self.assertEqual((c[0]["cmd"], c[0]["id"], c[0]["ok"]), ("shop.confirm", "ho9", False))
         self.assertEqual((c[1]["cmd"], c[1]["task"]), ("shop.cancel", "o9"))
         self.assertIsNone(self.r()["handoff"])
 
-    def test_a_placed_order_shows_the_result_card_and_closes_the_open_card(self):
+    def test_a_finished_order_closes_the_open_card_and_says_what_happened(self):
         self.feed("confirm_card", card())
         self.feed("shop_state", {"task": "o1", "state": "placed", "message": "", "total": 75.0})
         self.assertIsNone(self.r()["confirm"])
         self.assertEqual(self.r()["handoff"], "done")
-        self.assertIn("Order placed", self.s.shown_texts())
-
-    def test_a_blocked_order_is_not_shown_as_placed(self):
         self.feed("shop_state", {"task": "o1", "state": "blocked", "message": "Over your limit"})
-        self.assertNotIn("Order placed", self.s.shown_texts())
+        self.assertEqual(self.r()["result"], "blocked")
+        self.call("answer", "answerHandoff", "dismiss")
+        self.assertIsNone(self.r()["handoff"])
 
     def test_unknown_events_are_not_taken(self):
         self.call("feed", "say", "{}")

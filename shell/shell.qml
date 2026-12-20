@@ -1520,7 +1520,7 @@ ShellRoot {
     readonly property color toggleOff: lk("toggleOff", "#46495d")
     readonly property color onAccent: lk("onAccent", "#121929")
     // Rows for the cards shell.qml adds to the CardStack (CardStack's own cards use 0-3, 49-53 and 97-99). i = 1..12, far to near the bar.
-    readonly property var extraCards: [grantsCard, diagnoseBox, micCard, goalPill, profileChip, repoStack, wizard, loopSlot, loopFeedback, receiptSlot, notice, phoneDevicesCard, walletCards, premiereHostObj]
+    readonly property var extraCards: [grantsCard, diagnoseBox, micCard, goalPill, profileChip, repoStack, wizard, loopSlot, loopFeedback, receiptSlot, notice, phoneDevicesCard, premiereHostObj]
     readonly property var extraHit: extraCards.filter(i => i && i.visible && i !== wizard)     // the wizard is said by the orb (bloom/onboarding-care), not drawn here
     readonly property int barWidth: Math.round(640 * lk("scale", 1))
     readonly property string assistantName: lk("name", "Nimbus")
@@ -1717,18 +1717,21 @@ ShellRoot {
         objectName: "extraWin"
         screen: root.homeScreen
         visible: root.extraHit.length > 0
-        anchors { bottom: true; left: true }
+        // Above the orb, or below it when the orb is in the top half (windows/bar.qml does the same): the column never runs off the screen.
         readonly property real sw: screen ? screen.width : 1920
         readonly property real sh: screen ? screen.height : 1080
-        readonly property real orbTop: (root.orbCY < 0 ? sh - 96 - bloomStage.orbD / 2 : root.orbCY) - bloomStage.orbD / 2
-        margins { left: Math.max(0, Math.min(sw - 640, (root.orbCX < 0 ? sw / 2 : root.orbCX) - 320)); bottom: Math.max(8, sh - orbTop + 16) }
+        readonly property real orbMidY: root.orbCY < 0 ? sh - 96 - bloomStage.orbD / 2 : root.orbCY
+        readonly property real orbTop: orbMidY - bloomStage.orbD / 2
+        readonly property bool below: orbMidY < sh / 2
+        anchors { bottom: !below; top: below; left: true }
         implicitWidth: 640
         implicitHeight: Math.max(1, Math.min(sh - 40, extraCol.implicitHeight))
+        margins { left: Math.max(0, Math.min(sw - 640, (root.orbCX < 0 ? sw / 2 : root.orbCX) - 320)); bottom: Math.max(8, sh - orbTop + 16); top: Math.max(8, Math.min(sh - implicitHeight - 8, orbTop + bloomStage.orbD + 16)) }
         color: "transparent"
         exclusionMode: ExclusionMode.Ignore
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.namespace: "nimbus"
-        WlrLayershell.keyboardFocus: (repoStack.wantsKeys || walletHostObj.wantsKeys) ? WlrKeyboardFocus.Exclusive
+        WlrLayershell.keyboardFocus: repoStack.wantsKeys ? WlrKeyboardFocus.Exclusive
                                    : (wizard.open || premiereHostObj.shown) ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
         mask: Region {
             Region { item: root.extraHit.length > 0 ? root.extraHit[0] : null }
@@ -1753,11 +1756,11 @@ ShellRoot {
         }
         ColumnLayout {
             id: extraCol
-            anchors.bottom: parent.bottom
+            anchors.bottom: extraWin.below ? undefined : parent.bottom
+            anchors.top: extraWin.below ? parent.top : undefined
             width: 640
             spacing: 10
 
-            UI.WalletCards { id: walletCards; ui: root; host: walletHostObj; bloom: true }
             UI.PremiereHost { id: premiereHostObj; ui: root;  }   // shows only while Premiere is the active app
 
             PhoneDevices {

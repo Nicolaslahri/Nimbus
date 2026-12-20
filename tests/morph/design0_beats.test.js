@@ -160,11 +160,58 @@ assert.strictEqual(beat({ walletHost: wh(Object.assign({}, ho, { message: "Type 
 assert.strictEqual(beat({ walletHost: wh(Object.assign({}, ho, { state: "waiting_user_3ds" })) }).label, "Finish the bank check")
 assert.strictEqual(beat({ walletHost: wh(Object.assign({}, ho, { state: "waiting_user_upi" })) }).label, "Approve in your UPI app")
 assert.strictEqual(beat({ walletHost: wh(Object.assign({}, ho, { state: "waiting_user_cvv" })) }).label, "Type your CVV")
-assert.strictEqual(beat({ walletHost: wh(Object.assign({}, ho, { state: "done", message: "Order placed." })) }).id, "resting")          // the order result stays on its own card
 assert.deepStrictEqual(acts(beat({ walletHost: wh(Object.assign({}, ho, { cancellable: false })) })), ["I have finished"])
 const calls = []
 const hw = host({ walletHost: { handoff: ho, answerHandoff: (a) => calls.push(a) } })
 D.run(hw, b.acts[0].d, D.fresh(), 0); D.run(hw, b.acts[1].d, D.fresh(), 0); assert.deepStrictEqual(calls, ["cancel", "continue"])
+
+// ---- Wallet and shop cards that used to draw in a corner (WalletCards): each one is a bloom pill now
+// a generic wait ("Finish this in the browser, then press Continue.") is a Bank check too
+b = beat({ walletHost: wh(Object.assign({}, ho, { state: "wait_continue", message: "Finish this in the browser, then press Continue." })) })
+assert.strictEqual(b.id, "bank-check"); assert.strictEqual(b.label, "Finish in the browser"); assert.deepStrictEqual(acts(b), ["Cancel", "I have finished"])
+// the CVV field: only when the daemon can take it, the pill's own secret field, no Continue until it is filled
+b = beat({ walletHost: wh(Object.assign({}, ho, { state: "waiting_user_cvv", secure_input: true })) })
+assert.ok(b.input && b.secret); assert.strictEqual(b.cvvTask, "t1"); assert.deepStrictEqual(acts(b), ["Cancel"])
+b = beat({ walletHost: wh(Object.assign({}, ho, { state: "waiting_user_cvv" })) })
+assert.ok(!b.input); assert.strictEqual(b.cvvTask, undefined); assert.deepStrictEqual(acts(b), ["Cancel", "I have finished"])
+// "Is this the right product?" / "First order from this shop": A choice with No and Yes
+const askC = { kind: "ask", id: "m1", merchant: "Blinkit", reasons: ["first_time_merchant: First order from this shop. Continue?"], lines: [{ name: "Amul milk" }] }
+b = beat({ walletHost: { confirm: askC, handoff: null } })
+assert.strictEqual(b.id, "a-choice"); assert.strictEqual(b.scene, "waiting"); assert.strictEqual(b.label, "Blinkit")
+assert.strictEqual(b.text, "First order from this shop. Continue?"); assert.deepStrictEqual(acts(b), ["No", "Yes"]); assert.ok(b.needsAnswer)
+assert.strictEqual(beat({ walletHost: { confirm: Object.assign({}, askC, { merchant: "" }), handoff: null } }).label, "Nimbus has a question")
+let ac = []
+const hk = host({ walletHost: { confirm: askC, answerAsk: (y) => ac.push(y) } })
+D.run(hk, b.acts[1].d, Object.assign(D.fresh(), { payAt: 1000 }), 1300); assert.deepStrictEqual(ac, [])        // Yes is ignored for a moment
+D.run(hk, b.acts[1].d, Object.assign(D.fresh(), { payAt: 1000 }), 1800); assert.deepStrictEqual(ac, [true])
+D.run(hk, b.acts[0].d, Object.assign(D.fresh(), { payAt: 1000 }), 1100); assert.deepStrictEqual(ac, [true, false])   // No never waits
+D.run(hk, Object.assign({}, b.acts[0].d, { id: "other" }), D.fresh(), 9000); assert.deepStrictEqual(ac, [true, false])  // a stale card is not answered
+// a saved login / card on a site: Permission
+const appr = { kind: "approval", id: "a1", merchant: "blinkit.com", origin: "https://blinkit.com", payment_hint: "login:blinkit", exp: 130000, seen: 10000 }
+b = beat({ walletHost: { confirm: appr, handoff: null, hintFor: () => "n•••@example.com" } })
+assert.strictEqual(b.id, "permission"); assert.strictEqual(b.scene, "vault"); assert.strictEqual(b.label, "Permission")
+assert.strictEqual(b.text, "Let Nimbus use n•••@example.com on blinkit.com?"); assert.deepStrictEqual(acts(b), ["Deny", "Allow once", "Allow for this task"])
+assert.deepStrictEqual(b.countdown, { end: 130000, total: 120, text: "Denies itself in" })
+let ap = []
+const hpa = host({ walletHost: { confirm: appr, answerApproval: (a) => ap.push(a) } })
+D.run(hpa, b.acts[1].d, Object.assign(D.fresh(), { payAt: 1000 }), 1200); assert.deepStrictEqual(ap, [])
+D.run(hpa, b.acts[1].d, Object.assign(D.fresh(), { payAt: 1000 }), 2000); D.run(hpa, b.acts[2].d, Object.assign(D.fresh(), { payAt: 1000 }), 2000)
+D.run(hpa, b.acts[0].d, Object.assign(D.fresh(), { payAt: 1000 }), 1001); assert.deepStrictEqual(ap, ["allow_once", "allow_task", "deny"])
+// a finished handoff: Done for a placed order, Couldn't finish for the rest
+const fin = (o) => beat({ walletHost: { confirm: null, handoff: Object.assign({ task: "t1", merchant: "Blinkit", state: "done", message: "", finishedAt: 5 }, o) } })
+b = fin({ message: "Order placed.", result: "placed", total: 75 })
+assert.strictEqual(b.id, "done"); assert.strictEqual(b.label, "Done"); assert.strictEqual(b.scene, "complete"); assert.strictEqual(b.text, "Order placed at Blinkit."); assert.strictEqual(b.sub, "Paid ₹75")
+assert.deepStrictEqual(acts(b), ["Done"]); assert.ok(b.dismissable && b.walletResult)
+assert.strictEqual(fin({ order_id: "A9", eta: "10 min" }).sub, "Order A9  ·  Arrives 10 min")
+b = fin({ message: "Payment did not complete.", result: "failed" })
+assert.strictEqual(b.id, "could-not-finish"); assert.strictEqual(b.scene, "fault"); assert.strictEqual(b.label, "Couldn’t finish"); assert.strictEqual(b.text, "Payment did not complete.")
+assert.strictEqual(fin({ message: "Over your limit", result: "blocked" }).id, "could-not-finish")          // a blocked order is never shown as placed
+assert.strictEqual(fin({ state: "cancelled", message: "" }).label, "Stopped")
+assert.strictEqual(fin({ state: "unconfirmed", message: "Could not read the order page." }).label, "Not sure it went through")
+const hd = []
+D.run(host({ walletHost: { handoff: {}, answerHandoff: (a) => hd.push(a) } }), b.acts[0].d, D.fresh(), 0); assert.deepStrictEqual(hd, ["dismiss"])
+// none of it takes over when there is no wallet event
+assert.strictEqual(beat({ walletHost: { confirm: null, handoff: null } }).id, "resting")
 
 // ---- Paying
 const pay = { kind: "pay", id: "o1", merchant: "beans.example", lines: [{ name: "Coffee beans", qty: 1 }], total: 12.9, currency: "EUR", payment_hint: "Visa ••6411", cart_hash: "h", needs_extra_confirm: false, reasons: [], findings: [] }
@@ -173,10 +220,11 @@ assert.strictEqual(b.id, "paying"); assert.strictEqual(b.scene, "pay"); assert.s
 assert.strictEqual(b.text, "Coffee beans, from beans.example."); assert.strictEqual(b.sub, "Visa ••6411"); assert.deepStrictEqual(acts(b), ["Not now", "Pay"])
 assert.ok(b.needsAnswer && b.exclusive)
 assert.strictEqual(beat({ walletHost: { confirm: Object.assign({}, pay, { currency: "USD", total: 5 }), handoff: null } }).label, "Pay $5.00?")
+// a payment outranks a finished handoff
+assert.strictEqual(beat({ walletHost: { confirm: pay, handoff: Object.assign({}, ho, { state: "done" }) } }).id, "paying")
 b = beat({ walletHost: { confirm: Object.assign({}, pay, { first_time_merchant: true, reasons: ["first_time_merchant: First order from this shop"] }), handoff: null } })
 assert.deepStrictEqual(acts(b), ["Not now", "I checked, pay"]); assert.strictEqual(b.rows[0].text, "First order from this shop")           // the extra confirm is the click itself
 assert.deepStrictEqual(acts(beat({ walletHost: { confirm: Object.assign({}, pay, { findings: [{ severity: "block", detail: "x" }] }), handoff: null } })), ["Not now"])
-assert.strictEqual(beat({ walletHost: { confirm: { kind: "approval", id: "a" }, handoff: null } }).id, "resting")                          // other kinds stay on their card
 const answers = []
 const hp = host({ walletHost: { confirm: pay, answerPay: (a, ack) => answers.push([a, ack]) } })
 const sp = D.markPay(D.fresh(), 1000)
