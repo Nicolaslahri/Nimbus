@@ -818,6 +818,7 @@ ShellRoot {
         if (repoStack.handle(o.ev, d)) return   // repo setup: questions, installed apps
         onboard.event(o.ev, d)
         if (walletHostObj.handles(o.ev)) { walletHostObj.onEvent(o.ev, d); return }
+        if (premiereHostObj.handles(o.ev)) { premiereHostObj.onEvent(o.ev, d); return }   // Premiere companion panel
         if (o.ev === "status") {
             root.status = d
             root.extConnecting = typeof d === "string" && d.indexOf("Installing the browser extension") === 0
@@ -1423,7 +1424,7 @@ ShellRoot {
     readonly property color onAccent: lk("onAccent", "#121929")
     // Rows for the cards shell.qml adds to the CardStack (CardStack's own cards use 0-3, 49-53 and 97-99). i = 1..12, far to near the bar.
     function cardRow(i) { return barWin.top ? 48 - i : 3 + i }
-    readonly property var extraCards: [grantsCard, diagnoseBox, micCard, failSlot, goalPill, usageCard, profileChip, repoStack, wizard, loopSlot, loopFeedback, receiptSlot, controls, notice, paletteCard, jobsPanel, phonePairCard, phoneDevicesCard, walletCards]
+    readonly property var extraCards: [grantsCard, diagnoseBox, micCard, failSlot, goalPill, usageCard, profileChip, repoStack, wizard, loopSlot, loopFeedback, receiptSlot, controls, notice, paletteCard, jobsPanel, phonePairCard, phoneDevicesCard, walletCards, premiereHostObj]
     Binding { target: stack.tray; property: "fb"; value: fbView }   // TaskTray reads the feedback view (CardStack does not know it)
     readonly property var extraHit: extraCards.filter(i => i && i.visible)
     readonly property int barWidth: Math.round(640 * lk("scale", 1))
@@ -1673,7 +1674,7 @@ ShellRoot {
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.namespace: "nimbus"
         WlrLayershell.keyboardFocus: (root.confirm || repoStack.wantsKeys || walletHostObj.wantsKeys) ? WlrKeyboardFocus.Exclusive
-                                   : (root.expanded && !root.busy) ? WlrKeyboardFocus.OnDemand
+                                   : ((root.expanded && !root.busy) || premiereHostObj.shown) ? WlrKeyboardFocus.OnDemand   // the Premiere panel's follow-up field takes a click
                                    : (root.heroOn && root.orbHovered) ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
         // Clickable: the orb's ellipse (never its glow), its stop chip and every visible card, plus the bar while it is open.
         // Old look: the 60 px capsule, or the whole bar and its cards when opened. Eight slots cover the card stack, then
@@ -1742,6 +1743,7 @@ ShellRoot {
             }
 
             UI.WalletCards { id: walletCards; ui: root; host: walletHostObj; Layout.row: root.cardRow(15) }
+            UI.PremiereHost { id: premiereHostObj; ui: root; Layout.row: root.cardRow(18) }   // shows only while Premiere is the active app
 
             PhoneDevices {
                 id: phoneDevicesCard

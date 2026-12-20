@@ -30,6 +30,7 @@ MediaCards 1.0 MediaCards.qml
 ModelsPage 1.0 ModelsPage.qml
 PointerOverlay 1.0 PointerOverlay.qml
 PremierePanel 1.0 PremierePanel.qml
+PremiereHost 1.0 PremiereHost.qml
 PrivacyPage 1.0 PrivacyPage.qml
 CameraPage 1.0 CameraPage.qml
 BehaviourPage 1.0 BehaviourPage.qml

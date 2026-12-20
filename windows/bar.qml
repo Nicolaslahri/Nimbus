@@ -715,6 +715,7 @@ Item {
         if (repoStack.handle(o.ev, d)) return   // repo setup: questions, installed apps
         root.routeLive(o.ev, d)
         if (walletHostObj.handles(o.ev)) { walletHostObj.onEvent(o.ev, d); return }
+        if (premiereHostObj.handles(o.ev)) { premiereHostObj.onEvent(o.ev, d); return }   // Premiere companion panel
         if (o.ev === "phone_devices") root.phoneDevices = d || null
         else if (o.ev === "phone_reach") root.phoneReach = d || null
         else if (o.ev === "phone_pair_card") root.phonePair = (!d || d.state === "closed") ? null : Object.assign({ recv: Date.now() }, d)
@@ -1273,7 +1274,7 @@ Item {
     // Event-driven: a change of any piece's shape or place asks for a refresh, at most once per frame. (It used to
     // poll ten times a second for ever, which kept the bar from ever being idle.)
     // The shared cards (permission, result card, tray, settings, review pill ...) are CardStack's: stack.hitItems lists the visible ones.
-    readonly property var maskItems: [orbOnly, wizardHost, settingsHost, liveStrip, repoStack, goalPill, cameraPill, cameraCard, jobStrip, failSlot, receiptSlot, controls, connection, paletteCard, jobsPanel, walletCards, loopSlot, composer, sheet]
+    readonly property var maskItems: [orbOnly, wizardHost, settingsHost, liveStrip, repoStack, goalPill, cameraPill, cameraCard, jobStrip, failSlot, receiptSlot, controls, connection, paletteCard, jobsPanel, walletCards, premiereHostObj, loopSlot, composer, sheet]
     readonly property var stackParts: [stack.permission, stack.setup, stack.cardSlot, stack.reviewPill, stack.suggestCard, stack.tray, stack.settings]
     function maskSoon() { if (!maskTimer.running) maskTimer.start() }
     Timer {
@@ -1548,6 +1549,7 @@ Item {
 
         GrantsCard { ui: root; Layout.row: 11 }
         UI.WalletCards { id: walletCards; ui: root; host: walletHostObj; Layout.row: 25 }
+        UI.PremiereHost { id: premiereHostObj; ui: root; Layout.row: 27 }   // shows only while Premiere is the active app
         DiagnoseCard { ui: root; Layout.row: 12 }
         UsageCard { ui: root; Layout.row: 13 }
         ProfileChip { ui: root; Layout.row: 14 }
