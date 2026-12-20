@@ -60,7 +60,7 @@ if WIN:
     os.environ.setdefault("QT_ENABLE_HIGHDPI_SCALING", "1")
 import win_store  # noqa: E402
 DATA = Path(win_store.data_root() or (Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".cache") / "nimbus"))  # NIMBUS_DATA overrides
-WIN_W, WIN_H, MARGIN = 760, 700, 24  # the window never resizes; the mask makes everything outside the bar click-through
+FALLBACK_AREA = (0, 0, 1280, 720)  # the bloom window when no screen is known (never on a real desktop)
 FIRST_RUN = DATA / "first-run.json"      # written by install.ps1 (and read here); see read_first_run()
 INSTALL_LOG = DATA / "install.log"
 HOTKEYS_FILE = DATA / "hotkeys.json"     # shortcuts the user changed in the wizard: {"toggle": "Ctrl+Space", "talk": ...}
@@ -275,17 +275,13 @@ def user32():
 
 
 _user32_module = user32   # register_hotkeys() has a parameter of the same name
-# Hero orb: the big orb is centred in the window, ORB_CY_FROM_BOTTOM in from the bottom edge (bar.qml's orbInset keeps
-# the same number, and pushes the orb up for the largest sizes so the caption still fits under it).
-ORB_CY_FROM_BOTTOM = 84
-HERO_ORB_PX = 112
-HERO_HIT = 0.92  # the clickable disc is 92 % of the orb diameter: the bloom around it is not clickable
-# Where the orb is in the window now (the window stays inside a monitor's work area, so near an edge or a corner the orb
-# leaves the window's middle). dx / dy are measured from the default spot (centred, ORB_CY_FROM_BOTTOM up from the bottom;
-# in the top half of a screen the window hangs from the top edge, top=True, dy from the top). place() sets it.
-ORB_PX = HERO_ORB_PX
-HERO_ON = True   # the orb-only look; the old look has its small orb fixed in the window's middle, so the window follows it
-ORB = {"ox": 760 / 2, "oy": 700 - ORB_CY_FROM_BOTTOM, "dx": 0.0, "dy": 0.0, "top": False}
+# Bloom: the window is a see-through, always-on-top layer over one monitor's work area. The stage (shell/bloom, hosted by
+# windows/WinBloomHost.qml) draws the orb, the pill and the panels in it; everything else is click-through (setMask).
+# The orb's saved place is its centre in desktop pixels (position.json cx / cy); the stage gets it in window coordinates.
+ORB_PX = 184                  # the orb's diameter at the default size (BloomHost.orbPx(112)); bar.qml reports changes
+ORB_HOME_UP = 96              # the default spot: bottom centre, this far up from the work area's bottom edge
+ORB_HIT = 0.9                 # the clickable disc is 90 % of the orb: its glow is click-through
+ORB = {"cx": None, "cy": None}   # the orb's centre in desktop pixels once the user placed it; None = the default spot
 
 
 def in_venv() -> bool:
@@ -554,79 +550,10 @@ def mean_luma(img) -> float:
     return tot / 256.0
 
 
-def orb_rect(d: float = HERO_ORB_PX) -> list:
-    """The default hero orb hit ellipse, as a mask entry: used until bar.qml reports the real shape."""
-    hit = d * HERO_HIT
-    return [ORB["ox"] - hit / 2, ORB["oy"] - hit / 2, hit, hit, "e"]
-
-
-class WindowMover(QObject):
-    """Moves the (fixed size) bar window so it follows the cursor while the left button is held: the orb is live under
-    the pointer, not a ghost. Not startSystemMove: Windows keeps a dragged window's top on screen, and the bar sits at
-    the bottom of a tall see-through window, so the orb stopped halfway up. Polled on a precise 4 ms timer (faster than
-    a 240 Hz monitor) and the window is only touched when the cursor really moved. `cursor` and `button_down` are
-    injectable so the follow logic is testable without a real mouse."""
-    finished = Signal(int, int)   # where the window was dropped (after the keep-on-screen pull-back)
-
-    def __init__(self, view, cursor=None, button_down=None, interval: int = 4, parent=None, areas=None):
-        super().__init__(parent)
-        self.view = view
-        self._areas = areas or screen_areas
-        self._cursor = cursor or self._qt_cursor
-        self._down = button_down or self._left_down
-        self.active = False
-        self._start = (0, 0)
-        self._origin = (0, 0)
-        self._last = None
-        self.timer = QTimer(self)
-        self.timer.setTimerType(Qt.PreciseTimer)
-        self.timer.setInterval(interval)
-        self.timer.timeout.connect(self.step)
-
-    @staticmethod
-    def _qt_cursor():
-        from PySide6.QtGui import QCursor
-        p = QCursor.pos()
-        return p.x(), p.y()
-
-    @staticmethod
-    def _left_down() -> bool:
-        if WIN:
-            import ctypes
-            return bool(ctypes.windll.user32.GetAsyncKeyState(0x01) & 0x8000)
-        return bool(QGuiApplication.mouseButtons() & Qt.LeftButton)
-
-    def begin(self) -> bool:
-        if self.active:
-            return False
-        self._start = self._cursor()
-        self._origin = (self.view.x(), self.view.y())
-        self._last = self._origin
-        self.active = True
-        self.timer.start()
-        return True
-
-    def step(self) -> None:
-        if not self.active:
-            return
-        cx, cy = self._cursor()
-        pos = (self._origin[0] + cx - self._start[0], self._origin[1] + cy - self._start[1])
-        if pos != self._last:
-            self._last = pos
-            self.view.setPosition(*pos)
-        if not self._down():       # left button released (also catches a press that ended before the first tick)
-            self.end()
-
-    def end(self) -> None:
-        if not self.active:
-            return
-        self.active = False
-        self.timer.stop()
-        # The window followed the cursor freely; the drop puts the orb where it was let go, on the monitor under the
-        # cursor (never another one), as near that work area's edge or corner as the orb may go.
-        place(self.view, (self.view.x(), self.view.y()), orb=(ORB["ox"], ORB["oy"]), cursor=self._cursor(), areas=self._areas())
-        save_position(self.view)
-        self.finished.emit(self.view.x(), self.view.y())
+def orb_rect(w: float, h: float, d: float = ORB_PX) -> list:
+    """The default orb's hit ellipse, as a mask entry: used until the stage reports the real shapes."""
+    hit = d * ORB_HIT
+    return [w / 2 - hit / 2, h - ORB_HOME_UP - hit / 2, hit, hit, "e"]
 
 
 class Bridge(QObject):
@@ -648,9 +575,7 @@ class Bridge(QObject):
     hotkeysChanged = Signal()  # the Hotkeys page saved new keys: register them again
     widgetLayerChanged = Signal(bool)  # the Widgets page's layer switch: the desktop widget windows hide or show
     feedbackChanged = Signal() # the Feedback setting (quiet | normal | detailed): the overlays follow the bar
-    moveFinished = Signal()    # a drag of the window ended (the orb was dropped; position saved)
-    movingChanged = Signal()
-    orbChanged = Signal()      # the orb's place in the window changed (a drop near an edge or corner, a reset)
+    screenChanged = Signal()   # the bloom window moved to another monitor or its work area / scaling changed: the stage re-reads screenInfo()
     launchAtLoginChanged = Signal()   # Settings > General "Launch at login": the real state (Start-up shortcut or scheduled task)
     _launchDone = Signal(object)      # worker thread -> GUI thread: the state read or set (None = unknown)
 
@@ -667,7 +592,7 @@ class Bridge(QObject):
         self.draw_lines: dict[str, str] = {}   # winfix-r3:bar  drawings on screen, replayed into rebuilt overlay windows
         self._feedback = "normal"
         self.last_run = ""     # id of the run in progress (from nimbusd's events; "" when none), so a crash can name it
-        self.mover = None          # WindowMover, made on the first drag
+        self.keys_on = False       # the typing pill / a panel holds the keyboard (setKeys)
         self.settings_path = DATA / "settings.json"
         self._launch = False
         self._launch_busy = False
@@ -977,46 +902,96 @@ class Bridge(QObject):
         x, y, w, h = (int(round(t)) for t in box)
         return mean_luma(img.copy(x, y, max(1, w), max(1, h)))
 
+    # ---- the bloom window (see windows/WinBloomHost.qml): one see-through window over a monitor's work area
+    def _area(self) -> tuple:
+        v = self.view
+        if v is None or v.width() <= 0 or v.height() <= 0:
+            return FALLBACK_AREA
+        return v.x(), v.y(), v.width(), v.height()
+
+    def _dpr(self) -> float:
+        v = self.view
+        try:
+            sc = v.screen() if v is not None else None
+            if sc is None:
+                return 1.0
+            g = sc.geometry()
+            geo = (g.x(), g.y(), g.width(), g.height())
+            rects = _monitor_rects() if WIN else {}
+            rect = win_dpi.match_screen_rect(sc.name(), geo, sc.devicePixelRatio() or 1.0, rects)
+            return float(win_dpi.screen_dpr(rect, geo, sc.devicePixelRatio() or 1.0))
+        except Exception:  # noqa: BLE001
+            return 1.0
+
+    @Slot(result=str)
+    def screenInfo(self) -> str:
+        """{screenW, screenH, workArea: [x, y, w, h] (window coordinates), dpr}: the window is the work area."""
+        x, y, w, h = self._area()
+        return json.dumps({"screenW": w, "screenH": h, "workArea": [0, 0, w, h], "dpr": self._dpr(), "x": x, "y": y})
+
+    @Slot(result=str)
+    def orbHome(self) -> str:
+        """The saved orb centre in window coordinates as [x, y]; [-1, -1] = the default spot (bottom centre, 96 px up)."""
+        if ORB["cx"] is None:
+            return "[-1, -1]"
+        x, y, _w, _h = self._area()
+        return json.dumps([ORB["cx"] - x, ORB["cy"] - y])
+
+    @Slot(float, float)
+    def saveOrb(self, cx: float, cy: float) -> None:
+        """The orb was dropped at (cx, cy), window coordinates. It stays on the monitor the cursor is on (a drop past the
+        window's edge on another monitor moves the window there); the spot is kept for the next start."""
+        x, y, w, h = self._area()
+        ax, ay = x + float(cx), y + float(cy)
+        areas = screen_areas()
+        plan = support.plan_bloom(areas, (ax, ay), ORB_PX * ORB_HIT / 2, cursor=_cursor())
+        ORB["cx"], ORB["cy"] = plan["orb"]
+        save_orb(*plan["orb"])
+        if self.view is not None and plan["area"] != (x, y, w, h):
+            fit_bloom(self.view, plan["orb"])
+        self.screenChanged.emit()
+
     @Slot()
-    def startMove(self) -> None:
-        """Follow the cursor until the left button is let go (see WindowMover); saves the spot when dropped."""
-        if self.mover is None:
-            self.mover = WindowMover(self.view, parent=self)
-            self.mover.finished.connect(self._moved)
-        if self.mover.begin():
-            self.movingChanged.emit()
+    def resetPosition(self) -> None:
+        """Back to the default spot (bottom centre of the main screen)."""
+        ORB["cx"] = ORB["cy"] = None
+        try:
+            POSITION.unlink()
+        except OSError:
+            pass
+        if self.view is not None:
+            fit_bloom(self.view, None)
+        self.screenChanged.emit()
 
-    def _moved(self, _x: int, _y: int) -> None:
-        self.orbChanged.emit()
-        self.movingChanged.emit()
-        self.moveFinished.emit()
+    @Slot(result=str)
+    def pointer(self) -> str:
+        """The cursor in window coordinates as [x, y] ([-1, -1] when it is off this window): the eyes follow it."""
+        px, py = _cursor()
+        x, y, w, h = self._area()
+        lx, ly = px - x, py - y
+        return json.dumps([lx, ly] if 0 <= lx < w and 0 <= ly < h else [-1, -1])
 
-    # Where the orb sits in the window: off the middle (orbDX, orbDY from its default spot) when it was dropped near an
-    # edge or corner, and orbTop = in the top half of a screen, so the bar and the cards open downward.
-    orbDX = Property(float, lambda self: float(ORB["dx"]), notify=orbChanged)
-    orbDY = Property(float, lambda self: float(ORB["dy"]), notify=orbChanged)
-    orbTop = Property(bool, lambda self: bool(ORB["top"]), notify=orbChanged)
-
-    @Slot(bool)
-    def setHero(self, on: bool) -> None:
-        """The look: the lone hero orb (may sit off the window's middle) or the old small orb (always in the middle)."""
-        global HERO_ON
-        if bool(on) == HERO_ON:
+    @Slot(bool, bool)
+    def setKeys(self, on: bool, exclusive: bool = False) -> None:
+        """A text field or panel wants the keyboard (on), or let it go again. While nothing needs it the window is not
+        activatable (WS_EX_NOACTIVATE), so a click on the orb never takes the keyboard from the user's app.
+        `exclusive` (a password or a permission) takes it even if that steals the focus: it activates the window."""
+        self.keys_on = bool(on)
+        v = self.view
+        if v is None or not WIN:
             return
-        HERO_ON = bool(on)
-        if self.view is not None and not (self.mover and self.mover.active):
-            place(self.view, (self.view.x(), self.view.y()), orb=(ORB["ox"], ORB["oy"]))
-            self.orbChanged.emit()
+        try:
+            support.set_no_activate(user32(), int(v.winId()), not on)
+        except Exception:  # noqa: BLE001
+            return
+        if on:
+            bring_to_front(v) if exclusive else v.requestActivate()
 
     @Slot(int)
     def setOrbSize(self, px: int) -> None:
-        """The orb's diameter (Look > size): the drop keeps its whole disc on the work area."""
+        """The orb's diameter in logical px (the stage's orbPx): the drop keeps its whole disc on the work area."""
         global ORB_PX
         ORB_PX = max(24, int(px))
-
-    @Property(bool, notify=movingChanged)
-    def moving(self) -> bool:
-        return bool(self.mover and self.mover.active)
 
     @Slot(str, bool)
     def drawingGone(self, did: str, clicked: bool) -> None:
@@ -1024,12 +999,6 @@ class Bridge(QObject):
         self.draw_lines.pop(str(did), None)   # winfix-r3:bar
         if self.draws.gone(did, clicked):
             self.nimbusd.write(json.dumps({"cmd": "draw_cleared"}))
-
-    @Slot()
-    def resetPosition(self) -> None:
-        place(self.view, None)
-        save_position(self.view)
-        self.orbChanged.emit()
 
     @Slot(int, int, result="QVariantList")
     def centerOnBar(self, w: int, h: int):
@@ -1057,20 +1026,6 @@ class Bridge(QObject):
                 areas.insert(0, home)
         nx, ny = support.clamp_to_work_area(x, y, w, h, areas, top_margin=48)
         return [int(nx), int(ny)]
-
-    @Slot(str)
-    def placeBar(self, position: str) -> None:
-        """Move the bar to a named spot (bottom, bottom-left, bottom-right) on the screen it is on."""
-        sys.path.insert(0, str(ROOT))
-        import themes
-        app = QGuiApplication.instance()
-        scr = self.view.screen() or app.primaryScreen()
-        g = scr.availableGeometry()
-        pos = themes.window_origin(position, (g.x(), g.y(), g.width(), g.height()), WIN_W, WIN_H, MARGIN)
-        if pos:
-            place(self.view, pos)
-            save_position(self.view)
-            self.orbChanged.emit()
 
     launchAtLogin = Property(bool, lambda self: self._launch, notify=launchAtLoginChanged)
 
@@ -1760,51 +1715,51 @@ def screen_areas() -> list:
     return out
 
 
-def place(view: QQuickView, pos, orb=None, cursor=None, areas=None) -> dict:
-    """Put the bar window at pos (x, y) with the orb at `orb` (its centre in the window; default spot when None), kept on
-    a screen; None = bottom middle of the main screen. The window always sits inside ONE monitor's work area (the one
-    under `cursor`, else the one holding the orb, else the nearest: never another monitor), and the orb may sit off the
-    window's middle so its centre reaches radius + 12 px from any edge. Returns the plan (also kept in ORB)."""
-    app = QGuiApplication.instance()
+def _cursor() -> tuple:
+    """The pointer in desktop pixels as Qt sees them (logical)."""
+    from PySide6.QtGui import QCursor
+    p = QCursor.pos()
+    return p.x(), p.y()
+
+
+def fit_bloom(view: QQuickView, orb=None, cursor=None, areas=None) -> dict:
+    """Cover a monitor's work area with the bloom window and say where the orb is in it (see support.plan_bloom).
+    `orb` is the orb centre in desktop pixels (None = never placed: the main screen). The window is the work area, so it
+    never covers the taskbar; when the area is the whole monitor (an auto-hiding taskbar) it is one pixel short, so
+    Windows does not take it for a full-screen app and hide the taskbar."""
     areas = list(areas) if areas else screen_areas()
-    if pos:
-        ox, oy = orb if orb else (WIN_W / 2, WIN_H - ORB_CY_FROM_BOTTOM)
-        cx, cy = pos[0] + ox, pos[1] + oy
-    else:
-        g = app.primaryScreen().availableGeometry()
-        areas = [(g.x(), g.y(), g.width(), g.height())]
-        cx, cy = g.x() + g.width() / 2, g.y() + g.height() - MARGIN - ORB_CY_FROM_BOTTOM
-    plan = support.plan_orb_window(cx, cy, areas, WIN_W, WIN_H, ORB_CY_FROM_BOTTOM, ORB_PX / 2, cursor if pos else None,
-                                   centred=not HERO_ON)
-    view.setPosition(plan["x"], plan["y"])
-    ORB.update(ox=plan["ox"], oy=plan["oy"], dx=plan["dx"], dy=plan["dy"], top=plan["top"])
+    plan = support.plan_bloom(areas, orb, ORB_PX * ORB_HIT / 2, cursor)
+    x, y, w, h = plan["area"]
+    for sc in QGuiApplication.instance().screens():
+        g = sc.geometry()
+        if (g.x(), g.y(), g.width(), g.height()) == (x, y, w, h):
+            h -= 1
+            break
+    for sc in QGuiApplication.instance().screens():   # the screen first, so Qt scales the window for that monitor
+        g = sc.availableGeometry()
+        if (g.x(), g.y()) == (x, y):
+            try:
+                if view.screen() is not sc:
+                    view.setScreen(sc)
+            except RuntimeError:
+                pass
+            break
+    view.setGeometry(x, y, w, h)
     return plan
 
 
-def load_position():
-    try:
-        d = json.loads(POSITION.read_text("utf-8"))
-        return d["x"], d["y"]
-    except (OSError, ValueError, KeyError):
-        return None
-
-
 def load_orb():
-    """The saved orb centre inside the window, (ox, oy), or None for an old file (the orb was always in the middle)."""
+    """The saved orb centre in desktop pixels, (cx, cy), or None (never placed; also reads a pre-bloom file)."""
     try:
-        d = json.loads(POSITION.read_text("utf-8"))
-        return float(d["ox"]), float(d["oy"])
-    except (OSError, ValueError, KeyError, TypeError):
+        return support.orb_from_position(json.loads(POSITION.read_text("utf-8")))
+    except (OSError, ValueError):
         return None
 
 
-def save_position(view: QQuickView) -> None:
+def save_orb(cx: float, cy: float) -> None:
     try:
         POSITION.parent.mkdir(parents=True, exist_ok=True)
-        d = {"x": view.x(), "y": view.y()}
-        if abs(ORB["dx"]) > 0.5 or abs(ORB["dy"]) > 0.5 or ORB["top"]:   # off the default spot: remember where in the window
-            d.update(ox=ORB["ox"], oy=ORB["oy"])
-        POSITION.write_text(json.dumps(d), "utf-8")
+        POSITION.write_text(json.dumps({"cx": round(cx, 1), "cy": round(cy, 1)}), "utf-8")
     except OSError:
         pass
 
@@ -1904,13 +1859,8 @@ def main() -> int:
     bridge.relaunch.connect(relaunch)
     view.rootContext().setContextProperty("bridge", bridge)
 
-    view.resize(WIN_W, WIN_H)
-    place(view, load_position(), orb=load_orb())
-    saver = QTimer(singleShot=True, interval=600)  # save once the drag has settled
-    no_save = {"until": 0.0}   # winfix-r2:bar-install  a move the system forced (monitor unplugged) is not the user's choice
-    saver.timeout.connect(lambda: None if time.monotonic() < no_save["until"] else save_position(view))
-    view.xChanged.connect(lambda _v: saver.start())
-    view.yChanged.connect(lambda _v: saver.start())
+    ORB["cx"], ORB["cy"] = load_orb() or (None, None)
+    fit_bloom(view, load_orb(), cursor=None)   # the window is the work area of the orb's monitor
     qml = build_qml(DATA / "qml")
     with qt_quiet.quiet_load():   # winfix-r5: a Python Qt log handler deadlocks on the GIL while this compiles
         view.setSource(QUrl.fromLocalFile(str(qml)))
@@ -1947,7 +1897,7 @@ def main() -> int:
     QTimer.singleShot(500, make_overlay)
     if WIN:
         QTimer.singleShot(8000, enable_crash_log)
-    view.setMask(mask_region([orb_rect()]))  # until the bar reports its real shape: the orb, round
+    view.setMask(mask_region([orb_rect(view.width(), view.height())]))  # until the stage reports its real shapes: the orb, round
     view.show()
     if WIN:
         exclude_from_capture(view)
@@ -1956,12 +1906,9 @@ def main() -> int:
     # winfix-r2:bar-install  Monitors come and go (dock, lid, RDP), the machine sleeps, the session locks, scaling
     # changes: put the bar back on a screen, and re-make what Windows may have dropped. Debounced: these arrive in bursts.
     def refit() -> None:
-        saved = load_position()
-        place(view, saved if saved else (view.x(), view.y()), orb=load_orb() if saved else (ORB["ox"], ORB["oy"]))
-        bridge.orbChanged.emit()
-        no_save["until"] = time.monotonic() + 1.5   # ... and must not overwrite where the user left the bar
-        if view.width() != WIN_W or view.height() != WIN_H:
-            view.resize(WIN_W, WIN_H)
+        """Back over the right work area (and the right scaling) after a monitor, resolution or scaling change."""
+        fit_bloom(view, load_orb())
+        bridge.screenChanged.emit()
         bridge.refreshMask()
 
     pending = {"resume": False}
