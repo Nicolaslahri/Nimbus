@@ -988,7 +988,7 @@ ShellRoot {
                 dockTimer.restart()
             }
             root.wake(); root.trayShown = true
-            cardFade.interval = d.type === "job_countdown" ? ((d.countdown_s || 30) + 10) * 1000 : d.type === "job_held" || d.type === "job_missed" ? 60000 : d.type === "sticky" ? (d.pinned ? 86400000 : 120000) : (d.type === "ring" || d.type === "scamguard" || d.type === "widget" || d.annotate) ? 120000 : d.type === "actions" ? 30000 : (d.type === "break" || d.kind === "eye" || d.kind === "stretch" || d.kind === "water") ? 90000 : d.type === "timer" || d.type === "reminder" || d.type === "media" || d.type === "maker" ? 20000 : 14000
+            cardFade.interval = d.type === "job_countdown" ? ((d.countdown_s || 30) + 10) * 1000 : d.type === "job_held" || d.type === "job_missed" ? 60000 : d.type === "sticky" ? (d.pinned ? 86400000 : 120000) : (d.type === "ring" || d.type === "scamguard" || d.type === "widget" || d.annotate) ? 120000 : d.type === "actions" ? 30000 : (d.type === "break" || d.kind === "eye" || d.kind === "stretch" || d.kind === "water") ? 90000 : d.type === "timer" || d.type === "reminder" || d.type === "media" || d.type === "maker" ? 20000 : 8000   // an answer card: 8 s (owner: nothing stays up after its time)
             if (cv.ms > 0) cardFade.interval = Math.min(cardFade.interval, cv.ms)   // a late card of an older run: briefly
             cardFade.restart(); foldTimer.restart()
         } else if (o.ev === "jobs") {
