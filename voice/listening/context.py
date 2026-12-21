@@ -52,6 +52,24 @@ HEADSET_RE = re.compile(r"(headset|headphone|bluez|bluetooth|usb|airpods|buds|ea
 _SINK_KIND: dict = {}
 
 
+_MIC_HEADSET_RE = re.compile(r"headset|headphone|arctis|hyperx|cloud|airpods|buds|earbud|bluez_input|hands.?free|hfp|hsp", re.I)
+
+
+def mic_is_headset(cache: dict = {}) -> bool:  # noqa: B006 - a deliberate 10 s cache
+    """Is the default microphone a headset's (at the mouth: it does not hear the speakers)? Arctis-style USB headsets
+    report no form factor, so the name decides."""
+    hit = cache.get("v")
+    if hit and time.monotonic() - hit[0] < 10.0:
+        return hit[1]
+    try:
+        src = subprocess.run(["pactl", "get-default-source"], capture_output=True, text=True, timeout=0.5).stdout.strip()
+    except Exception:  # noqa: BLE001
+        src = ""
+    v = bool(src) and bool(_MIC_HEADSET_RE.search(src))
+    cache["v"] = (time.monotonic(), v)
+    return v
+
+
 def sink_is_headset(sink: str, headset_re=HEADSET_RE) -> bool:
     """Does this output go to the ears? The device's own form factor first (a Bluetooth soundbar such as the HT-A9 says
     "speaker"; live 2026-12-21 it was taken for headphones by its bluez name), the name pattern only as a fallback."""

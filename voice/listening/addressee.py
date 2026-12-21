@@ -96,6 +96,14 @@ _FOLLOW_ON = __import__("re").compile(r"^\W*(?:ok(?:ay)?\W+|now\W+)?(?:keep\s+(?
                                      r"(?:back\s+)?to\s+(?:the\s+)?(?:top|bottom)|top|bottom|pause|play|next|louder|quieter)\b")
 
 
+def _mic_is_headset() -> bool:
+    try:
+        from .context import mic_is_headset  # noqa: PLC0415
+        return mic_is_headset()
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def _keep_audio(pcm: bytes, verdict: str, text: str, source: str) -> None:
     """Every utterance the live app hears, kept for benchmarking (owner's call 2026-12-21: keep all, no expiry).
     ~/.cache/nimbus-audio/<ms>.wav (16 kHz mono s16) + index.tsv: file, verdict, source, text. Off the decision thread."""
@@ -504,7 +512,12 @@ class Addressee(StageBase):
             commandish = g("lex.cmd") >= 0.5 or bool(_FOLLOW_ON.match(text.lower()))
             # a video playing on speakers (ctx.media means playing AND not on a headset): no follow-ups at all, every
             # command needs "Sonic" (owner's choice 2026-12-21); its speech runs into anything said without the wake word
-            if not has_wake and g("ctx.media") >= 0.5 and now >= getattr(self, "_bare_wake_until", 0.0):
+            # ...but a follow-up that is a command or a question still counts inside the window ("Install." "Is it
+            # done?" "Did you do it?" after a task, live 2026-12-21: the owner: "it should always listen to follow-ups"),
+            # and a headset mic does not hear the speakers at all
+            asked = g("lex.cmd") >= 0.4 or g("lex.question") >= 0.5 or bool(_FOLLOW_ON.match(text.lower()))
+            if not has_wake and g("ctx.media") >= 0.5 and now >= getattr(self, "_bare_wake_until", 0.0) \
+                    and not (asked and now < until) and not _mic_is_headset():
                 return self._finish(ev, Verdict.IGNORE, min(p, 0.05), "none",
                                     reasons_with(Reason("media_mode", "hard", 0.0, "video on speakers: say Sonic")), feats)
             if not has_wake and now < until and not commandish and noisy:

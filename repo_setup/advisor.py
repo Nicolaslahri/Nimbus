@@ -158,6 +158,8 @@ def validate_steps(raw, root, rejected: list[str], stage: Stage = Stage.INSTALL,
         if not argv:
             continue
         cwd = str(r.get("cwd") or ".")
+        if os.path.isabs(cwd) and safety.inside(root, Path(cwd)):
+            cwd = os.path.relpath(cwd, root)   # the model often gives the project's own path in full: same folder
         if os.path.isabs(cwd) or not safety.inside(root, Path(root) / cwd):
             rejected.append(f"{cwd}: working folder is outside the project")
             continue

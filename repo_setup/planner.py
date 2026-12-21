@@ -852,7 +852,9 @@ def build(det: Detection, ref: RepoRef, trust: TrustReport, settings, host: Host
     low_trust = trust.score < threshold or any(f.severity == "block" for f in trust.flags)
     use_container = False
     if container:
-        if prefer == "container" or (prefer != "source" and (not langs or low_trust)):
+        if prefer == "container" or (prefer != "source" and (not langs or low_trust or not root_langs)):
+            # no app at the top, only pieces in folders (a desktop app, a catalog) next to a Docker setup: the
+            # container is how the author meant it to run (live 2026-12-21: onepacedownloader)
             use_container = True
     if not langs and flat and not container:
         langs = [flat]

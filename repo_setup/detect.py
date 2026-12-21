@@ -687,6 +687,7 @@ def _static(d: Path, rel: str, ctx) -> StackHit | None:
 # provider order is also priority: container/author-intent first, then languages, then generic build tools
 PROVIDERS = [_pinokio, _compose, _dockerfile, _python, _node, _rust, _go, _dotnet, _java, _cmake, _meson, _autotools, _flatpak,
              _make, _just, _task, _devcontainer, _swift, _static]
+_CONTAINER_DIRS = ("docker", "deploy", "deployment", ".docker", "container", "self-host", "selfhost", "server")
 _ROOT_ONLY = {"_compose", "_dockerfile", "_pinokio", "_devcontainer", "_flatpak", "_make", "_just", "_task", "_swift", "_static"}
 
 
@@ -700,6 +701,17 @@ def detect(root, name: str = "", providers=None) -> Detection:
         hit = fn(root, ".", ctx)
         if hit:
             found.append(hit)
+            continue
+        if fn.__name__ in ("_compose", "_dockerfile"):
+            # the ready-to-run container often lives one folder down (live 2026-12-21: onepacedownloader keeps
+            # docker/docker-compose.yml next to a Windows-only desktop app, and the setup gave up)
+            for c in _CONTAINER_DIRS:
+                if (root / c).is_dir() and not (root / c).is_symlink():
+                    sub = fn(root / c, c, ctx)
+                    if sub:
+                        sub.confidence = round(sub.confidence * 0.95, 2)
+                        found.append(sub)
+                        break
             continue
         if fn.__name__ in _ROOT_ONLY:
             continue

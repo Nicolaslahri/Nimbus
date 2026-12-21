@@ -904,7 +904,7 @@ class Pipeline:
             return True
         try:   # a video on speakers: no follow-up window, so the orb does not react to the video's speech
             tr = getattr(self.stages.get("context"), "tracker", None)
-            if tr is not None and _sibling("core").Mode.MEDIA == tr.mode:
+            if tr is not None and _sibling("core").Mode.MEDIA == tr.mode and not _sibling("context").mic_is_headset():
                 return False
         except Exception:  # noqa: BLE001
             pass
@@ -1044,8 +1044,8 @@ class Pipeline:
         the sound comes out of speakers; it comes back as soon as the sentence ends (owner 2026-12-21), 8 s at most."""
         import subprocess  # noqa: PLC0415
         try:
-            if on and not self._on_speakers():
-                return                              # headphones: the mic does not hear the video, nothing to turn down
+            if on and (not self._on_speakers() or _sibling("context").mic_is_headset()):
+                return                              # headphones or a headset mic: it does not hear the video, nothing to turn down
             if on:
                 out = subprocess.run(["pactl", "list", "sink-inputs"], capture_output=True, text=True, timeout=1).stdout
                 saved = {}
