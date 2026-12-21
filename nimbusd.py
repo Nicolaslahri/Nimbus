@@ -8092,7 +8092,7 @@ class Task:
         for el in ((self.ui or {}).get("elements") or []):
             if el.get("box"):
                 cands.append([round(v) for v in el["box"]])
-        best, best_s = None, 0.25
+        best, best_s = None, 0.45      # only a clear match: a loose box over a caption strip must not snap to it
         ax, ay, aw, ah = rect
         for c in cands:
             ix = max(0, min(ax + aw, c[0] + c[2]) - max(ax, c[0]))
@@ -8101,8 +8101,9 @@ class Task:
             iou = inter / max(1, aw * ah + c[2] * c[3] - inter)
             # a picture holding the box's centre, of a similar size, counts too (the model's boxes run loose)
             cx, cy = ax + aw / 2, ay + ah / 2
-            inside = c[0] <= cx <= c[0] + c[2] and c[1] <= cy <= c[1] + c[3] and 0.25 <= (c[2] * c[3]) / max(1, aw * ah) <= 2.5
-            s = max(iou, 0.35 if inside else 0.0)
+            inside = c[0] <= cx <= c[0] + c[2] and c[1] <= cy <= c[1] + c[3] and 0.4 <= (c[2] * c[3]) / max(1, aw * ah) <= 2.5 \
+                and 0.4 <= (c[2] / max(1, c[3])) / max(0.01, aw / max(1, ah)) <= 2.5
+            s = max(iou, 0.5 if inside else 0.0)
             if s > best_s:
                 best, best_s = c, s
         return best
