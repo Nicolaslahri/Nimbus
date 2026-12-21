@@ -892,8 +892,15 @@ class Pipeline:
         ]
         return subs
 
+    def _engaged(self) -> bool:
+        """Session mode: the orb reacts to speech only inside a session or once "Nimbus" is heard in the live words
+        (a video or a room talking must not make it pulse, 2026-12-21). Without session mode: always."""
+        if not getattr(self.cfg.addressee, "session", False) or self._ptt_on:
+            return True
+        return getattr(self, "_wake_live", False) or self.clock.now() < getattr(self.addressee, "_session_until", 0.0)
+
     def _on_level(self, p: dict) -> None:
-        if self._speaking or self._ptt_on:
+        if (self._speaking and self._engaged()) or self._ptt_on:
             self.say(level=round(float(p.get("level", 0.0)), 3))
 
     def _on_status(self, p: dict) -> None:
@@ -907,8 +914,10 @@ class Pipeline:
         if sp != self._speaking:
             self._speaking = sp
             if sp:
-                self.say(speaking=True)
+                if self._engaged():
+                    self.say(speaking=True)
             else:
+                self._wake_live = False
                 self.say(speaking=False, level=0)
         self._update_lstate()
 
@@ -1014,6 +1023,10 @@ class Pipeline:
             in_session = self.clock.now() < until
             if text and text != lp["last"] and (in_session or re.search(r"\bnimbus\b", text, re.I)):
                 lp["last"] = text
+                if not in_session and not getattr(self, "_wake_live", False):
+                    self._wake_live = True          # "Nimbus" heard mid-sentence: the orb wakes up now
+                    self.say(speaking=True)
+                    self._update_lstate()
                 self.say(partial=text)
         except Exception:  # noqa: BLE001 - live words are a nicety; the final transcript is what counts
             self._count("live_partial_error")
@@ -1666,6 +1679,8 @@ class Pipeline:
 
     def _emit_ignored(self, d: Decision) -> None:
         """The bar's quiet "ignored: TV audio" peek. Droppable (the emitter sheds it first)."""
+        if getattr(self.cfg.addressee, "session", False):   # session mode: what is not for Nimbus is not shown at all
+            return
         try:
             pk = _sibling("peek").peek_payload(d, self._explain(d))
             if pk is not None:
@@ -2072,9 +2087,9 @@ class Pipeline:
             state = "ptt"
         elif self._tts_on or conv.tts_active:
             state = "speaking"
-        elif ph is Phase.SPEECH:
+        elif ph is Phase.SPEECH and self._engaged():
             state = "hearing"
-        elif self._pending:
+        elif self._pending and self._engaged():
             state = "thinking"
         elif self._task_on or conv.task_running:
             state = "working"
