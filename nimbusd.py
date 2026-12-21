@@ -7219,6 +7219,8 @@ class Task:
                     if iou > best_iou:
                         best, best_iou = er, iou
                 exact = best
+            log_line(f"spot box={rect} page={'yes' if self.page else 'no'} win={'yes' if self.win else 'no'} "
+                     f"elements={len((self.page or {}).get('elements') or [])} snapped={exact}")
             if exact:
                 rect = exact
             emit("spotlight", {"rect": rect, "label": str(a.get("label") or "")[:60],
