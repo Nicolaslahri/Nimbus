@@ -126,6 +126,10 @@ def _score(cand: str, ckey: str, n: str, key: str) -> float | None:
     return None
 
 
+_NAMING = re.compile(r"\b(?:timers?|alarms?|reminders?|notes?|lists?|playlists?|folders?|files?|layouts?|widgets?|projects?|"
+                     r"documents?|docs?|sheets?|tabs?|groups?|workspaces?|shortcuts?|sequences?)\b.*\bcall it\b", re.I)
+
+
 def snap(text: str, entities=None, max_words: int = 3) -> str:
     """Replace words that nearly match a known name (or that name split into pieces) with the name itself."""
     if not text:
@@ -148,6 +152,8 @@ def snap(text: str, entities=None, max_words: int = 3) -> str:
                 continue
             if k > 1 and all(w.lower() in COMMON for w in words):
                 continue
+            if [w.lower() for w in words] == ["call", "it"] and _NAMING.search(text):
+                continue   # "set a timer ... and call it pasta" names the thing; it is not "Claude" (live 2026-12-21)
             ckey = phon(cand)
             for canon, n, key in index.get(ckey[:1], ()):
                 if abs(len(n) - len(cand)) > 4:

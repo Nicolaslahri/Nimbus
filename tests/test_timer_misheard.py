@@ -53,3 +53,10 @@ class TimerWithAName(unittest.TestCase):
                   "set a pasta timer for 5 minutes", "set a timer for 5 minutes called pasta"):
             label, a = quick.match(t)
             self.assertEqual((a["do"], a["secs"], a["label"]), ("timer", 300.0, "pasta"), t)
+
+
+class CallItIsNotClaude(unittest.TestCase):
+    def test_naming_keeps_call_it(self):
+        import nimbusd
+        self.assertEqual(nimbusd.fix_names("set a timer for 5 minutes and call it pasta"), "set a timer for 5 minutes and call it pasta")
+        self.assertIn("Claude", nimbusd.fix_names("tell call it to open the repo"))
