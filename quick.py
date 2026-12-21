@@ -1703,8 +1703,9 @@ def window_cmd(what: str, target: str = "", ws: str = "") -> str:
                 and (want in re.sub(r"[^a-z0-9]", "", c["class"].lower())
                      or want in re.sub(r"[^a-z0-9]", "", c["title"].lower()))]
         if not hits:
-            if what in ("close", "kill"):  # nothing to close: say so now (a model round trip would find the same)
-                return f"No {target} window is open"
+            if what in ("close", "kill") and not re.search(r"\b(?:tabs?|pages?|videos?|songs?|music|sites?|chats?)\b", target, re.I):
+                return f"No {target} window is open"   # nothing to close: say so now (a model round trip would find the same)
+            # "close both Spotify tabs": browser tabs, not a window - the model does it (live 2026-12-21)
             raise RuntimeError(f"no window like {target}")
         best = min(hits, key=lambda c: (c.get("workspace", {}).get("name") != on_screen, c.get("focusHistoryID", 99)))
         sel, pid = best["address"], best["pid"]

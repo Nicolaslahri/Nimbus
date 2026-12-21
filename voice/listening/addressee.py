@@ -504,7 +504,7 @@ class Addressee(StageBase):
             commandish = g("lex.cmd") >= 0.5 or bool(_FOLLOW_ON.match(text.lower()))
             # a video playing on speakers (ctx.media means playing AND not on a headset): no follow-ups at all, every
             # command needs "Sonic" (owner's choice 2026-12-21); its speech runs into anything said without the wake word
-            if not has_wake and g("ctx.media") >= 0.5:
+            if not has_wake and g("ctx.media") >= 0.5 and now >= getattr(self, "_bare_wake_until", 0.0):
                 return self._finish(ev, Verdict.IGNORE, min(p, 0.05), "none",
                                     reasons_with(Reason("media_mode", "hard", 0.0, "video on speakers: say Sonic")), feats)
             if not has_wake and now < until and not commandish and noisy:
@@ -514,6 +514,7 @@ class Addressee(StageBase):
             if has_wake or now < until:
                 self._session_until = now + float(getattr(cfg.addressee, "session_s", SESSION_S))
                 if has_wake and self._wake_only(text, feats):
+                    self._bare_wake_until = now + 6.0      # "Sonic." ... "close both Spotify tabs": the next sentence counts
                     return self._finish(ev, Verdict.WAKE_ONLY, max(p, cfg.addressee.act), "wake",
                                         reasons_with(Reason("wake_text", "hard", 0.0, "session opened")), feats)
                 if hall >= 0.9 and not has_wake:   # Whisper inventing words in silence ("Thank you.") is not a command
