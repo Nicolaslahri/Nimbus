@@ -389,7 +389,11 @@ class _Eval:
 _COMPLETE_CMD = re.compile(
     r"(?:volume (?:up|down|max|\d+(?: percent)?)|(?:un)?mute|pause|play|resume|stop|next(?: song| track| video)?|"
     r"previous(?: song| track)?|skip(?: this| song| track)?|louder|quieter|what time is it|what s the time|what day is it|"
-    r"cancel|never mind|go back|close (?:this )?tab|full ?screen|exit full ?screen)")
+    r"cancel|never mind|go back|close (?:this )?tab|full ?screen|exit full ?screen|"
+    # scrolling and its follow-ons (owner 2026-12-21: "more, up, back to top, stop ... should be instant")
+    r"(?:a (?:bit|little) |some )?more|up|down|again|faster|slower|(?:much |way )?(?:faster|slower)|"
+    r"(?:keep )?(?:going|scrolling)(?: up| down)?|scroll(?: up| down)?(?: a (?:bit|little|lot))?|stop scrolling|"
+    r"(?:go |scroll |jump )?(?:back )?(?:up )?to (?:the )?(?:top|bottom|start|end)|top|bottom)")
 
 
 @register("endpoint")
@@ -937,10 +941,10 @@ class Endpoint(StageBase):
         if ev.done:
             p, text = ev.p, ev.text
             if text and self._is_barge(text):
-                return short
+                return float(min(short, 250))
+            if text and self._short_cmd(text):   # a complete short command needs no turn model to close
+                return float(min(short, 250))
             if p is not None:
-                if p > 0.85 and text and self._short_cmd(text):
-                    return short
                 if p < 0.5:
                     return min(mx, base + (mx - base) * (1.0 - p / 0.5))
             return base

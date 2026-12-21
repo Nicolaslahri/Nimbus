@@ -92,7 +92,8 @@ SESSION_S = 20.0        # seconds a session stays open after the last sentence
 
 
 _FOLLOW_ON = __import__("re").compile(r"^\W*(?:ok(?:ay)?\W+|now\W+)?(?:keep\s+(?:going|scrolling)|more|a\s+(?:bit|little)\s+more|"
-                                     r"again|continue|stop|faster|slower|one\s+more|scroll\b|go\s+(?:back|to|up|down))\b")
+                                     r"again|continue|stop|faster|slower|one\s+more|scroll\b|go\s+(?:back|to|up|down)|up|down|"
+                                     r"(?:back\s+)?to\s+(?:the\s+)?(?:top|bottom)|top|bottom|pause|play|next|louder|quieter)\b")
 
 
 def _keep_audio(pcm: bytes, verdict: str, text: str, source: str) -> None:
@@ -498,7 +499,10 @@ class Addressee(StageBase):
             if is_chatter:
                 chatter.append(now)
             self._chatter = chatter
-            if not has_wake and now < until and (g("ctx.media") >= 0.5 or (noisy and is_chatter) or (noisy and len(chatter) >= 2)):
+            # commands and scroll follow-ons in a session always go through ("Sonic, scroll down" ... "more"): only chatter
+            # is held back by media or a noisy room (live 18:09: every "More." was dropped as media_mode)
+            commandish = g("lex.cmd") >= 0.5 or bool(_FOLLOW_ON.match(text.lower()))
+            if not has_wake and now < until and not commandish and (g("ctx.media") >= 0.5 or noisy):
                 return self._finish(ev, Verdict.IGNORE, min(p, 0.05), "none",
                                     reasons_with(Reason("media_mode", "hard", 0.0,
                                                         "media playing: say Sonic" if g("ctx.media") >= 0.5 else "noisy room: say Sonic")), feats)

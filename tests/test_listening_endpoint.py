@@ -428,17 +428,22 @@ class FastStop(unittest.TestCase):
 
     def test_barge_word_shortens_to_400(self):
         sil, u = self.sil(FakeTurn(0.3), "stop")
-        self.assertAlmostEqual(sil, 0.4, delta=0.03)
+        self.assertAlmostEqual(sil, 0.25, delta=0.03)
         self.assertEqual(u.feats["barge.word"], 1.0)
 
     def test_hindi_and_devanagari_barge_words(self):
         for w in ("ruko", "bas karo", "रुको", "Nimbus, stop!"):
             sil, _ = self.sil(FakeTurn(0.3), w)
-            self.assertAlmostEqual(sil, 0.4, delta=0.03, msg=w)
+            self.assertAlmostEqual(sil, 0.25, delta=0.03, msg=w)
 
     def test_complete_short_command_with_high_p(self):
         sil, _ = self.sil(FakeTurn(0.9), "volume up")
-        self.assertAlmostEqual(sil, 0.4, delta=0.03)
+        self.assertAlmostEqual(sil, 0.25, delta=0.03)      # complete short commands close after 250 ms
+
+    def test_scroll_follow_ons_close_fast_whatever_the_turn_model_says(self):
+        for t in ("more", "up", "back to top", "stop"):
+            sil, _ = self.sil(FakeTurn(0.6), t)
+            self.assertAlmostEqual(sil, 0.25, delta=0.03, msg=t)
 
     def test_a_sentence_that_only_starts_like_a_command_keeps_the_full_pause(self):
         # live 2026-12-21: "open youtube ... and play x" was cut at the pause and only "up on YouTube." was heard
@@ -467,7 +472,7 @@ class FastStop(unittest.TestCase):
         ep.start(ctx)
         for f, v in FakeVad([("s", 0.6), ("q", 2.0)]):
             if ep.feed(f, v):
-                self.assertAlmostEqual(ep_frames(f, 0.6), 0.4, delta=0.03)
+                self.assertAlmostEqual(ep_frames(f, 0.6), 0.25, delta=0.03)
                 return
         self.fail()
 

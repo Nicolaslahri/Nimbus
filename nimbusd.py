@@ -2197,6 +2197,13 @@ def _fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str =
         if re.search(r"\b(?:bit|little)\b", low):
             n = 3 if n > 0 else -3
         return f"Scroll {'down' if n > 0 else 'up'}", [{"do": "wheel", "notches": n}]
+    m = re.match(r"^(?:(?:ok(?:ay)?|now|and|just)\s+)?(up|down)(?:\s+(?:a\s+)?(lot|little|bit))?(?:\s+please)?$", low)
+    if m:   # bare "up" / "down": the scroll words said on their own (owner 2026-12-21: they must be instant)
+        amt = {"lot": 15, "little": 3, "bit": 3}.get(m.group(2) or "", 6)
+        return f"Scroll {m.group(1)}", [{"do": "wheel", "notches": amt if m.group(1) == "down" else -amt}]
+    m = re.match(r"^(?:(?:ok(?:ay)?|now|and|just)\s+)?(?:(?:back\s+)?(?:up\s+)?to\s+(?:the\s+)?)?(top|bottom)(?:\s+of\s+(?:the|this)\s+page)?$", low)
+    if m:   # "back to top", "to the bottom", "top"
+        return ("Top" if m.group(1) == "top" else "Bottom"), [{"do": "wheel", "to": m.group(1), "notches": -1 if m.group(1) == "top" else 1}]
     m = re.match(r"^(?:(?:ok(?:ay)?|now|and|let'?s|let\s+us|can\s+you|just)\s+)?(?:scroll|go|jump|take\s+me)\s+(?:back\s+)?(?:up\s+)?"
                  r"to\s+(?:the\s+)?(top|bottom|end|start|beginning)(?:\s+of\s+(?:the|this)\s+page)?$", low)
     if m:   # "go back to top": instant, no model (took 1.4-1.9 s through it)
@@ -7185,7 +7192,7 @@ class Task:
             return f"exit 0: {out[:1500] or '(no output)'}"
         if do == "wheel":  # scroll the window the user is working in, not whatever is under the mouse
             n = int(a.get("notches", 5))
-            LAST_SCROLL[:] = [n, time.time()]
+            LAST_SCROLL[:] = [(6 if n > 0 else -6) if a.get("to") else n, time.time()]   # "more" after "top" is a full scroll
             # a browser in front: the page scrolls itself (the extension finds Gmail's inner list, YouTube's comments...)
             # by most of a screen, and says whether it moved; the wheel (6 notches, pointer jumped to the middle) was
             # often too little or landed on a part that does not scroll
