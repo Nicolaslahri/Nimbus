@@ -6744,6 +6744,8 @@ class Task:
                 return "would start or control a loop"
             if a.get("kind") == "scroll":
                 w = self.scroll_target()
+                if w:
+                    self.d.scroll_window, self.d.scroll_window_t = w["address"], time.time()
                 # Linux: the smooth native wheel loop for every window, the browser included (the extension's page loop
                 # hung: loop_start timed out after 5 s, 2026-12-21); elsewhere the browser keeps its page loop
                 if w and not WIN:   # the native wheel loop: over the meant window (pointer moved there once if needed)
@@ -6752,8 +6754,7 @@ class Task:
                         for d in [a, *(a.get("actions") or [])]:
                             if d.get("kind") == "scroll":
                                 d.setdefault("params", {})["at"] = at
-                elif w and hypr("activewindow").get("address") != w["address"]:
-                    dispatch(f'hl.dsp.focus({{ window = "address:{w["address"]}" }})')
+
             return loops_pkg.part("action").run(a, self.d) if loops_pkg and loops_pkg.part("action") else "loops are not available"
         if self.dry and do not in ("wait",):
             if do == "run":
@@ -7169,9 +7170,9 @@ class Task:
             # by most of a screen, and says whether it moved; the wheel (6 notches, pointer jumped to the middle) was
             # often too little or landed on a part that does not scroll
             w = self.scroll_target()
+            if w:
+                self.d.scroll_window, self.d.scroll_window_t = w["address"], time.time()
             if br.up and w and BROWSERS.search(str(w.get("class", ""))):
-                if hypr("activewindow").get("address") != w["address"]:   # the extension scrolls the browser's front tab
-                    dispatch(f'hl.dsp.focus({{ window = "address:{w["address"]}" }})')
                 try:
                     r = br.call("scroll", pages=round(0.8 * n / 6, 2))
                     if r.get("moved") or (n > 0 and r.get("at_bottom")) or (n < 0 and r.get("at_top")):
@@ -7430,9 +7431,9 @@ class Task:
         raise ValueError(f"unknown action {do!r}")
 
     def scroll_target(self) -> dict | None:
-        """Which window "scroll" means. The user's last move decides, else the conversation does (owner, 2026-12-21):
-        the window Nimbus just worked in (within a minute) while the user has not moved the mouse or switched
-        windows since; otherwise the window under the mouse pointer (like a real wheel), else the focused one."""
+        """Which window "scroll" means (owner, 2026-12-21: context first): the window Nimbus was scrolling (2 min,
+        renewed by each scroll), else the one it last worked in (2 min), else the window under the mouse pointer
+        (like a real wheel), else the focused one. Naming an app ("scroll up in Claude") goes through the model."""
         clients = {c["address"]: c for c in hypr("clients") if c.get("mapped")}
         try:
             fw = clients.get((hypr("activewindow") or {}).get("address"))
@@ -7443,13 +7444,14 @@ class Task:
             cx, cy = int(cur["x"]), int(cur["y"])
         except Exception:  # noqa: BLE001
             cx = cy = None
-        last = clients.get(self.d.last_window) if time.time() - self.d.last_task_end < 60 else None
+        # what Nimbus was just scrolling wins (2 min, renewed by every scroll): the owner reads the page while his
+        # mouse and focus sit elsewhere (live 2026-12-21: scrolls went to the Claude app he was typing in)
+        sw, st = getattr(self.d, "scroll_window", ""), getattr(self.d, "scroll_window_t", 0.0)
+        if sw in clients and time.time() - st < 120:
+            return clients[sw]
+        last = clients.get(self.d.last_window) if time.time() - self.d.last_task_end < 120 else None
         if last is not None:
-            lc = getattr(self.d, "last_cursor", None)
-            moved = cx is not None and lc is not None and (abs(cx - lc[0]) > 40 or abs(cy - lc[1]) > 40)
-            switched = fw is not None and fw["address"] != last["address"]
-            if not moved and not switched:
-                return last
+            return last   # where Nimbus just worked
         if cx is not None:
             view = hypr_view()
             shown = {view[0], *view[2]} if view else None
