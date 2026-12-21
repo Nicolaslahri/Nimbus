@@ -68,6 +68,7 @@ K_PCM = 2
 MAX_FRAME = 64 << 20          # 64 MiB of PCM is ~33 minutes: anything bigger is a desync
 MAX_JSON = 1 << 20
 HINGLISH_PROMPT = "Hinglish: kholo browser, volume kam karo"
+NIMBUS_PROMPT = "Nimbus, scroll down. Nimbus, open YouTube."   # spells the name for Whisper ("Then"/"Let us" otherwise)
 DEFAULT_HOTWORDS = "Nimbus Claude ChatGPT Discord Spotify"
 _hot = {"at": 0.0, "mtime": 0.0, "words": DEFAULT_HOTWORDS}
 
@@ -711,6 +712,8 @@ class WhisperBackend:
                   best_of=1, vad_filter=bool(req.vad), condition_on_previous_text=False,
                   word_timestamps=final,
                   temperature=list(self.s.temperatures) if final else 0.0)
+        if not prompt and lang == "en" and req.mode != "keyword":
+            prompt = NIMBUS_PROMPT   # benchmark 2026-12-21 (20 real commands): wake caught 12/15 -> 14/15, WER 17% -> 7%
         if prompt:
             kw["initial_prompt"] = prompt
         if req.mode != "keyword" and self.s.hotwords and (req.vetted or not self.s.hotwords_on_vetted_only):

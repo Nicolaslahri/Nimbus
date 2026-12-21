@@ -142,7 +142,7 @@ class BadValues(Base):
     def test_load_never_raises_on_weird_input(self):
         weird = {"NIMBUS_VAD_ON": "\x00", "NIMBUS_ASR_LANGS": ",,,", "NIMBUS_MIC": "  "}
         cfg = K.load(Path(self.d) / "x", env=weird)
-        self.assertEqual(cfg.asr.langs, ("en", "hi"))
+        self.assertEqual(cfg.asr.langs, ("en",))
         self.assertEqual(cfg.audio.source, "default")
 
 

@@ -101,7 +101,7 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual((c.endpoint.silence_ms, c.endpoint.silence_max_ms, c.endpoint.preroll_ms,
                           c.endpoint.pad_ms, c.endpoint.max_utt_s, c.endpoint.min_utt_ms), (600, 1200, 300, 150, 15.0, 250))
         self.assertEqual((c.wake.threshold, c.wake.media_bonus, c.wake.patience), (0.5, 0.12, 2))
-        self.assertEqual((c.asr.model, c.asr.langs, c.asr.beam), ("large-v3-turbo", ("en", "hi"), 5))
+        self.assertEqual((c.asr.model, c.asr.langs, c.asr.beam), ("large-v3-turbo", ("en",), 5))
         self.assertEqual((c.filters.hall_drop, c.filters.cps_max, c.filters.cps_min,
                           c.filters.lp_floor, c.filters.comp_max), (0.9, 25.0, 2.0, -1.5, 2.4))
         self.assertEqual((c.addressee.act, c.addressee.ask, c.addressee.followup_act,

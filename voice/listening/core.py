@@ -492,7 +492,7 @@ class SpeakerCfg:
 class AsrCfg:
     model: str = "large-v3-turbo"
     device: str = "auto"
-    langs: tuple = ("en", "hi")
+    langs: tuple = ("en",)       # English only (owner, 2026-12-21): no detection pass, no Hindi mix-ups
     beam: int = 5
     workers: int = 1
     prewarm: bool = True

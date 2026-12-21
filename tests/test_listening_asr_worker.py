@@ -595,7 +595,7 @@ class WhisperPolicy(unittest.TestCase):
         b, _ = backend({"large-v3-turbo": m})
         o = final(b, mode="partial")
         self.assertEqual(len(m.calls), 1)
-        self.assertIsNone(m.calls[0].get("initial_prompt"))
+        self.assertNotIn("Hinglish", m.calls[0].get("initial_prompt") or "")   # the Nimbus name hint is fine
         self.assertTrue(o.transcript.partial)
 
     def test_dual_stops_between_passes_on_deadline(self):
