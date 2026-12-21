@@ -947,6 +947,7 @@ class Endpoint(StageBase):
         ev = self._ev
         end = min(len(act), self._last_sp_idx + 1 + self._pad_n) if trim else len(act)
         end = max(end, 1)
+        wait_ms = max(0, len(act) - 1 - self._last_sp_idx) * FRAME_MS   # silence waited after the last speech (timing)
         frames = act[:end]
         speech_ms = (self._last_sp_idx + 1 - pre_n) * FRAME_MS if trim else (end - pre_n) * FRAME_MS
         tail = act[end:]
@@ -969,7 +970,7 @@ class Endpoint(StageBase):
         if ev.done and ev.text and self._is_barge(ev.text):
             feats["barge.word"] = 1.0
         ctxd = {"reason": reason, "speech_ms": int(speech_ms), "seq0": frames[0].seq,
-                "frames": len(frames)}
+                "frames": len(frames), "wait_ms": int(wait_ms)}
         if cont is not None:
             ctxd["continuation_of"] = cont
         if ev.done and ev.text:

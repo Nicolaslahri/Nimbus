@@ -378,7 +378,10 @@ class Addressee(StageBase):
             utt_id=ev.utt.id, verdict=verdict, p=float(p),
             text=ev.tr.text.strip() if ev.tr is not None else "",
             lang=ev.tr.lang if ev.tr is not None else "",
-            route=route, reasons=tuple(reasons), feats=dict(feats),  # type: ignore[arg-type]
+            route=route, reasons=tuple(reasons),
+            feats={**dict(feats), **({"ep.wait_ms": float(ev.utt.ctx.get("wait_ms"))}            # timing: endpoint silence wait
+                                     if isinstance(getattr(ev.utt, "ctx", None), dict) and ev.utt.ctx.get("wait_ms") is not None else {}),
+                   **({"asr.decode_ms": float(ev.tr.decode_ms)} if ev.tr is not None and getattr(ev.tr, "decode_ms", None) else {})},  # type: ignore[arg-type]
             phase=self._phase_fn() if self._phase_fn else "", mode=ev.mode.value,
             latency_ms=lat, t=now)
 
