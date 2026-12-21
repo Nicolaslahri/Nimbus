@@ -1000,11 +1000,40 @@ class Pipeline:
             self._boot()
         return self
 
+    def _duck(self, on: bool) -> None:
+        """Other apps' sound to 20% while the owner says a command after "Sonic" (Alexa-style), back afterwards.
+        Restored when the command is decided, or after 8 s at the latest."""
+        import subprocess  # noqa: PLC0415
+        try:
+            if on:
+                out = subprocess.run(["pactl", "list", "sink-inputs"], capture_output=True, text=True, timeout=1).stdout
+                saved = {}
+                for block in out.split("Sink Input #")[1:]:
+                    sid = block.split("\n", 1)[0].strip()
+                    name = (re.search(r'application\.name = "([^"]*)"', block) or [None, ""])[1].lower()
+                    vol = re.search(r"Volume: [^\n]*?(\d+)%", block)
+                    if not sid.isdigit() or not vol or any(k in name for k in ("nimbus", "python", "speech", "parec", "pw-")):
+                        continue
+                    saved[sid] = int(vol.group(1))
+                    subprocess.run(["pactl", "set-sink-input-volume", sid, f"{max(5, saved[sid] // 5)}%"], timeout=1)
+                self._ducked = saved or {"none": 0}
+                self._duck_until = self.clock.now() + 8.0
+                self._legacy_log(f"ducked {len(saved)} stream(s) for the command")
+            else:
+                saved, self._ducked = getattr(self, "_ducked", None) or {}, None
+                for sid, v in saved.items():
+                    if sid.isdigit():
+                        subprocess.run(["pactl", "set-sink-input-volume", sid, f"{v}%"], timeout=1)
+        except Exception:  # noqa: BLE001 - ducking is a nicety
+            self._count("duck_error")
+
     def _live_partial_tick(self) -> None:
         """While speech is going on, show what has been heard so far (the owner: "instant feedback in text what its
         hearing"). Only inside a session, or once the wake word is heard: a room or a video never shows up."""
         ep, asr = self.stages.get("endpoint"), self.stages.get("asr_pool")
         lp = getattr(self, "_lp", None)
+        if getattr(self, "_ducked", None) and self.clock.now() > getattr(self, "_duck_until", 0.0):
+            self._duck(False)                       # never left turned down
         if ep is None or asr is None or lp is None or lp["busy"]:
             return
         if getattr(ep, "_state", 0) != 2:          # not inside speech
@@ -1027,6 +1056,13 @@ class Pipeline:
                     self._wake_live = True          # "Nimbus" heard mid-sentence: the orb wakes up now
                     self.say(speaking=True)
                     self._update_lstate()
+                if re.search(r"\bsonic\b", text, re.I) and not getattr(self, "_ducked", None):
+                    # the wake word over a talking video: turn the other sound down, and drop what came before it
+                    self._duck(True)
+                    try:
+                        ep.trim_to_recent(1.6)
+                    except Exception:  # noqa: BLE001
+                        self._count("wake_trim_error")
                 self.say(partial=text)
         except Exception:  # noqa: BLE001 - live words are a nicety; the final transcript is what counts
             self._count("live_partial_error")
@@ -1646,6 +1682,8 @@ class Pipeline:
         return f"{d.verdict.value}: {', '.join(d.codes()) or 'no signal'}"
 
     def _emit_protocol(self, utt: Optional[Utterance], d: Decision, dup: bool) -> None:
+        if getattr(self, "_ducked", None):
+            self._duck(False)                       # the command is decided: the sound comes back
         src = utt.source if utt is not None else ("barge" if d.verdict is Verdict.INTERRUPT else "wake")
         if src == "ptt":
             codes = d.codes()

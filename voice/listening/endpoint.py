@@ -818,6 +818,18 @@ class Endpoint(StageBase):
         self.counters["speech_starts"] += 1
         self._fire(Event.speech_start, "endpoint")
 
+    def trim_to_recent(self, keep_s: float) -> None:
+        """Drop the speech in progress that is older than keep_s: the wake word was just heard in it, and what came before
+        was a video or a room (live 2026-12-21: commands buried in 15 s chunks of a talking video)."""
+        act = self._act
+        k = len(act) - int(keep_s * 1000 / FRAME_MS)
+        if k <= 0 or not act:
+            return
+        self._act = act[k:]
+        self._act_pre_n = max(0, self._act_pre_n - k)
+        self._last_sp_idx = max(-1, self._last_sp_idx - k)
+        self.counters["wake_trims"] += 1
+
     def _step_active(self, f: Frame, sp: bool, out: list) -> None:
         self._act.append(f)
         if sp:
