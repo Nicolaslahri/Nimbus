@@ -72,7 +72,9 @@ HINGLISH_PROMPT = "Hinglish: kholo browser, volume kam karo"
 # wakes vs "Nimbus" 17% and 12/15). Whisper is told to expect it; the wake checks know it as a name of the assistant
 # (wakeword._KNOWN_LAT, nimbusd.WAKE), and the transcript shows what was said. "Nimbus" still works.
 SPOKEN_WAKE = "Sonic"
-NIMBUS_PROMPT = f"{SPOKEN_WAKE}, scroll down. Faster. Go to the top. {SPOKEN_WAKE}, open YouTube."
+# short on purpose: on long unclear audio Whisper reads its prompt back ("Sonic, open YouTube." x7 over a video, live
+# 2026-12-21), so the hint holds no command that would run
+NIMBUS_PROMPT = f"{SPOKEN_WAKE}, scroll down. Faster."
 _SPOKEN_WAKE_RE = re.compile(r"\b(?:sonic|sonik|sonics|sonic's)\b", re.I)
 
 
@@ -319,6 +321,28 @@ def is_prompt_echo(text: str, prompt: Optional[str]) -> bool:
     body = _norm(prompt.split(":", 1)[-1])
     t = _norm(text)
     return bool(body) and (body in t or t.startswith("hinglish"))
+
+
+def _sentences(t: str) -> list[str]:
+    return [s for s in (_norm(x) for x in re.split(r"[.!?]+", t or "")) if s]
+
+
+def is_made_up(text: str, prompt: Optional[str], audio_s: float) -> bool:
+    """Whisper inventing on unclear audio (a video, a room): the same sentence 3+ times ("Sonic, open YouTube." x7,
+    "Don't worry" x12), or long audio that came out as nothing but sentences of the prompt."""
+    ss = _sentences(text)
+    if not ss:
+        return False
+    counts: dict = {}
+    for s in ss:
+        if len(s.split()) >= 2:
+            counts[s] = counts.get(s, 0) + 1
+    if counts and max(counts.values()) >= 3:
+        return True
+    if audio_s >= 8.0 and len(" ".join(ss).split()) / audio_s < 0.4:
+        return True                                   # 12.7 s of a video came out as "Sonic, open YouTube."
+    ps = set(_sentences(prompt or ""))
+    return bool(ps) and audio_s >= 3.0 and all(s in ps for s in ss)
 
 
 @dataclass
@@ -739,12 +763,14 @@ class WhisperBackend:
                        float(s.no_speech_prob), float(s.compression_ratio), words)
 
     def _run(self, model, audio, req, lang, prompt, abort):
-        gen, info = model.transcribe(audio, **self._kwargs(req, lang, prompt))
+        kw = self._kwargs(req, lang, prompt)
+        gen, info = model.transcribe(audio, **kw)
         segs, reason = collect_segments((self._conv(s) for s in gen), abort)
         text = " ".join(s.text for s in segs if s.text).strip()
         used = lang or getattr(info, "language", None) or ""
-        return {"lang": used, "text": text, "segs": tuple(segs), "reason": reason,
-                "score": mean_word_prob(segs), "echo": is_prompt_echo(text, prompt)}
+        sent = kw.get("initial_prompt") or prompt        # the prompt Whisper really got (the Sonic hint is added in _kwargs)
+        return {"lang": used, "text": text, "segs": tuple(segs), "reason": reason, "score": mean_word_prob(segs),
+                "echo": is_prompt_echo(text, sent) or is_made_up(text, sent, float(getattr(req, "audio_s", 0) or 0))}
 
     def _decode(self, req: DecodeRequest, abort) -> DecodeOutcome:
         t0 = time.monotonic()
