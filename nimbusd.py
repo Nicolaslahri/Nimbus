@@ -1825,9 +1825,21 @@ def _fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str =
         r_say, r_acts, r_slow = routines.expand(rr[0], rr[1], lambda s: fast_path(s, bridge, overlay, last_app))
         if r_acts and not r_slow:
             return r_say, r_acts
-    la = loops_pkg.part("phrases").match(t) if loops_pkg and loops_pkg.part("phrases") else None
+    mk = re.match(r"^(?:(?:ok(?:ay)?|now|and|just)\s+)?(?:scroll|pull|go|move)\s+(up|down)(?:wards?)?\s*,?\s+and\s+keep\s+(?:on\s+)?"
+                  r"(?:scrolling|going)(\s+(?:slowly|slow|fast|faster|quickly))?\W*$", low)
+    tl = f"keep scrolling {mk.group(1)}{mk.group(2) or ''}" if mk else t   # "pull up and keep scrolling" = keep scrolling up
+    la = loops_pkg.part("phrases").match(tl) if loops_pkg and loops_pkg.part("phrases") else None
     if la and scheduler is not None and float((la.get("params") or {}).get("every_s") or 0) >= 3600:
         la = None  # "every hour refresh this page" is a recurring job, not a loop that dies with the app: the scheduler owns it
+    if la and la.get("kind") == "scroll" and not re.search(r"\bdown(?:wards?)?\b", low):
+        # "keep scrolling" with no direction keeps the one just used (live: "scroll up" then "keep scrolling" went down);
+        # "pull up and keep scrolling" / "scroll up and keep going" go up
+        up = bool(re.search(r"\bup(?:wards?)?\b", low)) or (LAST_SCROLL[0] < 0 and time.time() - LAST_SCROLL[1] < 45)
+        for d in [la, *(la.get("actions") or [])]:
+            if d.get("kind") == "scroll":
+                d.setdefault("params", {})["dir"] = -1 if up else 1
+        if up and la.get("say"):
+            la["say"] = la["say"].replace("down", "up")
     if la:  # "keep scrolling slowly": a loop that runs on its own until the user says stop
         return la.pop("say", "") or "Starting a loop", [la]
     m = re.match(r"^(?:(?:hey\s+)?nimbus[, ]+)?(?:find|search(?:\s+for)?|look up|look for)\s+(.+?)\s+on\s+youtube"
@@ -6748,6 +6760,7 @@ class Task:
             if self.dry:
                 return "would start or control a loop"
             if a.get("kind") == "scroll":
+                LAST_SCROLL[:] = [-6 if int((a.get("params") or {}).get("dir", 1)) < 0 else 6, time.time()]
                 w = self.scroll_target()
                 if w:
                     self.d.scroll_window, self.d.scroll_window_t = w["address"], time.time()
@@ -7179,7 +7192,8 @@ class Task:
                 self.d.scroll_window, self.d.scroll_window_t = w["address"], time.time()
             if br.up and w and BROWSERS.search(str(w.get("class", ""))):
                 try:
-                    r = br.call("scroll", to=a["to"]) if a.get("to") else br.call("scroll", pages=round(0.8 * n / 6, 2))
+                    r = (br.call("scroll", to=a["to"], smooth=True) if a.get("to")
+                         else br.call("scroll", pages=round(0.8 * n / 6, 2), smooth=True))
                     if r.get("moved") or (n > 0 and r.get("at_bottom")) or (n < 0 and r.get("at_top")):
                         return "scrolled the page" + (" (at the bottom)" if n > 0 and r.get("at_bottom") else
                                                       " (at the top)" if n < 0 and r.get("at_top") else "")

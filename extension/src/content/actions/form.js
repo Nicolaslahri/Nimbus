@@ -194,6 +194,26 @@
   const pos = (c) => (isRoot(c) ? { y: Math.round(window.scrollY), x: Math.round(window.scrollX), h: c.scrollHeight, ch: window.innerHeight, w: c.scrollWidth, cw: window.innerWidth }
     : { y: Math.round(c.scrollTop), x: Math.round(c.scrollLeft), h: c.scrollHeight, ch: c.clientHeight, w: c.scrollWidth, cw: c.clientWidth });
 
+  // a.smooth: glide there with an ease-out curve (owner 2026-12-21: single scrolls should move like the slow loop)
+  function glide(cont, dy, dx, ms) {
+    return new Promise((res) => {
+      const root = isRoot(cont);
+      const sy = root ? window.scrollY : cont.scrollTop, sx = root ? window.scrollX : cont.scrollLeft;
+      const set = (y, x) => { if (root) window.scrollTo({ top: y, left: x, behavior: "instant" }); else { cont.scrollTop = y; cont.scrollLeft = x; } };
+      const t0 = performance.now(), ease = (t) => 1 - Math.pow(1 - t, 3);
+      let done = false;
+      const finish = () => { if (!done) { done = true; set(sy + dy, sx + dx); res(); } };
+      const step = (now) => {
+        if (done) return;
+        const p = Math.min(1, (now - t0) / ms), e = ease(p);
+        set(sy + dy * e, sx + dx * e);
+        if (p < 1) requestAnimationFrame(step); else finish();
+      };
+      requestAnimationFrame(step);
+      setTimeout(finish, ms + 250);          // a hidden tab gets no frames: land anyway
+    });
+  }
+
   A.scroll = async function scroll(a) {
     const spec = specFrom(a);
     const named = spec.n != null || spec.selector || spec.role || spec.name || spec.text;
@@ -218,7 +238,10 @@
     const wheel = new WheelEvent("wheel", { bubbles: true, cancelable: true, composed: true, deltaY: dy, deltaX: dx, clientX: wr.left + wr.width / 2, clientY: wr.top + wr.height / 2 });
     const wt = isRoot(cont) ? (deepFromPoint(document, Math.round(innerWidth / 2), Math.round(innerHeight / 2)) || document.body) : cont;
     const handled = !wt.dispatchEvent(wheel);
-    if (!handled) { if (isRoot(cont)) window.scrollBy({ top: dy, left: dx, behavior: "instant" }); else cont.scrollBy({ top: dy, left: dx, behavior: "instant" }); }
+    if (!handled) {
+      if (a.smooth && (dy || dx)) await glide(cont, dy, dx, Math.max(150, Math.min(900, Number(a.smooth_ms) || (Math.abs(dy) > 3000 ? 650 : 420))));
+      else if (isRoot(cont)) window.scrollBy({ top: dy, left: dx, behavior: "instant" }); else cont.scrollBy({ top: dy, left: dx, behavior: "instant" });
+    }
     await frame();
     const after = pos(cont);
     const out = { y: after.y, x: after.x, moved: after.y !== before.y || after.x !== before.x, height: after.h, at_top: after.y <= 0, at_bottom: after.y + after.ch >= after.h - 2, viewport_h: after.ch };
