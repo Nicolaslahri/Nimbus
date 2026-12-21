@@ -7203,6 +7203,9 @@ class Task:
                 try:
                     r = (br.call("scroll", to=a["to"], smooth=True) if a.get("to")
                          else br.call("scroll", pages=round(0.8 * n / 6, 2), smooth=True))
+                    log_line(f"scroll {n:+d} to={a.get('to')} -> moved={r.get('moved')} y={r.get('y')} "
+                             f"top={r.get('at_top')} bottom={r.get('at_bottom')} in={(r.get('container') or {}).get('tag', 'page')} "
+                             f"page_handled={r.get('handled_by_page')}")
                     if r.get("moved") or (n > 0 and r.get("at_bottom")) or (n < 0 and r.get("at_top")):
                         return "scrolled the page" + (" (at the bottom)" if n > 0 and r.get("at_bottom") else
                                                       " (at the top)" if n < 0 and r.get("at_top") else "")
