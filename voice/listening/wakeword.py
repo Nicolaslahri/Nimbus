@@ -201,7 +201,10 @@ _TOKEN_RE = re.compile(r"[A-Za-z0-9À-ɏऀ-ॣ०-ॿ‌‍]+"
                        r"(?:['’][A-Za-z]+)?")
 _DEV_RE = re.compile(r"[ऀ-ॿ]")
 _KNOWN_LAT = frozenset({"nimbus", "nimbas", "nimbuss", "nimbos", "nimbis", "nimbuz", "nimbush",
-                        "nembus", "nimbass", "nimbusss", "nimbuus", "mimbus"})
+                        "nembus", "nimbass", "nimbusss", "nimbuus", "mimbus",
+                        # how Whisper wrote "Nimbus" live (2026-12-21: "members", "Limber scroll up") and close ones;
+                        # "number" stays out ("number 2" answers a question)
+                        "members", "member", "limber", "limbus", "lumbus", "nimbuses", "nimbo", "limbos"})
 _SKELETON_DEV = frozenset({"नमबस", "नमबश"})
 _FILLERS = frozenset({"hey", "hi", "hello", "hallo", "ok", "okay", "oi", "oye", "arre", "arey",
                       "are", "ae", "abe", "suno", "sun", "listen", "yo", "hay", "he",
