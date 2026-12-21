@@ -3340,6 +3340,9 @@ def match(text: str) -> tuple[str, dict] | None:
     t = re.sub(r"^(?:hey\s+)?(?:nimbus[, ]+)?(?:please\s+|can you\s+|could you\s+|would you\s+)?", "", t, flags=re.I)
     t = re.sub(r"\s+please$", "", t, flags=re.I)
     t = re.sub(r"^((?:open|launch|go to|visit)\s+.+?)\s+(?:again|now|once more)$", r"\1", t, flags=re.I)  # "open YouTube again"
+    if re.match(r"^(?:(?:ok(?:ay)?|now|just)\s+)?(?:skip|jump|seek|fast\s*forward|rewind|go(?:\s+back)?)\s+(?:ahead\s+)?to\s+(?:\d+:\d\d|\d+\s*(?:s|sec|secs|seconds?|mins?|minutes?)|"
+                r"(?:a|an|one|two|three|four|five|ten|fifteen|twenty|thirty|half)\s+(?:a\s+)?(?:seconds?|minutes?))(?:\s+mark)?$", t, re.I):
+        return None   # "skip to 0:20" seeks the video (nimbusd fast path); it was scheduled as a 12:20 am job (live 2026-12-21)
     glued = re.fullmatch(r"(?:Open|Visit|Launch|Go to|Goto)\s?([A-Z][A-Za-z0-9-]*\.(?:com|org|net|in|io|co|dev|app|ai|tv|me))", t)
     if glued:  # speech-to-text glues the verb to the site: "OpenGoogle.com", "OpenChess.com"
         site = glued.group(1).lower()
