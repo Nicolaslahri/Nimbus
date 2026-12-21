@@ -2198,6 +2198,18 @@ def _fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str =
         return low.capitalize(), [{"do": "volume", "mute": "off" if low.startswith("unmute") else "on"}]
 
 
+    # the word said twice or more ("More, more." / "Up, up." live): that much further, still instant
+    m = re.fullmatch(r"(more|up|down)(?:[\s,.!]+\1){1,4}", low.strip(" .!,"))
+    if m:
+        k = min(3, len(re.findall(m.group(1), low)))
+        if m.group(1) == "more" and LAST_SCROLL[0] and time.time() - LAST_SCROLL[1] < 45:
+            n = LAST_SCROLL[0] * k
+        elif m.group(1) in ("up", "down"):
+            n = (6 if m.group(1) == "down" else -6) * k
+        else:
+            n = 0
+        if n:
+            return f"Scroll {'down' if n > 0 else 'up'}", [{"do": "wheel", "notches": n}]
     # "keep going", "more", "again", "keep scrolling" right after a scroll: the same scroll again, no model
     if LAST_SCROLL[0] and time.time() - LAST_SCROLL[1] < 45 and re.match(
             r"^(?:(?:ok(?:ay)?|yeah|and|now)\s+)?(?:keep\s+(?:going|scrolling)(?:\s+(?:down|up))?|(?:a\s+(?:bit|little)\s+|some\s+)?more|again|"
