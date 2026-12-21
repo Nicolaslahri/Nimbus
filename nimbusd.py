@@ -2363,7 +2363,7 @@ Desktop actions (coordinates are screenshot pixels, aim at the centre; always gi
   {{"do":"click","x":X,"y":Y,"label":"Save button"}}  optional "button":"right", "count":2
   {{"do":"move","x":X,"y":Y,"label":"clock"}}   only move the pointer there (hover, point at something), no click
   {{"do":"spot","x":X,"y":Y,"w":W,"h":H,"label":"the man in the red jacket"}}   box (top-left x,y and size, screenshot \
-pixels) round the ONE visible thing your answer is about: a person, a product, a button, a chart, an error. The orb rings \
+pixels; on a web page you may give "n", the element number, instead) round the ONE visible thing your answer is about: a person, a product, a button, a chart, an error. The orb rings \
 it while you answer. Use it whenever you answer about something specific that is on the screen (who/what/which/where \
 is this, what does this do, find X on the page), with your "say"; never instead of answering, never for the whole screen
   {{"do":"type","text":"..."}}   {{"do":"key","keys":"ctrl+l"}}   {{"do":"scroll","x":X,"y":Y,"notches":5}}
@@ -7204,7 +7204,24 @@ class Task:
                 x1, y1 = self.screen.to_layout(min(self.screen.iw - 1, x + w), min(self.screen.ih - 1, y + hgt))
             except Exception as e:  # noqa: BLE001 - a bad box is only a missing ring
                 return f"could not place the ring: {e}"
-            emit("spotlight", {"rect": [x0, y0, max(8, x1 - x0), max(8, y1 - y0)], "label": str(a.get("label") or "")[:60],
+            rect = [x0, y0, max(8, x1 - x0), max(8, y1 - y0)]
+            exact = self.web_rect(a) if a.get("n") is not None else None
+            if exact is None and self.win and self.page:   # snap a loose model box to the page element it overlaps most
+                best, best_iou = None, 0.3
+                for e in (self.page.get("elements") or self.page.get("items") or []):
+                    er = self.web_rect({"do": "spot", "n": e.get("n")}) if e.get("n") is not None else None
+                    if not er:
+                        continue
+                    ix = max(0, min(rect[0] + rect[2], er[0] + er[2]) - max(rect[0], er[0]))
+                    iy = max(0, min(rect[1] + rect[3], er[1] + er[3]) - max(rect[1], er[1]))
+                    inter = ix * iy
+                    iou = inter / max(1, rect[2] * rect[3] + er[2] * er[3] - inter)
+                    if iou > best_iou:
+                        best, best_iou = er, iou
+                exact = best
+            if exact:
+                rect = exact
+            emit("spotlight", {"rect": rect, "label": str(a.get("label") or "")[:60],
                                "ms": int(a.get("ms") or 7000)})
             return "ringed it"
         if do == "wheel":  # scroll the window the user is working in, not whatever is under the mouse
@@ -8021,7 +8038,7 @@ class Task:
     def web_rect(self, a: dict) -> list | None:
         """The page element a web action works on, as a box in layout points (the same mapping point() uses)."""
         try:
-            if a.get("do") not in ("web_click", "web_type") or not (self.win and self.page):
+            if a.get("do") not in ("web_click", "web_type", "spot") or not (self.win and self.page):
                 return None
             e = self.element(a.get("n"))
             if not e:
