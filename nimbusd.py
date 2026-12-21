@@ -658,6 +658,7 @@ def click_selector_call(br, a: dict, tab: int | None = None):
 
 
 BROWSERS = re.compile(r"chrom|brave|vivaldi|edge|opera|thorium|helium", re.I)
+LAST_SCROLL: list = [0, 0.0]   # [notches, when] of the last scroll: "keep going" / "more" repeat it
 NON_PREMIERE_WIN = re.compile(r"mozilla|firefox|cabinetwclass", re.I)  # Windows classes that are never Premiere (Firefox, Explorer)
 ANY_BROWSER = re.compile(r"firefox|zen|librewolf|waterfox|floorp|safari|epiphany|falkon|tor.?browser|mullvad", re.I)   # no page bridge, still a browser
 
@@ -2165,7 +2166,16 @@ def _fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str =
         return low.capitalize(), [{"do": "volume", "mute": "off" if low.startswith("unmute") else "on"}]
 
 
-    m = re.match(r"^scroll\s+(up|down)(?:\s+(?:a\s+)?(lot|little|bit|\d+))?$", low)
+    # "keep going", "more", "again", "keep scrolling" right after a scroll: the same scroll again, no model
+    if LAST_SCROLL[0] and time.time() - LAST_SCROLL[1] < 45 and re.match(
+            r"^(?:(?:ok(?:ay)?|yeah|and|now)\s+)?(?:keep\s+(?:going|scrolling)(?:\s+(?:down|up))?|(?:a\s+(?:bit|little)\s+|some\s+)?more|again|"
+            r"(?:go\s+)?further|continue|scroll\s+(?:more|again)|one\s+more(?:\s+time)?)(?:\s+please)?$", low):
+        n = LAST_SCROLL[0]
+        if re.search(r"\b(?:bit|little)\b", low):
+            n = 3 if n > 0 else -3
+        return f"Scroll {'down' if n > 0 else 'up'}", [{"do": "wheel", "notches": n}]
+    m = re.match(r"^(?:(?:ok(?:ay)?|now|and|let'?s|let\s+us|can\s+you|just)\s+)?(?:scroll|go|page|move)\s+(up|down)"
+                 r"(?:\s+(?:a\s+)?(lot|little|bit|\d+))?(?:\s+(?:a\s+)?(?:bit|little|more))?$", low)
     if m:
         amt = {"lot": 15, "little": 3, "bit": 3}.get(m.group(2) or "", int(m.group(2)) if (m.group(2) or "").isdigit() else 6)
         return f"Scroll {m.group(1)}", [{"do": "wheel", "notches": amt if m.group(1) == "down" else -amt}]
@@ -7132,11 +7142,24 @@ class Task:
                 return f"FAILED (exit {p.returncode}): {out[:1500] or '(no output)'}"
             return f"exit 0: {out[:1500] or '(no output)'}"
         if do == "wheel":  # scroll the window the user is working in, not whatever is under the mouse
+            n = int(a.get("notches", 5))
+            LAST_SCROLL[:] = [n, time.time()]
+            # a browser in front: the page scrolls itself (the extension finds Gmail's inner list, YouTube's comments...)
+            # by most of a screen, and says whether it moved; the wheel (6 notches, pointer jumped to the middle) was
+            # often too little or landed on a part that does not scroll
+            if br.up and any(w.get("focused") and BROWSERS.search(str(w.get("app", ""))) for w in windows):
+                try:
+                    r = br.call("scroll", pages=round(0.8 * n / 6, 2))
+                    if r.get("moved") or (n > 0 and r.get("at_bottom")) or (n < 0 and r.get("at_top")):
+                        return "scrolled the page" + (" (at the bottom)" if n > 0 and r.get("at_bottom") else
+                                                      " (at the top)" if n < 0 and r.get("at_top") else "")
+                except Exception:  # noqa: BLE001 - the wheel below still works
+                    pass
             w = self.scroll_target()
             if w:
                 h.move(round(w["at"][0] + w["size"][0] / 2), round(w["at"][1] + w["size"][1] / 2))
                 time.sleep(0.04)
-            h.scroll(int(a.get("notches", 5)))
+            h.scroll(n)
             return f"scrolled {w['class'] if w else 'under the pointer'}"
         if do == "close_window":
             desktop.focus_target_window()  # not Nimbus's own bar, which may hold the keyboard
