@@ -247,6 +247,12 @@ def _content(lx: Lexicon, toks: list) -> list:
     return [t for t in toks if not sw.has_token(t) and len(t) > 1]
 
 
+_SCREEN_Q = re.compile(r"^(?:who|what|whose|which)(?: is| s|s| are|re)? (?:this|that|these|those|he|she|it|they)"
+                       r"(?: (?:guy|person|man|woman|girl|boy|lady|dude|thing|one|app|page|site|website|video|song|movie|show|game|"
+                       r"actor|actress|player|character|logo|picture|image|photo|word|place|building|car|product))?"
+                       r"(?: (?:here|there|on (?:the |my )?screen|on this page|in this video))?$")
+
+
 def analyze(text: str, conv: Optional[ConvState] = None, *, lexicon: Optional[Lexicon] = None,
             names: Optional[_Set] = None, assistant: Iterable = DEFAULT_ASSISTANT_NAMES,
             extra_barge: Iterable = ()) -> dict:
@@ -440,6 +446,9 @@ def analyze(text: str, conv: Optional[ConvState] = None, *, lexicon: Optional[Le
         oa *= 0.5
     if addressed:
         oa *= 0.3
+    if _SCREEN_Q.match(" ".join(toks)):   # "who is this guy?", "what's that?": about the screen, asked of Nimbus
+        oa = 0.0                          # (live 2026-12-21: ignored every time as talk to someone else)
+        out["lex.cmd"] = max(out["lex.cmd"], 0.85)
     out["lex.other_addressee"] = _clamp(oa)
 
     # ---- incomplete --------------------------------------------------------

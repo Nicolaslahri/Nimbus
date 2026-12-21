@@ -415,7 +415,10 @@ function computeBeat(ui, ctx) {
     var wb = D0.waking(ctx)             // the wake word was heard: "Yes?"
     if (wb) return wb
     if (ui.listening === true || ui.followUp === true)
-        return mk("listening", GROUPS.talking, { scene: "listening", label: "Listening", text: str(ui.partial) || "Go ahead, I’m listening." })
+        // the orb's listening scene only: no "Go ahead, I'm listening" pill that flips to "Hearing you" a moment later
+        // (live 2026-12-21: "so fucking annoying"); the pill comes with the words, as "Hearing you"
+        return str(ui.partial) ? mk("hearing-you", GROUPS.talking, { scene: "userspeaking", label: "Hearing you", text: str(ui.partial) })
+                               : mk("listening", GROUPS.talking, { scene: "listening", label: "", text: "" })
     // 9. the user typing
     if (ctx.typing === true) return mk("typing-a-request", GROUPS.talking, { scene: "ready", input: true, label: "Ask", hint: "Ask Nimbus anything…", wantsKeys: true })
     var ib = MB.idleMode(ui, ctx)       // a meeting recording, a focus session, released, a repair offer, a tip (modes_Beats.js)
