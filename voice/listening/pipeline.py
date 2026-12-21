@@ -1021,7 +1021,7 @@ class Pipeline:
             text = str(getattr(t.result(timeout=0.45), "text", "") or "").strip()
             until = getattr(self.addressee, "_session_until", 0.0)
             in_session = self.clock.now() < until
-            if text and text != lp["last"] and (in_session or re.search(r"\bnimbus\b", text, re.I)):
+            if text and text != lp["last"] and (in_session or re.search(r"\b(?:nimbus|sonic)\b", text, re.I)):
                 lp["last"] = text
                 if not in_session and not getattr(self, "_wake_live", False):
                     self._wake_live = True          # "Nimbus" heard mid-sentence: the orb wakes up now

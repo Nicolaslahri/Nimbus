@@ -1196,7 +1196,7 @@ VIDEO_RULES = [  # (pattern, action, value or group number) for the video in the
 
 
 def video_command(low: str) -> tuple[str, list[dict]] | None:
-    low = re.sub(r"^(?:hey\s+)?(?:nimbus[, ]+)?(?:please\s+|can you\s+)?", "", low).strip()
+    low = re.sub(r"^(?:hey\s+)?(?:(?:nimbus|sonic)[, ]+)?(?:please\s+|can you\s+)?", "", low).strip()
     for pat, action, val in VIDEO_RULES:
         m = re.match(pat, low)
         if m:
@@ -1787,7 +1787,7 @@ def _fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str =
             got = fast_path(hn, bridge, overlay, last_app, whole, ctx)
             if got:
                 return got
-    text = re.sub(r"^(?:(?:hey|hi|ok|okay|yo)\s+)?nimbus\s*[,.!]?\s+", "", text.strip(), flags=re.I)
+    text = re.sub(r"^(?:(?:hey|hi|ok|okay|yo)\s+)?(?:nimbus|sonic)\s*[,.!]?\s+", "", text.strip(), flags=re.I)
     t = text.rstrip(".!?").strip()
     low = t.lower()
     dm = deictic_media(low, ctx)
@@ -7458,6 +7458,12 @@ class Task:
         sw, st = getattr(self.d, "scroll_window", ""), getattr(self.d, "scroll_window_t", 0.0)
         if sw in clients and time.time() - st < 120:
             return clients[sw]
+        # Nimbus just worked in the browser (any page op: click, open, search...): scroll the browser, not the window
+        # that happened to be in front when that task ended (live: the Claude app the owner was typing in)
+        if time.time() - getattr(self.d.bridge, "last_page_op", 0.0) < 120:
+            br = [c for c in clients.values() if BROWSERS.search(str(c.get("class", "")))]
+            if br:
+                return min(br, key=lambda c: c.get("focusHistoryID", 99))
         last = clients.get(self.d.last_window) if time.time() - self.d.last_task_end < 120 else None
         if last is not None:
             return last   # where Nimbus just worked
@@ -8924,9 +8930,9 @@ class Task:
 
 # ================================================================ always-on: is the user talking to Nimbus?
 
-WAKE = re.compile(r"^\W*(?:(?:hey|ok(?:ay)?|hi|yo)[,!.\s]+)?(?:nimbus|निम्बस|निंबस)\b[\s,.:!?-]*", re.I)
+WAKE = re.compile(r"^\W*(?:(?:hey|ok(?:ay)?|hi|yo)[,!.\s]+)?(?:nimbus|sonic|निम्बस|निंबस)\b[\s,.:!?-]*", re.I)
 HINT_WORDS = {"nimbus", "claude", "chatgpt", "chat", "gpt", "discord", "spotify"}  # voice/listen.py's hotwords
-STOP_WORDS = re.compile(r"^\W*(?:nimbus\W+)?(?:stop|cancel|wait|hold on|never ?mind|ruko|bas)\W*$", re.I)
+STOP_WORDS = re.compile(r"^\W*(?:(?:nimbus|sonic)\W+)?(?:stop|cancel|wait|hold on|never ?mind|ruko|bas)\W*$", re.I)
 # Sentences that start like a computer command: no need to ask a model.
 # Speech recognition hears app names wrong; fix them where they follow "in", "ask", "tell", "to", "open".
 _MISHEARD = [(r"clod|clawed?|claud|cloud|lord|clued|claw", "Claude"), (r"chat ?g ?p ?t|chad gpt|chat gbt|chatty pt", "ChatGPT"),
@@ -11084,7 +11090,7 @@ class Daemon:
             return
         if quiz_on:  # a quiz is listening: everything said is the answer, no wake word needed
             yes, request, how = True, text, "quiz answer"
-        elif o.get("verdict") == "wake_only" or (sure and not re.sub(r"^\W*(?:(?:hey|ok(?:ay)?|hi|yo)[,!.\s]+)?nimbus\W*", "", text, flags=re.I).strip()):
+        elif o.get("verdict") == "wake_only" or (sure and not re.sub(r"^\W*(?:(?:hey|ok(?:ay)?|hi|yo)[,!.\s]+)?(?:nimbus|sonic)\W*", "", text, flags=re.I).strip()):
             yes, request, how = True, "", "wake word"
         elif sure:  # the listener's own decision (wake word, open follow-up window, speaker match...)
             yes, request, how = True, WAKE.sub("", text) or text, "listener"

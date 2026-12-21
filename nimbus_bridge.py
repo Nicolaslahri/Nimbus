@@ -994,6 +994,8 @@ class Bridge:
             self.timings.append((op, ms))
             del self.timings[:-200]
             self._log("bridge_op", {"op": op, "ms": round(ms, 1), "code": code})
+            if code == "ok" and op not in ("state", "tabs", "ping", "hello", "page_context", "loop_list", "media_state"):
+                self.last_page_op = time.time()   # Nimbus just acted in the browser (scroll_target uses it)
 
     # ---- what the wallet and the shop flow need from the bridge
 

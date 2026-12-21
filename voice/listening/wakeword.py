@@ -204,7 +204,9 @@ _KNOWN_LAT = frozenset({"nimbus", "nimbas", "nimbuss", "nimbos", "nimbis", "nimb
                         "nembus", "nimbass", "nimbusss", "nimbuus", "mimbus",
                         # how Whisper wrote "Nimbus" live (2026-12-21: "members", "Limber scroll up") and close ones;
                         # "number" stays out ("number 2" answers a question)
-                        "members", "member", "limber", "limbus", "lumbus", "nimbuses", "nimbo", "limbos"})
+                        "members", "member", "limber", "limbus", "lumbus", "nimbuses", "nimbo", "limbos",
+                        # the spoken wake word since 2026-12-21 (asr_worker.SPOKEN_WAKE)
+                        "sonic", "sonik"})
 _SKELETON_DEV = frozenset({"नमबस", "नमबश"})
 _FILLERS = frozenset({"hey", "hi", "hello", "hallo", "ok", "okay", "oi", "oye", "arre", "arey",
                       "are", "ae", "abe", "suno", "sun", "listen", "yo", "hay", "he",
