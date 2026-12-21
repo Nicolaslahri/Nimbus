@@ -916,9 +916,14 @@ class Pipeline:
             if sp:
                 if self._engaged():
                     self.say(speaking=True)
+                if getattr(self.cfg.addressee, "session", False) and self.clock.now() < getattr(self.addressee, "_session_until", 0.0) \
+                        and not getattr(self, "_ducked", None):
+                    self._duck(True)                # talking to Nimbus in a session: the video goes down while he speaks
             else:
                 self._wake_live = False
                 self.say(speaking=False, level=0)
+                if getattr(self, "_ducked", None):
+                    self._duck(False)               # the sentence ended: the sound comes back as Nimbus starts on it
         self._update_lstate()
 
     def _on_mode(self, p: dict) -> None:
@@ -1001,10 +1006,12 @@ class Pipeline:
         return self
 
     def _duck(self, on: bool) -> None:
-        """Other apps' sound to 10% while the owner talks to Nimbus after "Sonic" (Alexa-style). It stays down for the
-        whole session (every command extends it) and comes back when the session ends (8 s at least)."""
+        """Other apps' sound to 10% while the owner talks to Nimbus (after "Sonic", or speaking in a session), only when
+        the sound comes out of speakers; it comes back as soon as the sentence ends (owner 2026-12-21), 8 s at most."""
         import subprocess  # noqa: PLC0415
         try:
+            if on and not self._on_speakers():
+                return                              # headphones: the mic does not hear the video, nothing to turn down
             if on:
                 out = subprocess.run(["pactl", "list", "sink-inputs"], capture_output=True, text=True, timeout=1).stdout
                 saved = {}
@@ -1027,14 +1034,37 @@ class Pipeline:
         except Exception:  # noqa: BLE001 - ducking is a nicety
             self._count("duck_error")
 
+    def _on_speakers(self) -> bool:
+        """Is the sound going to speakers (not a headset)? Cached for 5 s."""
+        import subprocess  # noqa: PLC0415
+        now = self.clock.now()
+        c = getattr(self, "_spk_cache", None)
+        if c and now - c[0] < 5.0:
+            return c[1]
+        try:
+            sink = subprocess.run(["pactl", "get-default-sink"], capture_output=True, text=True, timeout=1).stdout.strip()
+            info = subprocess.run(["pactl", "list", "sinks"], capture_output=True, text=True, timeout=1).stdout
+            block = next((b for b in info.split("Sink #") if f"Name: {sink}\n" in b), "")
+            ff = (re.search(r'device\.form_factor = "([^"]*)"', block) or [None, ""])[1].lower()
+            icon = (re.search(r'device\.icon_name = "([^"]*)"', block) or [None, ""])[1].lower()
+            if ff in ("speaker", "tv", "computer", "hifi", "car") or "speaker" in icon:
+                hs = False                  # the device says it is a speaker (a Bluetooth soundbar, HDMI TV)
+            elif ff in ("headset", "headphone", "hands-free", "handset", "earbud") or any(k in icon for k in ("headset", "headphone")):
+                hs = True
+            else:
+                hs = _sibling("context").HEADSET_RE.search(sink) is not None
+        except Exception:  # noqa: BLE001
+            hs = False
+        self._spk_cache = (now, not hs)
+        return not hs
+
     def _live_partial_tick(self) -> None:
         """While speech is going on, show what has been heard so far (the owner: "instant feedback in text what its
         hearing"). Only inside a session, or once the wake word is heard: a room or a video never shows up."""
         ep, asr = self.stages.get("endpoint"), self.stages.get("asr_pool")
         lp = getattr(self, "_lp", None)
-        if getattr(self, "_ducked", None) and self.clock.now() > max(getattr(self, "_duck_until", 0.0),
-                                                                     getattr(self.addressee, "_session_until", 0.0)):
-            self._duck(False)                       # down for the whole session (owner: it heard the video again after)
+        if getattr(self, "_ducked", None) and self.clock.now() > getattr(self, "_duck_until", 0.0):
+            self._duck(False)                       # never left turned down (it comes back when the sentence ends)
         if ep is None or asr is None or lp is None or lp["busy"]:
             return
         if getattr(ep, "_state", 0) != 2:          # not inside speech
