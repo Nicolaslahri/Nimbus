@@ -6744,7 +6744,9 @@ class Task:
                 return "would start or control a loop"
             if a.get("kind") == "scroll":
                 w = self.scroll_target()
-                if w and not (br.up and BROWSERS.search(str(w.get("class", "")))):
+                # Linux: the smooth native wheel loop for every window, the browser included (the extension's page loop
+                # hung: loop_start timed out after 5 s, 2026-12-21); elsewhere the browser keeps its page loop
+                if w and (not WIN or not (br.up and BROWSERS.search(str(w.get("class", ""))))):
                     at = None if _pointer_in(w) else [round(w["at"][0] + w["size"][0] / 2), round(w["at"][1] + w["size"][1] / 2)]
                     for d in [a, *(a.get("actions") or [])]:
                         if d.get("kind") == "scroll":
