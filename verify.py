@@ -24,7 +24,7 @@ CLICKS = ("click", "web_click")
 TYPES = ("type", "web_type")
 FOCUSES = ("open", "focus")
 # Keys, scrolling, waiting and the like legitimately change nothing visible: never judged.
-EXEMPT = ("key", "scroll", "wheel", "web_scroll", "wait", "move", "hover", "stroke", "volume", "media")
+EXEMPT = ("spot", "key", "scroll", "wheel", "web_scroll", "wait", "move", "hover", "stroke", "volume", "media")
 OPEN_WAIT, ACT_WAIT = 2.0, 1.5  # seconds an effect may take to show up
 REPEATABLE = ("click", "web_click", "type", "web_type", "open", "focus", "web_go", "drag")  # repeat-checked kinds
 

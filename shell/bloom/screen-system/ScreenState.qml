@@ -33,13 +33,15 @@ QtObject {
     property bool walletAsk: false
     property var mic: ({ on: false, level: 0, noise: null, text: "", busy: false })
 
-    readonly property var ctx: ({ sub: sub, ptr: ptr, region: region, badges: badgeN > 0 ? { n: badgeN } : null, air: airOn ? { on: true } : null,
+    readonly property var ctx: ({ sub: sub, ptr: ptr, spot: spot, region: region, badges: badgeN > 0 ? { n: badgeN } : null, air: airOn ? { on: true } : null,
                                   ink: ink, pen: pen, cam: cam, update: update, net: net, presence: presence, mic: mic,
                                   walletAsk: walletAsk, widgetsNote: widgetsNote })
 
     // ---- timers
     readonly property Timer subFade: Timer { id: subFade; interval: 4500; onTriggered: ss.sub = null }
     readonly property Timer ptrHide: Timer { interval: 1600; onTriggered: ss.ptr = null }
+    property var spot: null                         // {rect, label}: what the answer is about, ringed while it shows ("spotlight")
+    readonly property Timer spotHide: Timer { interval: 7000; onTriggered: ss.spot = null }
     readonly property Timer airHide: Timer { interval: 1600; onTriggered: { ss.airDown = false; ss.airX = -1 } }
     readonly property Timer badgeLapse: Timer { interval: 125000; onTriggered: { ss.badgeIds = ({}); ss.badgeN = 0 } }   // voice_click's overlay lapses by itself after 120 s without a clear event
     readonly property Timer camHide: Timer { interval: 6000; onTriggered: ss.cam = false }
@@ -75,6 +77,11 @@ QtObject {
                 ptr = { label: String(d.label || (ptr ? ptr.label : "")), action: ptr ? ptr.action : "", rect: d.rect }
                 ptrHide.restart()
             }
+            break
+        case "spotlight":
+            if (d.clear || !d.rect || d.rect.length !== 4) { spot = null; spotHide.stop(); break }
+            spot = { rect: d.rect, label: String(d.label || "") }
+            spotHide.interval = Math.max(2000, Math.min(20000, Number(d.ms) || 7000)); spotHide.restart()
             break
         case "region_select": region = d.cancel ? null : { hint: String(d.hint || "") }; break
         case "region_waiting": region = null; break         // the drag is done: the daemon is waiting for the answer

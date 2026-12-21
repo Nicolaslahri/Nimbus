@@ -12,7 +12,7 @@ _DECODER = json.JSONDecoder()
 
 # Every "do" the daemon's act() runs (kept in step with nimbusd.Run.act; tests/test_reply_parsing.py checks it).
 KNOWN_DO = frozenset("""
-click double_click right_click move hover scroll drag draw draw_edit draw_step clear_drawing macro_say api_call api_find stroke type key wheel wait focus open run
+spot click double_click right_click move hover scroll drag draw draw_edit draw_step clear_drawing macro_say api_call api_find stroke type key wheel wait focus open run
 close_window workspace quiet volume media spotify quick remember note debug_report open_chat discord whatsapp type_in
 edit_video premiere premiere_find premiere_cmd premiere_skill premiere_quick
 ae ae_find ae_cmd ae_skill

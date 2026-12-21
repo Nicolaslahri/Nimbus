@@ -77,7 +77,7 @@ Item {
     Canvas {
         id: marks
         anchors.fill: parent
-        visible: ov.has("pointer") || ov.has("airdraw")
+        visible: ov.has("pointer") || ov.has("airdraw") || ov.has("spot")
         renderTarget: ov.offscreen ? Canvas.Image : Canvas.FramebufferObject
         renderStrategy: ov.offscreen ? Canvas.Cooperative : Canvas.Threaded
         property real c: ov.clock
@@ -115,6 +115,22 @@ Item {
                 const corner = (cx, cy, a0) => { for (let i = 0; i <= 6; i++) { const a = a0 + i / 6 * Math.PI / 2; ring.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r]) } }
                 corner(x0 + w - r, y0 + r, -Math.PI / 2); corner(x0 + w - r, y0 + h - r, 0); corner(x0 + r, y0 + h - r, Math.PI / 2); corner(x0 + r, y0 + r, Math.PI)
                 beadsAlong(ring, true, (ov.clock * 0.5) % 1)
+            }
+            if (ov.has("spot") && ov.scr.spot && ov.level !== "quiet") {   // the thing the answer is about: the same beaded ring, drawn in
+                const rc = ov.scr.spot.rect, grow = 8 + (ov.offscreen ? 0 : 3 * Math.sin(ov.clock * 3))
+                const x0 = rc[0] - ov.origin.x - grow, y0 = rc[1] - ov.origin.y - grow, w = rc[2] + 2 * grow, h = rc[3] + 2 * grow
+                const r = Math.max(10, Math.min(22 + grow, Math.min(w, h) / 2))
+                const ring = []
+                const corner = (cx, cy, a0) => { for (let i = 0; i <= 6; i++) { const a = a0 + i / 6 * Math.PI / 2; ring.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r]) } }
+                corner(x0 + w - r, y0 + r, -Math.PI / 2); corner(x0 + w - r, y0 + h - r, 0); corner(x0 + r, y0 + h - r, Math.PI / 2); corner(x0 + r, y0 + r, Math.PI)
+                beadsAlong(ring, true, (ov.clock * 0.35) % 1)
+                const lbl = ov.scr.spot.label
+                if (lbl) {
+                    g.globalAlpha = 0.92; g.font = "600 13px " + ov.family
+                    const tw = g.measureText(lbl).width + 20, ly = y0 - 30 >= 4 ? y0 - 30 : y0 + h + 6
+                    g.fillStyle = "rgba(14,18,34,0.86)"; g.beginPath(); g.roundedRect(x0, ly, tw, 24, 12, 12); g.fill()
+                    g.fillStyle = "#e8f7ff"; g.fillText(lbl, x0 + 10, ly + 16); g.fillStyle = col
+                }
             }
             if (ov.has("airdraw") && ov.scr.airX >= 0) {
                 const px = ov.scr.airX, py = ov.scr.airY       // the fingertip is reported in this screen's coordinates

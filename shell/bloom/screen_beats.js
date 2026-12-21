@@ -288,6 +288,7 @@ function overlays(ui, ctx) {
     var s = sysOf(ctx), out = []
     if (s.sub && str(s.sub.text) !== "") out.push("subtitles")
     if (s.ptr && s.ptr.rect) out.push("pointer")
+    if (s.spot && s.spot.rect) out.push("spot")
     if (s.air && s.air.on === true) out.push("airdraw")
     if (s.widgetsNote === true && ui.widgetLayerVisible === false) out.push("widgets")
     return out

@@ -2362,6 +2362,10 @@ No "app_elements" (or the target is not in the list)? Fall back to click x,y fro
 Desktop actions (coordinates are screenshot pixels, aim at the centre; always give "label"):
   {{"do":"click","x":X,"y":Y,"label":"Save button"}}  optional "button":"right", "count":2
   {{"do":"move","x":X,"y":Y,"label":"clock"}}   only move the pointer there (hover, point at something), no click
+  {{"do":"spot","x":X,"y":Y,"w":W,"h":H,"label":"the man in the red jacket"}}   box (top-left x,y and size, screenshot \
+pixels) round the ONE visible thing your answer is about: a person, a product, a button, a chart, an error. The orb rings \
+it while you answer. Use it whenever you answer about something specific that is on the screen (who/what/which/where \
+is this, what does this do, find X on the page), with your "say"; never instead of answering, never for the whole screen
   {{"do":"type","text":"..."}}   {{"do":"key","keys":"ctrl+l"}}   {{"do":"scroll","x":X,"y":Y,"notches":5}}
   {{"do":"drag","x":X,"y":Y,"x2":X2,"y2":Y2,"label":"..."}}
   {{"do":"stroke","points":[[x,y],[x,y],...],"label":"helmet outline"}}   hold the mouse button down along a path: draw in paint apps or sites, sign, sketch. Use many points for curves; send many strokes in one turn
@@ -4326,7 +4330,7 @@ HANDS_FREE = {"volume", "media", "web_media", "video", "spotify", "workspace", "
               "wallet_list", "open", "open_verified", "open_tui", "clear_drawing", "web_tab_site", "web_go", "web_back",
               "web_scroll", "web_click_text", "quick"}
 PAUSE_LIMIT_S = 300.0   # a run paused this long ends instead of holding the bar forever
-DETERMINISTIC = {"open_verified", "open_tui", "quick", "premiere_quick", "premiere_cmd", "premiere_skill", "premiere", "edit_video", "volume", "media",
+DETERMINISTIC = {"spot", "open_verified", "open_tui", "quick", "premiere_quick", "premiere_cmd", "premiere_skill", "premiere", "edit_video", "volume", "media",
                  "workspace", "spotify", "video", "web_media", "note", "remember", "draw", "clear_drawing", "quiet"}
 ICONS = {"click": "ads_click", "ui_click": "ads_click", "ui_type": "keyboard", "web_click": "ads_click", "web_click_selector": "ads_click", "type": "keyboard",
          "web_type": "keyboard", "key": "keyboard_command_key", "scroll": "swap_vert", "web_scroll": "swap_vert",
@@ -6411,6 +6415,8 @@ class Task:
                     "track": f"Play {a.get('value') or ''}".strip(), "next": "Next video"}.get(a.get("action"), "Video: " + str(a.get("action")))
         if do == "web_media":
             return "Play / pause"
+        if do == "spot":
+            return f"Point at {str(a.get('label') or 'it')[:40]}"
         if do == "draw":
             return screen_gate.draw_label(a)  # speed-live: never `Draw “”`
         if do == "scroll_shot":
@@ -7190,6 +7196,17 @@ class Task:
             if p.returncode != 0:
                 return f"FAILED (exit {p.returncode}): {out[:1500] or '(no output)'}"
             return f"exit 0: {out[:1500] or '(no output)'}"
+        if do == "spot":   # ring the thing the answer is about (owner 2026-12-21: "who is this guy" should show who)
+            try:
+                x, y = float(a.get("x", 0)), float(a.get("y", 0))
+                w, hgt = max(4.0, float(a.get("w", 40))), max(4.0, float(a.get("h", 40)))
+                x0, y0 = self.screen.to_layout(max(0.0, x), max(0.0, y))
+                x1, y1 = self.screen.to_layout(min(self.screen.iw - 1, x + w), min(self.screen.ih - 1, y + hgt))
+            except Exception as e:  # noqa: BLE001 - a bad box is only a missing ring
+                return f"could not place the ring: {e}"
+            emit("spotlight", {"rect": [x0, y0, max(8, x1 - x0), max(8, y1 - y0)], "label": str(a.get("label") or "")[:60],
+                               "ms": int(a.get("ms") or 7000)})
+            return "ringed it"
         if do == "wheel":  # scroll the window the user is working in, not whatever is under the mouse
             n = int(a.get("notches", 5))
             LAST_SCROLL[:] = [(6 if n > 0 else -6) if a.get("to") else n, time.time()]   # "more" after "top" is a full scroll
