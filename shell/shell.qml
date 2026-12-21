@@ -1637,7 +1637,7 @@ ShellRoot {
         }
     }
     Timer {
-        id: cardFade; interval: 14000
+        id: cardFade; interval: 8000
         onTriggered: if (bloomStage.pillHovered) restart(); else root.card = null
     }
     function cardAction(what, arg) {
@@ -1648,11 +1648,13 @@ ShellRoot {
         cardFade.restart()
     }
     // Time to read what is shown: ~3 words a second plus a pause, at least 6 s, at most 15 s (hover holds it, a click dismisses it)
-    function readMs(t) { const w = String(t || "").trim().split(/\s+/).filter(x => x).length; const ms = Math.max(6000, Math.min(15000, 2500 + w * 330)); return /\?\s*$/.test(String(t || "")) ? Math.max(ms, 30000) : ms }   // a question stays up 30 s
+    // owner 2026-12-21: no state left up after its time: 4-10 s to read, a question 15 s
+    function readMs(t) { const w = String(t || "").trim().split(/\s+/).filter(x => x).length; const ms = Math.max(4000, Math.min(10000, 1500 + w * 300)); return /\?\s*$/.test(String(t || "")) ? Math.max(ms, 15000) : ms }
     function trayFadeMsForTests() { return trayFade.interval }
     function fadeTray() { trayFade.interval = root.briefMs > 0 ? root.briefMs : readMs(root.errorText || root.sayText); root.briefMs = 0; trayFade.restart() }
     // A reply that has had its time is spent: it must not come back when something else (a card, a pause) raises the tray again.
-    Timer { id: trayFade; interval: 6000; onTriggered: if (bloomStage.pillHovered) restart(); else if (!root.busy && !root.confirm && !root.reviewLive) { root.trayShown = false; root.sayText = ""; root.errorText = ""; foldTimer.restart() } }
+    // busy when it fires: check again shortly (it used to stop for good, and the reply stayed up until the next command)
+    Timer { id: trayFade; interval: 6000; onTriggered: if (bloomStage.pillHovered || root.busy || root.confirm || root.reviewLive) { interval = 1500; restart() } else { root.trayShown = false; root.sayText = ""; root.errorText = ""; foldTimer.restart() } }
     // something from the feedback layer is still on screen: a failure, a receipt, a notice, a run state: the bar stays
     readonly property bool feedbackBusy: feedback.failure !== null || notice.visible || (receiptSlot.visible && receiptCard.relevant && !receiptCard.parked)
                                          || ["stopped", "finished-verified", "finished-unverified", "queued", "heard-miss", "heard-ignored"].indexOf(feedback.runState) >= 0

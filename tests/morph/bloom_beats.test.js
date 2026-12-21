@@ -23,7 +23,7 @@ assert.strictEqual(id({ busy: true }), "thinking")
 assert.strictEqual(id({ sayText: "Sunny." }), "reply")
 assert.strictEqual(id({ sayText: "Sunny.", trayShown: false }), "resting")
 assert.strictEqual(id({ lstate: "listening" }, { typing: true }), "typing-a-request")
-assert.strictEqual(id({ lstate: "listening" }, { eyes: true }), "idle-the-eyes")
+assert.strictEqual(id({ lstate: "listening" }, { eyes: true }), "resting")      // no idle eyes (owner 2026-12-21)
 
 // priority: a permission beats a reply, an error beats everything but needs nothing else
 const conf = { id: "c1", summary: "Delete the clips?", countdown_s: 30, t0: 1000 }

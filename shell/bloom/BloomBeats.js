@@ -414,7 +414,8 @@ function computeBeat(ui, ctx) {
         return mk("hearing-you", GROUPS.talking, { scene: "userspeaking", label: "Hearing you", text: str(ui.partial) })
     var wb = D0.waking(ctx)             // the wake word was heard: "Yes?"
     if (wb) return wb
-    if (ui.listening === true || ui.followUp === true)
+    // push-to-talk only: the follow-up window after a reply showed a listening scene nobody was talking into
+    if (ui.listening === true)
         // the orb's listening scene only: no "Go ahead, I'm listening" pill that flips to "Hearing you" a moment later
         // (live 2026-12-21: "so fucking annoying"); the pill comes with the words, as "Hearing you"
         return str(ui.partial) ? mk("hearing-you", GROUPS.talking, { scene: "userspeaking", label: "Hearing you", text: str(ui.partial) })
@@ -430,7 +431,7 @@ function computeBeat(ui, ctx) {
     if (ctx.notice === "muted" && (ui.lstate === "muted" || ui.lstate === "privacy"))
         return mk("microphone-off", GROUPS.system, { scene: "muted", label: "Microphone off", text: "I’m not listening.", acts: [act("Resume listening", "mute", { on: false })], dismissable: true })
     if (ui.lstate === "paused" || ctx.asleep === true) return D0.asleep()
-    if (ctx.eyes === true) return mk("idle-the-eyes", GROUPS.talking, { scene: "ready", eyes: true })
+    // no idle eyes (owner, 2026-12-21: eyes popping up while idle read as a glitch): idle is the plain resting orb
     return mk("resting", GROUPS.talking, { scene: "" })
 }
 

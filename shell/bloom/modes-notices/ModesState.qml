@@ -22,13 +22,15 @@ QtObject {
     property bool _wasHot: false
     readonly property bool hot: { void (ui.stepsModel ? ui.stepsModel.count : 0); return MB.isHot(ui) }
     onHotChanged: {
-        if (hot) { intro = true; released = false; introTimer.restart() }
-        else if (_wasHot && (ui.busy !== true || MB.control(ui) === "takeover")) { intro = false; released = true; releasedTimer.restart() }
-        else intro = false
+        // "In control" only when Nimbus keeps the mouse for a moment: a scroll or a single click flashed it (live)
+        if (hot) { released = false; introDelay.restart() }
+        else if (_wasHot && intro && (ui.busy !== true || MB.control(ui) === "takeover")) { introDelay.stop(); intro = false; released = true; releasedTimer.restart() }
+        else { introDelay.stop(); intro = false }
         _wasHot = hot
     }
+    readonly property Timer introDelay: Timer { interval: 700; onTriggered: if (ms.hot) { ms.intro = true; introTimer.restart() } }
     readonly property Timer introTimer: Timer { interval: 2600; onTriggered: ms.intro = false }
-    readonly property Timer releasedTimer: Timer { interval: 3600; onTriggered: ms.released = false }
+    readonly property Timer releasedTimer: Timer { interval: 2000; onTriggered: ms.released = false }
     readonly property Timer enrollTimer: Timer { interval: 4500; onTriggered: ms.enrollGone = true }
 
     // ---- offers
