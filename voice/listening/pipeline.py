@@ -1001,8 +1001,8 @@ class Pipeline:
         return self
 
     def _duck(self, on: bool) -> None:
-        """Other apps' sound to 20% while the owner says a command after "Sonic" (Alexa-style), back afterwards.
-        Restored when the command is decided, or after 8 s at the latest."""
+        """Other apps' sound to 10% while the owner talks to Nimbus after "Sonic" (Alexa-style). It stays down for the
+        whole session (every command extends it) and comes back when the session ends (8 s at least)."""
         import subprocess  # noqa: PLC0415
         try:
             if on:
@@ -1015,7 +1015,7 @@ class Pipeline:
                     if not sid.isdigit() or not vol or any(k in name for k in ("nimbus", "python", "speech", "parec", "pw-")):
                         continue
                     saved[sid] = int(vol.group(1))
-                    subprocess.run(["pactl", "set-sink-input-volume", sid, f"{max(5, saved[sid] // 5)}%"], timeout=1)
+                    subprocess.run(["pactl", "set-sink-input-volume", sid, f"{max(3, saved[sid] // 10)}%"], timeout=1)   # 10%
                 self._ducked = saved or {"none": 0}
                 self._duck_until = self.clock.now() + 8.0
                 self._legacy_log(f"ducked {len(saved)} stream(s) for the command")
@@ -1032,8 +1032,9 @@ class Pipeline:
         hearing"). Only inside a session, or once the wake word is heard: a room or a video never shows up."""
         ep, asr = self.stages.get("endpoint"), self.stages.get("asr_pool")
         lp = getattr(self, "_lp", None)
-        if getattr(self, "_ducked", None) and self.clock.now() > getattr(self, "_duck_until", 0.0):
-            self._duck(False)                       # never left turned down
+        if getattr(self, "_ducked", None) and self.clock.now() > max(getattr(self, "_duck_until", 0.0),
+                                                                     getattr(self.addressee, "_session_until", 0.0)):
+            self._duck(False)                       # down for the whole session (owner: it heard the video again after)
         if ep is None or asr is None or lp is None or lp["busy"]:
             return
         if getattr(ep, "_state", 0) != 2:          # not inside speech
@@ -1682,8 +1683,6 @@ class Pipeline:
         return f"{d.verdict.value}: {', '.join(d.codes()) or 'no signal'}"
 
     def _emit_protocol(self, utt: Optional[Utterance], d: Decision, dup: bool) -> None:
-        if getattr(self, "_ducked", None):
-            self._duck(False)                       # the command is decided: the sound comes back
         src = utt.source if utt is not None else ("barge" if d.verdict is Verdict.INTERRUPT else "wake")
         if src == "ptt":
             codes = d.codes()
