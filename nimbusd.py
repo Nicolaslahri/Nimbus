@@ -8031,7 +8031,7 @@ class Task:
         try:
             t0 = time.time()
             x, y, w, h = rect
-            m = 0.6 * max(w, h)
+            m = max(0.6 * max(w, h), 180 - min(w, h) / 2)   # at least ~360 px round it: the first box can be well off
             sx, sy = self.screen.x, self.screen.y
             rx0, ry0 = max(sx, int(x - m)), max(sy, int(y - m))
             rx1, ry1 = min(sx + self.screen.w, int(x + w + m)), min(sy + self.screen.h, int(y + h + m))
