@@ -91,6 +91,10 @@ SESSION_GATE = True     # "Nimbus" opens a session; no addressee guessing (owner
 SESSION_S = 20.0        # seconds a session stays open after the last sentence
 
 
+_FOLLOW_ON = __import__("re").compile(r"^\W*(?:ok(?:ay)?\W+|now\W+)?(?:keep\s+(?:going|scrolling)|more|a\s+(?:bit|little)\s+more|"
+                                     r"again|continue|stop|faster|slower|one\s+more|scroll\b|go\s+(?:back|to|up|down))\b")
+
+
 def _keep_audio(pcm: bytes, verdict: str, text: str, source: str) -> None:
     """Every utterance the live app hears, kept for benchmarking (owner's call 2026-12-21: keep all, no expiry).
     ~/.cache/nimbus-audio/<ms>.wav (16 kHz mono s16) + index.tsv: file, verdict, source, text. Off the decision thread."""
@@ -483,6 +487,21 @@ class Addressee(StageBase):
             if tts_echo or (foreign_playback and not has_wake):
                 return self._finish(ev, Verdict.IGNORE, min(p, 0.05), "none",
                                     reasons_with(Reason("tts_echo" if tts_echo else "play_corr", "hard", 0.0, "own voice / playback")), feats)
+            # something playing (a video, music): only "Sonic" gets through, no follow-ups (owner 2026-12-21: a video
+            # kept the session open and Nimbus answered "I love you, baby")
+            # A noisy room: speech without the wake word that is not command-like (a TV, a phone, people talking) in
+            # the last minute. Then, like with media playing on this PC, only the wake word gets through.
+            chatter = getattr(self, "_chatter", [])
+            chatter = [t for t in chatter if now - t < 60.0]
+            is_chatter = not has_wake and g("lex.cmd") < 0.5 and not _FOLLOW_ON.match(text.lower())
+            noisy = bool(chatter)
+            if is_chatter:
+                chatter.append(now)
+            self._chatter = chatter
+            if not has_wake and now < until and (g("ctx.media") >= 0.5 or (noisy and is_chatter) or (noisy and len(chatter) >= 2)):
+                return self._finish(ev, Verdict.IGNORE, min(p, 0.05), "none",
+                                    reasons_with(Reason("media_mode", "hard", 0.0,
+                                                        "media playing: say Sonic" if g("ctx.media") >= 0.5 else "noisy room: say Sonic")), feats)
             if has_wake or now < until:
                 self._session_until = now + float(getattr(cfg.addressee, "session_s", SESSION_S))
                 if has_wake and self._wake_only(text, feats):

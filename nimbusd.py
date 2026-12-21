@@ -667,7 +667,9 @@ def _pointer_in(w: dict) -> bool:
         return False
 
 
-LAST_SCROLL: list = [0, 0.0]   # [notches, when] of the last scroll: "keep going" / "more" repeat it
+LAST_SCROLL: list = [0, 0.0]
+OPENS_SOMETHING = re.compile(r"\b(?:open|go\s+to(?!\s+(?:the\s+)?(?:top|bottom|end|start))|switch\s+to|launch|play|search|watch|visit|"
+                             r"show\s+me|navigate|close|new\s+tab)\b", re.I)   # [notches, when] of the last scroll: "keep going" / "more" repeat it
 NON_PREMIERE_WIN = re.compile(r"mozilla|firefox|cabinetwclass", re.I)  # Windows classes that are never Premiere (Firefox, Explorer)
 ANY_BROWSER = re.compile(r"firefox|zen|librewolf|waterfox|floorp|safari|epiphany|falkon|tor.?browser|mullvad", re.I)   # no page bridge, still a browser
 
@@ -10518,6 +10520,14 @@ class Daemon:
         emit("ack", {"run": run, "side": bool(busy)})   # the bar knows Nimbus has it, within milliseconds; side: a request turned away or queued, the live run is not its
         if o.get("text"):
             self.last_request = dict(o)
+        if o.get("text") and self.loops is not None and OPENS_SOMETHING.search(str(o["text"])):
+            # "open YouTube" while the page scrolls by itself: the scroll belonged to the old page (owner 2026-12-21)
+            try:
+                for l in list(self.loops.list()):
+                    if str(getattr(l, "kind", "")).startswith("scroll"):
+                        self.loops.stop(l.id, "you moved on")
+            except Exception:  # noqa: BLE001
+                log_error("stop scroll on a new page")
         if dictation.START_RE.match(str(o.get("text", ""))) or dictation.STOP_RE.match(str(o.get("text", ""))):
             self.dictation_cmd({"action": "start" if dictation.START_RE.match(str(o["text"])) else "stop"})
             self.end_run(run, "done", verified=True)
