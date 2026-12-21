@@ -91,10 +91,6 @@ SESSION_GATE = True     # "Nimbus" opens a session; no addressee guessing (owner
 SESSION_S = 20.0        # seconds a session stays open after the last sentence
 
 
-_FOLLOW_ON = __import__("re").compile(r"^\W*(?:ok(?:ay)?\W+|now\W+)?(?:keep\s+(?:going|scrolling)|more|a\s+(?:bit|little)\s+more|"
-                                     r"again|continue|stop|faster|slower|one\s+more)\b")
-
-
 def _keep_audio(pcm: bytes, verdict: str, text: str, source: str) -> None:
     """Every utterance the live app hears, kept for benchmarking (owner's call 2026-12-21: keep all, no expiry).
     ~/.cache/nimbus-audio/<ms>.wav (16 kHz mono s16) + index.tsv: file, verdict, source, text. Off the decision thread."""
@@ -487,12 +483,6 @@ class Addressee(StageBase):
             if tts_echo or (foreign_playback and not has_wake):
                 return self._finish(ev, Verdict.IGNORE, min(p, 0.05), "none",
                                     reasons_with(Reason("tts_echo" if tts_echo else "play_corr", "hard", 0.0, "own voice / playback")), feats)
-            # media playing (a song, a video): inside a session only command-like sentences count, and nothing else
-            # extends it, so lyrics never run as commands or keep the session open (live 2026-12-21: "Peace.")
-            if not has_wake and now < until and g("ctx.media") >= 0.5 and g("lex.cmd") < 0.5 \
-                    and not _FOLLOW_ON.match(text.lower()):
-                return self._finish(ev, Verdict.IGNORE, min(p, 0.05), "none",
-                                    reasons_with(Reason("media_mode", "hard", 0.0, "media playing, not a command")), feats)
             if has_wake or now < until:
                 self._session_until = now + float(getattr(cfg.addressee, "session_s", SESSION_S))
                 if has_wake and self._wake_only(text, feats):
