@@ -313,6 +313,21 @@ export function register(a) {
     if (el) el.scrollIntoView({ block: "center", behavior: "smooth" });
     return { ok: !!el };
   }, [args.index | 0]), act);
+  // the boxes of what you can see on the page that is a picture, not a control: images, video, canvas, big svg
+  // (the orb rings the thing an answer is about, and snaps to these: nimbusd "spot")
+  registerOp("visual_rects", (args, ctx) => inPage(ctx.tabId, () => {
+    const out = [], W = innerWidth, H = innerHeight;
+    for (const el of document.querySelectorAll("img, video, canvas, svg, picture, [role=img]")) {
+      if (out.length >= 80) break;
+      const r = el.getBoundingClientRect();
+      if (r.width < 40 || r.height < 40 || r.bottom <= 0 || r.right <= 0 || r.top >= H || r.left >= W) continue;
+      const cs = getComputedStyle(el);
+      if (cs.visibility === "hidden" || cs.display === "none" || Number(cs.opacity) < 0.1) continue;
+      out.push({ box: [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)],
+                 kind: el.tagName.toLowerCase(), alt: String(el.getAttribute("alt") || el.getAttribute("aria-label") || "").slice(0, 60) });
+    }
+    return { viewport: [W, H], items: out };
+  }, []), read);
   registerOp("scroll_capture", (args, ctx) => scrollCapture(ctx.tab, args.max_frames || 40), { kind: "read", needsTab: true, frames: false, timeout: 120000 });
   registerOp("tabs_all", () => listAllTabs(), noTab);
   registerOp("tabs_read", (args) => readTabs(args.tabs || [], args.max || 6000), { kind: "read", needsTab: false, frames: false, timeout: 60000 });

@@ -7205,24 +7205,10 @@ class Task:
             except Exception as e:  # noqa: BLE001 - a bad box is only a missing ring
                 return f"could not place the ring: {e}"
             rect = [x0, y0, max(8, x1 - x0), max(8, y1 - y0)]
-            exact = self.web_rect(a) if a.get("n") is not None else None
-            if exact is None and self.win and self.page:   # snap a loose model box to the page element it overlaps most
-                best, best_iou = None, 0.3
-                for e in (self.page.get("elements") or self.page.get("items") or []):
-                    er = self.web_rect({"do": "spot", "n": e.get("n")}) if e.get("n") is not None else None
-                    if not er:
-                        continue
-                    ix = max(0, min(rect[0] + rect[2], er[0] + er[2]) - max(rect[0], er[0]))
-                    iy = max(0, min(rect[1] + rect[3], er[1] + er[3]) - max(rect[1], er[1]))
-                    inter = ix * iy
-                    iou = inter / max(1, rect[2] * rect[3] + er[2] * er[3] - inter)
-                    if iou > best_iou:
-                        best, best_iou = er, iou
-                exact = best
-            log_line(f"spot box={rect} page={'yes' if self.page else 'no'} win={'yes' if self.win else 'no'} "
-                     f"elements={len((self.page or {}).get('elements') or [])} snapped={exact}")
+            exact = self.spot_snap(a, rect)
             if exact:
                 rect = exact
+            log_line(f"spot box={rect} snapped={bool(exact)}")
             emit("spotlight", {"rect": rect, "label": str(a.get("label") or "")[:60],
                                "ms": int(a.get("ms") or 7000)})
             return "ringed it"
@@ -8036,6 +8022,52 @@ class Task:
             host = re.sub(r"^https?://(www\.)?", "", str(a["url"])).split("/")[0]
             return host[:40]
         return ""
+
+    def spot_snap(self, a: dict, rect: list) -> list | None:
+        """The exact box of what a loose model box means: the page element it names (n) or overlaps, a picture on the
+        page (img, video, canvas), or a native app's element (accessibility). None = keep the model's box."""
+        if a.get("n") is not None:
+            if self.ui and not (self.win and self.page):
+                el = self.ui_target(a.get("n"))
+                if el and el.get("box"):
+                    return [round(v) for v in el["box"]]
+            r = self.web_rect(a)
+            if r:
+                return r
+        cands = []
+        if self.win and self.page:
+            for e in (self.page.get("elements") or []):
+                er = self.web_rect({"do": "spot", "n": e.get("n")}) if e.get("n") is not None else None
+                if er:
+                    cands.append(er)
+            try:
+                vr = self.d.bridge.call("visual_rects", timeout=0.6) if self.d.bridge.up else None
+                w, (vw, vh) = self.win, self.page["viewport"]
+                side = max(0, (self.page.get("chrome") or [0, 0])[0])
+                f = w["lsize"][0] / max(1, vw + side)
+                top = w["lat"][1] + w["lsize"][1] - vh * f
+                for it in ((vr or {}).get("items") or []):
+                    b = it["box"]
+                    cands.append([round(w["lat"][0] + b[0] * f), round(top + b[1] * f), round(b[2] * f), round(b[3] * f)])
+            except Exception:  # noqa: BLE001 - an old extension or a slow page: the other candidates still count
+                pass
+        for el in ((self.ui or {}).get("elements") or []):
+            if el.get("box"):
+                cands.append([round(v) for v in el["box"]])
+        best, best_s = None, 0.25
+        ax, ay, aw, ah = rect
+        for c in cands:
+            ix = max(0, min(ax + aw, c[0] + c[2]) - max(ax, c[0]))
+            iy = max(0, min(ay + ah, c[1] + c[3]) - max(ay, c[1]))
+            inter = ix * iy
+            iou = inter / max(1, aw * ah + c[2] * c[3] - inter)
+            # a picture holding the box's centre, of a similar size, counts too (the model's boxes run loose)
+            cx, cy = ax + aw / 2, ay + ah / 2
+            inside = c[0] <= cx <= c[0] + c[2] and c[1] <= cy <= c[1] + c[3] and 0.25 <= (c[2] * c[3]) / max(1, aw * ah) <= 2.5
+            s = max(iou, 0.35 if inside else 0.0)
+            if s > best_s:
+                best, best_s = c, s
+        return best
 
     def web_rect(self, a: dict) -> list | None:
         """The page element a web action works on, as a box in layout points (the same mapping point() uses)."""
