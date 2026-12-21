@@ -1006,6 +1006,13 @@ class Pipeline:
         return self
 
     def _duck(self, on: bool) -> None:
+        """Off the audio/decision threads: pactl calls must never hold up listening."""
+        if on:
+            self._ducked = getattr(self, "_ducked", None) or {"pending": 0}     # marks it at once (no double duck)
+            self._duck_until = self.clock.now() + 8.0
+        threading.Thread(target=self._duck_now, args=(on,), name="nimbus-duck", daemon=True).start()
+
+    def _duck_now(self, on: bool) -> None:
         """Other apps' sound to 10% while the owner talks to Nimbus (after "Sonic", or speaking in a session), only when
         the sound comes out of speakers; it comes back as soon as the sentence ends (owner 2026-12-21), 8 s at most."""
         import subprocess  # noqa: PLC0415
@@ -1023,9 +1030,13 @@ class Pipeline:
                         continue
                     saved[sid] = int(vol.group(1))
                     subprocess.run(["pactl", "set-sink-input-volume", sid, f"{max(3, saved[sid] // 10)}%"], timeout=1)   # 10%
+                if self._ducked is None:            # the sentence already ended while we were turning it down
+                    for sid, v in saved.items():
+                        subprocess.run(["pactl", "set-sink-input-volume", sid, f"{v}%"], timeout=1)
+                    return
                 self._ducked = saved or {"none": 0}
-                self._duck_until = self.clock.now() + 8.0
-                self._legacy_log(f"ducked {len(saved)} stream(s) for the command")
+                if saved:
+                    self._legacy_log(f"ducked {len(saved)} stream(s) while he speaks")
             else:
                 saved, self._ducked = getattr(self, "_ducked", None) or {}, None
                 for sid, v in saved.items():
@@ -1076,7 +1087,11 @@ class Pipeline:
         lp["busy"] = True
         try:
             from .core import Utterance as _Utt   # noqa: PLC0415
-            t = asr.submit(_Utt(-1, 0.0, 0.0, pcm[-12 * BYTES_PER_SECOND:], 0, "auto", {"live_partial": True}, {}),
+            # only the last few seconds: decoding 12 s every 0.3 s over a talking video swamped the decoder and short
+            # commands ("more") were lost behind it (live 2026-12-21: queue_drop)
+            until0 = getattr(self.addressee, "_session_until", 0.0)
+            win = 6 if self.clock.now() < until0 else 3
+            t = asr.submit(_Utt(-1, 0.0, 0.0, pcm[-win * BYTES_PER_SECOND:], 0, "auto", {"live_partial": True}, {}),
                            mode="partial", deadline_s=0.4)
             text = str(getattr(t.result(timeout=0.45), "text", "") or "").strip()
             until = getattr(self.addressee, "_session_until", 0.0)
