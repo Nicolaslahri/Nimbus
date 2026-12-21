@@ -7440,42 +7440,28 @@ class Task:
         raise ValueError(f"unknown action {do!r}")
 
     def scroll_target(self) -> dict | None:
-        """Which window "scroll" means (owner, 2026-12-21: context first): the window Nimbus was scrolling (2 min,
-        renewed by each scroll), else the one it last worked in (2 min), else the window under the mouse pointer
-        (like a real wheel), else the focused one. Naming an app ("scroll up in Claude") goes through the model."""
+        """Which window a plain "scroll" means (owner, 2026-12-21): a browser that is visible on screen (the one used
+        most recently), because that is what he reads while his mouse and focus sit in the app he types in. Only with
+        no browser on screen: the window under the pointer, else the focused one. Naming an app goes to the model."""
         clients = {c["address"]: c for c in hypr("clients") if c.get("mapped")}
-        try:
-            fw = clients.get((hypr("activewindow") or {}).get("address"))
-        except Exception:  # noqa: BLE001
-            fw = None
+        view = hypr_view()
+        shown = {view[0], *view[2]} if view else None
+        visible = [c for c in clients.values() if shown is None or (c.get("workspace") or {}).get("id") in shown]
+        browsers = [c for c in visible if BROWSERS.search(str(c.get("class", ""))) and not c.get("hidden")]
+        if browsers:
+            return min(browsers, key=lambda c: c.get("focusHistoryID", 99))
         try:
             cur = hypr("cursorpos")
             cx, cy = int(cur["x"]), int(cur["y"])
-        except Exception:  # noqa: BLE001
-            cx = cy = None
-        # what Nimbus was just scrolling wins (2 min, renewed by every scroll): the owner reads the page while his
-        # mouse and focus sit elsewhere (live 2026-12-21: scrolls went to the Claude app he was typing in)
-        sw, st = getattr(self.d, "scroll_window", ""), getattr(self.d, "scroll_window_t", 0.0)
-        if sw in clients and time.time() - st < 120:
-            return clients[sw]
-        # Nimbus just worked in the browser (any page op: click, open, search...): scroll the browser, not the window
-        # that happened to be in front when that task ended (live: the Claude app the owner was typing in)
-        if time.time() - getattr(self.d.bridge, "last_page_op", 0.0) < 120:
-            br = [c for c in clients.values() if BROWSERS.search(str(c.get("class", "")))]
-            if br:
-                return min(br, key=lambda c: c.get("focusHistoryID", 99))
-        last = clients.get(self.d.last_window) if time.time() - self.d.last_task_end < 120 else None
-        if last is not None:
-            return last   # where Nimbus just worked
-        if cx is not None:
-            view = hypr_view()
-            shown = {view[0], *view[2]} if view else None
-            under = [c for c in clients.values()
-                     if c["at"][0] <= cx < c["at"][0] + c["size"][0] and c["at"][1] <= cy < c["at"][1] + c["size"][1]
-                     and (shown is None or (c.get("workspace") or {}).get("id") in shown)]
+            under = [c for c in visible if c["at"][0] <= cx < c["at"][0] + c["size"][0] and c["at"][1] <= cy < c["at"][1] + c["size"][1]]
             if under:
                 return min(under, key=lambda c: c.get("focusHistoryID", 99))
-        return fw
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            return clients.get((hypr("activewindow") or {}).get("address"))
+        except Exception:  # noqa: BLE001
+            return None
 
     @staticmethod
     def app_window(target: str, cmd: str) -> dict | None:
