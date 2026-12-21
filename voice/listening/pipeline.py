@@ -916,9 +916,8 @@ class Pipeline:
             if sp:
                 if self._engaged():
                     self.say(speaking=True)
-                if getattr(self.cfg.addressee, "session", False) and self.clock.now() < getattr(self.addressee, "_session_until", 0.0) \
-                        and not getattr(self, "_ducked", None):
-                    self._duck(True)                # talking to Nimbus in a session: the video goes down while he speaks
+                # (no ducking on any speech in a session: the video's own speech pumped the volume, live 2026-12-21;
+                # only "Sonic" in the live words turns the sound down)
             else:
                 self._wake_live = False
                 self.say(speaking=False, level=0)
