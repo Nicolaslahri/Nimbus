@@ -25,7 +25,7 @@ function fixMessage(cmd) {
     }
     if (verb === "tts_set") return { cmd: "tts_set", mode: arg || "off" }
     if (verb === "signin" || verb === "local_scan" || verb === "pair_rotate") return { cmd: verb }
-    if (verb === "restart_daemon") return { cmd: "quit" }     // the host restarts the daemon when it exits
+    if (verb === "restart_daemon") return { cmd: "quit", restart: true }     // the host restarts the daemon when it exits
     return null
 }
 

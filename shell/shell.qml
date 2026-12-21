@@ -454,6 +454,7 @@ ShellRoot {
         function dictate(): void { root.dictateToggle() }
         function dictateTalk(): void { root.dictDown(); root.dictUp() }
         function esc(): void { root.pressEsc() }
+        function quit(): void { root.quitApp() }
         function actions(): void { root.actionsMenu() }
         function ask(text: string): void { root.expanded = true; root.send(text) }
         function prompt(name: string): void { root.expanded = true; root.send("/" + name) }
@@ -662,7 +663,7 @@ ShellRoot {
         command: ["sh", "-c", 'for p in "$NIMBUS_VENV" "$HOME/.local/share/nimbus/venv" "$HOME/AI/caller/.venv"; do [ -n "$p" ] && [ -x "$p/bin/python" ] && exec "$p/bin/python" "$0"; done; exec python3 "$0"', root.shellDir + "/../voice/listen.py"]
         stdout: SplitParser { onRead: data => root.onVoice(data) }
         stderr: SplitParser { onRead: data => {} }
-        onExited: (code, status) => { root.voiceReady = false; root.listening = false; root.transcribing = false; root.loadingModel = false; root.voiceExited(code, status); voiceRestart.start() }
+        onExited: (code, status) => { root.voiceReady = false; root.listening = false; root.transcribing = false; root.loadingModel = false; root.voiceExited(code, status); if (!root.quitting) voiceRestart.start() }
         onRunningChanged: if (running) { root.loadingModel = true; modelLoadClear.restart() }
     }
     // The speech process is started again 3 s after it stops, and the notice appears with that restart, so a quick
@@ -810,7 +811,7 @@ ShellRoot {
             restartClient.restart()
         }
     }
-    Timer { id: restartClient; interval: 1500; onTriggered: client.running = true }
+    Timer { id: restartClient; interval: 1500; onTriggered: if (!root.quitting) client.running = true }
     property bool bridgeUp: false
     property string bridgeError: ""   // why the bridge could not listen (port in use ...), from event bridge; "" while fine
     property var updateStatus: ({})   // event update_status: installed version, branch, update found, last check (Settings > System)
@@ -1493,7 +1494,18 @@ ShellRoot {
         toClient({ cmd: "model", model: id })
     }
     function setStepMode(on) { root.stepMode = on; toClient({ cmd: "step_mode", on: on }) }
+    property bool quitting: false
+    // "Quit Nimbus": stop the daemon and the voice process, then the shell itself (the daemon alone was restarted
+    // by restartClient 1.5 s later, so the button looked dead)
+    function quitApp() {
+        root.quitting = true
+        try { client.write(JSON.stringify({ cmd: "quit" }) + "\n") } catch (e) {}
+        voice.running = false
+        quitTimer.start()
+    }
+    Timer { id: quitTimer; interval: 400; onTriggered: Qt.quit() }
     function toClient(message) {
+        if (message && message.cmd === "quit" && !message.restart) { root.quitApp(); return }
         if (message && message.cmd === "fix" && root.runFix(message.id)) return   // handled here, nothing to tell the daemon
         client.write(JSON.stringify(message) + "\n")
     }
