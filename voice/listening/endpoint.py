@@ -399,7 +399,7 @@ class Endpoint(StageBase):
                  partial_fn: Optional[Callable[[bytes], str]] = None, phase=None,
                  id_fn: Optional[Callable[[], int]] = None, sync: Optional[bool] = None,
                  barge_enabled: bool = True, barge_burst_ms: int = 80,
-                 eval_after_ms: int = 150, eval_wait_ms: int = 150, short_ms: int = 300,
+                 eval_after_ms: int = 250, eval_wait_ms: int = 150, short_ms: int = 400,
                  cand_gap_ms: int = 300, resume_frames: int = 2, gap_max_s: float = 2.0,
                  stall_s: float = 1.5, turn_hang_s: float = 2.0, turn_disable_s: float = 30.0):
         super().__init__(ctx)

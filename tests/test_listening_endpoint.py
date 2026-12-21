@@ -428,17 +428,17 @@ class FastStop(unittest.TestCase):
 
     def test_barge_word_shortens_to_400(self):
         sil, u = self.sil(FakeTurn(0.3), "stop")
-        self.assertAlmostEqual(sil, 0.3, delta=0.03)
+        self.assertAlmostEqual(sil, 0.4, delta=0.03)
         self.assertEqual(u.feats["barge.word"], 1.0)
 
     def test_hindi_and_devanagari_barge_words(self):
         for w in ("ruko", "bas karo", "रुको", "Nimbus, stop!"):
             sil, _ = self.sil(FakeTurn(0.3), w)
-            self.assertAlmostEqual(sil, 0.3, delta=0.03, msg=w)
+            self.assertAlmostEqual(sil, 0.4, delta=0.03, msg=w)
 
     def test_complete_short_command_with_high_p(self):
         sil, _ = self.sil(FakeTurn(0.9), "turn off the lights")
-        self.assertAlmostEqual(sil, 0.3, delta=0.03)
+        self.assertAlmostEqual(sil, 0.4, delta=0.03)
 
     def test_short_command_but_low_p_keeps_default(self):
         sil, _ = self.sil(FakeTurn(0.7), "turn off the lights")
@@ -462,7 +462,7 @@ class FastStop(unittest.TestCase):
         ep.start(ctx)
         for f, v in FakeVad([("s", 0.6), ("q", 2.0)]):
             if ep.feed(f, v):
-                self.assertAlmostEqual(ep_frames(f, 0.6), 0.3, delta=0.03)
+                self.assertAlmostEqual(ep_frames(f, 0.6), 0.4, delta=0.03)
                 return
         self.fail()
 
