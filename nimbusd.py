@@ -668,6 +668,15 @@ def _pointer_in(w: dict) -> bool:
 
 
 LAST_SCROLL: list = [0, 0.0]
+_NUM_WORDS = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
+              "ten": 10, "fifteen": 15, "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "half": 0.5}
+def _num(s: str) -> float:  # noqa: E302
+    return float(_NUM_WORDS.get(s.strip(), s.strip()))
+_SEEK_BY = re.compile(r"^(?:(?:ok(?:ay)?|now|just)\s+)?(fast\s*forward|skip(?:\s+ahead)?|forward|jump\s+ahead|rewind|go\s+back|back|jump\s+back)"
+                      r"(?:\s+(?:this|the)\s+(?:video|short|song))?(?:\s+(?:by\s+)?(\d+|a|an|one|two|three|four|five|ten|fifteen|twenty|thirty|"
+                      r"forty|fifty|sixty|half(?:\s+a)?)\s*(s|secs?|seconds?|mins?|minutes?))?$")
+_SEEK_TO = re.compile(r"^(?:(?:ok(?:ay)?|now|just)\s+)?(?:skip|jump|go|seek|fast\s*forward)\s+to\s+(?:(\d+):(\d\d)|(\d+|a|an|one|two|three|four|five|"
+                      r"ten|fifteen|twenty|thirty|half(?:\s+a)?)\s*(s|secs?|seconds?|mins?|minutes?))(?:\s+mark)?$")
 OPENS_SOMETHING = re.compile(r"\b(?:open|go\s+to(?!\s+(?:the\s+)?(?:top|bottom|end|start))|switch\s+to|launch|play|search|watch|visit|"
                              r"show\s+me|navigate|close|new\s+tab)\b", re.I)   # [notches, when] of the last scroll: "keep going" / "more" repeat it
 NON_PREMIERE_WIN = re.compile(r"mozilla|firefox|cabinetwclass", re.I)  # Windows classes that are never Premiere (Firefox, Explorer)
@@ -2197,6 +2206,20 @@ def _fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str =
         if re.search(r"\b(?:bit|little)\b", low):
             n = 3 if n > 0 else -3
         return f"Scroll {'down' if n > 0 else 'up'}", [{"do": "wheel", "notches": n}]
+    # video seeking, instant (live: "fast forward this video" / "skip to one minute" took ~2 s through the model)
+    m = _SEEK_BY.match(low)
+    if m and (m.group(2) or re.match(r"(fast|rewind|jump|forward)", m.group(1))) and not re.search(r"\bsong\b", low):
+        n = _num(m.group(2).replace(" a", "")) if m.group(2) else 10
+        n = n * 60 if m.group(3) and m.group(3).startswith("m") else n
+        sign = -1 if re.match(r"(rewind|go\s+back|back|jump\s+back)", m.group(1)) else 1
+        return (f"Forward {int(n)} s" if sign > 0 else f"Back {int(n)} s"), [{"do": "video", "action": "seek", "value": sign * n}]
+    m = _SEEK_TO.match(low)
+    if m:
+        if m.group(1):
+            at = int(m.group(1)) * 60 + int(m.group(2))
+        else:
+            at = _num(m.group(3).replace(" a", "")) * (60 if m.group(4).startswith("m") else 1)
+        return f"To {int(at) // 60}:{int(at) % 60:02d}", [{"do": "video", "action": "seek_to", "value": at}]
     m = re.match(r"^(?:(?:ok(?:ay)?|now|and|just)\s+)?(up|down)(?:\s+(?:a\s+)?(lot|little|bit))?(?:\s+please)?$", low)
     if m:   # bare "up" / "down": the scroll words said on their own (owner 2026-12-21: they must be instant)
         amt = {"lot": 15, "little": 3, "bit": 3}.get(m.group(2) or "", 6)

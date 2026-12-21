@@ -41,10 +41,17 @@
       return u.searchParams.get("v") || (u.pathname.match(/^\/(?:shorts|embed|live)\/([\w-]{6,})/) || [])[1] || "";
     } catch (e) { return ""; }
   };
+  // The video the user is watching: on Shorts the old watch-page player stays in the page, hidden, and was picked
+  // first (live 2026-12-21: "fast forward" moved an invisible video). Visible and playing wins, then visible, then the old picks.
   const mainVideo = () => {
+    const area = (a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight;
+    const shown = deepAll("video", document, 30).filter((x) => x.clientWidth > 80 && x.clientHeight > 80 && visible(x));
+    const playing = shown.filter((x) => !x.paused);
+    if (playing.length) return playing.sort(area)[0];
+    if (/^\/shorts\//.test(location.pathname) && shown.length) return shown.sort(area)[0];
     const v = pick(SEL.mainVideo);
-    if (v) return v;
-    return deepAll("video", document, 20).sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight)[0] || null;
+    if (v && (visible(v) || !shown.length)) return v;
+    return shown.sort(area)[0] || v || null;
   };
   const adShowing = () => { const p = pick(SEL.player); return !!(p && p.classList.contains("ad-showing")); };
   const firstVisible = (sels) => { for (const s of sels) { for (const e of document.querySelectorAll(s)) if (visible(e)) return e; } return null; };
