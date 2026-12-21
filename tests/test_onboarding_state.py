@@ -223,18 +223,21 @@ class Flow(unittest.TestCase):
         o, s = steps.resolve(checks(), s, now_ms=100)                       # everything fine: mic recorded ok
         self.assertEqual(s["steps"]["mic"]["status"], "ok")
         o, s = steps.resolve(checks(mic=chk("fail", "Microphone is busy")), s, now_ms=200)   # an update broke it
+        self.assertEqual(o["repair"], [])                                   # not yet: a restart must not raise it
+        o, s = steps.resolve(checks(mic=chk("fail", "Microphone is busy")), s, now_ms=60_200)  # still broken a minute on
         self.assertEqual([r["id"] for r in o["repair"]], ["mic"])
         self.assertEqual(o["repair"][0]["detail"], "Microphone is busy")
         self.assertEqual(o["repair"][0]["since"], 200)
         self.assertEqual(by_id(o)["mic"]["status"], "fail")
         self.assertNotEqual(o["current"], "mic")                            # a repair card, never a wizard replay
-        o, s = steps.resolve(checks(mic=chk("fail")), s, now_ms=300)
+        o, s = steps.resolve(checks(mic=chk("fail")), s, now_ms=60_300)
         self.assertEqual(o["repair"][0]["since"], 200)                      # stable while it stays broken
         steps.apply_op(s, "dismiss_repair", "mic", 400)
         o, s = steps.resolve(checks(mic=chk("fail")), s)
         self.assertEqual(o["repair"], [])                                   # dismissed
         o, s = steps.resolve(checks(), s)                                   # healed
         o, s = steps.resolve(checks(mic=chk("fail")), s, now_ms=500)
+        o, s = steps.resolve(checks(mic=chk("fail")), s, now_ms=60_500)
         self.assertEqual([r["id"] for r in o["repair"]], ["mic"])           # breaks again: a fresh repair
 
     def test_unloaded_part_after_update_is_not_a_repair(self):
@@ -612,7 +615,8 @@ def build_fixture():
     steps.apply_op(s, "skip", "mic", 5)
     add("skipped_mic", checks(mic=chk("todo")), s, "Mic skipped; stays skipped.")
     done = steps.resolve(checks(), st(phase="done"), now_ms=1)[1]
-    o, _ = steps.resolve(checks(mic=chk("fail", "Microphone is busy: another app is using it")), done, now_ms=2_000)
+    _, s2 = steps.resolve(checks(mic=chk("fail", "Microphone is busy: another app is using it")), done, now_ms=2_000)
+    o, _ = steps.resolve(checks(mic=chk("fail", "Microphone is busy: another app is using it")), s2, now_ms=62_000)   # still broken a minute later
     out["repair_mic"] = {"note": "Set up before; an update left the mic busy.", "onboarding": o}
     o, _ = steps.resolve(checks(), state.migrate_existing(True, True, now_ms=1), now_ms=1_000)
     out["migrated_existing_user"] = {"note": "Existing user: no wizard, one try card.", "onboarding": o}

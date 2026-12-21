@@ -61,6 +61,9 @@ def _aggregate(step: dict, checks: dict, pers: dict) -> tuple[str, str, bool]:
     return worst, msg, repairable
 
 
+REPAIR_AFTER_MS = 60_000
+
+
 def resolve(checks: dict, state: dict, flow: list | None = None, now_ms: int | None = None) -> tuple[dict, dict]:
     """(onboarding object, state to persist). `state` is not modified."""
     flow = flow or FLOW
@@ -93,7 +96,9 @@ def resolve(checks: dict, state: dict, flow: list | None = None, now_ms: int | N
             status = agg
             if step["checks"] and ent.get("status") == "ok" and repairable:
                 ent.setdefault("repairSince", now)
-                if not ent.get("repairDismissedAt"):
+                # only a failure that lasts: the listener restarting for a minute is not "it stopped working after the
+                # update" (live 2026-12-21: the microphone alert while the mic worked)
+                if not ent.get("repairDismissedAt") and now - ent["repairSince"] >= REPAIR_AFTER_MS:
                     repair.append({"id": sid, "since": ent["repairSince"], "detail": msg})
         replay = ent.get("status") == "ok" and status != "ok"  # was fine once: Setup shows it, the wizard does not
         applies = True

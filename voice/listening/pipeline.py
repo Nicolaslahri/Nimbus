@@ -142,6 +142,9 @@ def _factory_for(name: str) -> Optional[Callable]:
     return None
 
 
+_DUCK_FILE = os.path.expanduser("~/.cache/nimbus-duck.json")   # what the ducking turned down, until it is put back
+
+
 def _sibling(name: str):
     """Late-bound import of a sibling module (the wiring module is the only one allowed to
     know them; done dynamically so a broken sibling only disables its own feature)."""
@@ -979,6 +982,8 @@ class Pipeline:
         if self._started:
             return self
         self._started = True
+        if not self.sync:
+            _safe(Pipeline.undo_leftover_duck)
         self._start_stage("protocol", self.protocol)
         self.say(status="loading")
         if not self.sync:
@@ -1012,6 +1017,21 @@ class Pipeline:
             self._boot()
         return self
 
+    @staticmethod
+    def undo_leftover_duck() -> None:
+        """A listener stopped while the other sound was turned down (live 2026-12-21: Chrome stuck at 10%, "my speakers
+        stopped working"): put those streams back at start."""
+        import subprocess  # noqa: PLC0415
+        try:
+            with open(_DUCK_FILE, encoding="utf-8") as fh:
+                saved = json.load(fh)
+            os.remove(_DUCK_FILE)
+        except (OSError, ValueError):
+            return
+        for sid, v in (saved or {}).items():
+            if str(sid).isdigit():
+                subprocess.run(["pactl", "set-sink-input-volume", str(sid), f"{int(v)}%"], timeout=1, capture_output=True)
+
     def _duck(self, on: bool) -> None:
         """Off the audio/decision threads: pactl calls must never hold up listening."""
         if on:
@@ -1042,13 +1062,22 @@ class Pipeline:
                         subprocess.run(["pactl", "set-sink-input-volume", sid, f"{v}%"], timeout=1)
                     return
                 self._ducked = saved or {"none": 0}
-                if saved:
+                if saved:                           # written down: a listener stopped mid-duck restores it at start
+                    try:
+                        with open(_DUCK_FILE, "w", encoding="utf-8") as fh:
+                            json.dump(saved, fh)
+                    except OSError:
+                        pass
                     self._legacy_log(f"ducked {len(saved)} stream(s) while he speaks")
             else:
                 saved, self._ducked = getattr(self, "_ducked", None) or {}, None
                 for sid, v in saved.items():
                     if sid.isdigit():
                         subprocess.run(["pactl", "set-sink-input-volume", sid, f"{v}%"], timeout=1)
+                try:
+                    os.remove(_DUCK_FILE)
+                except OSError:
+                    pass
         except Exception:  # noqa: BLE001 - ducking is a nicety
             self._count("duck_error")
 
