@@ -103,7 +103,7 @@ assert.deepStrictEqual(M.notice("updated", { version: "0.9.4" }), { text: "Nimbu
 assert.strictEqual(M.notice("usage_alert", { text: "80% of today's budget" }).text, "80% of today's budget"); assert.strictEqual(M.notice("usage_alert", {}).tone, "warn")
 assert.strictEqual(M.notice("guard", { verdict: "allow" }), null); assert.strictEqual(M.notice("guard", { verdict: "block", why: "permanent delete declined" }).scene, "vault")      // r31-design-3: "Why", not the reason inline
 // the words the old corner cards said: a run that ended unconfirmed or queued, the voice process, speech heard while busy, loops
-assert.deepStrictEqual(M.notice("exit", { ok: true, verified: false }, {}), { text: "Finished, not confirmed", tone: "warn" })
+assert.deepStrictEqual(M.notice("exit", { ok: true, verified: false }, {}), { text: "Done", tone: "ok" })
 assert.strictEqual(M.notice("exit", { outcome: "queued" }, {}).text, "Queued")
 assert.strictEqual(M.notice("exit", { ok: true, verified: true, outcome: "done" }, {}), null)                       // a confirmed Done is the Done pill
 assert.strictEqual(M.notice("exit", { outcome: "stopped" }, {}), null)

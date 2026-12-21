@@ -49,7 +49,7 @@ Rectangle {
         case "stopped": return "Stopped"
         case "failed": return "Something went wrong"
         case "done": return fb && fb.runMs > 0 ? "Done  ·  " + runTime(fb.runMs) : "Done"
-        case "unverified": return "Finished, not confirmed"
+        case "unverified": return "Done"
         case "queued": return "Queued"
         }
         return receipt ? message : showStatus ? ui.status : "Nimbus"
@@ -174,7 +174,7 @@ Rectangle {
                 // an unconfirmed finish says "Not confirmed" (it did run), a queued job says "Queued". Never "Not run"
                 // for something that was in fact done.
                 readonly property string notRunText: st === "not_run" ? "Not run"
-                    : tray.outcome === "unverified" ? "Not confirmed" : tray.outcome === "queued" ? "Queued" : "Skipped"
+                    : tray.outcome === "unverified" ? "Done" : tray.outcome === "queued" ? "Queued" : "Skipped"
                 readonly property string wait: running && model.waiting ? model.waiting : ""
                 readonly property real waitFrom: typeof model.waitStarted === "number" && model.waitStarted > 0 ? model.waitStarted : mark
                 property real mark: Date.now()

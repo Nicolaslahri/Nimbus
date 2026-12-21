@@ -51,7 +51,7 @@ Item {
     readonly property string unit: remainMs >= 60000 ? Math.ceil(remainMs / 60000) + " min" : Math.max(1, Math.ceil(remainMs / 1000)) + " s"
     readonly property color tone: kind === "queued" ? ui.violet : kind === "unverified" || kind === "notdone" ? ui.dim : ui.cyan
     readonly property string headline: ({
-        done: "Done", unverified: "Finished, not confirmed", queued: "Queued",
+        done: "Done", unverified: "Done", queued: "Queued",
         stopped: "Stopped", notdone: "Not finished"
     })[kind] || ""
     readonly property bool hovered: hover.hovered

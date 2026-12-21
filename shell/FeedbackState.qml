@@ -86,7 +86,7 @@ QtObject {
         case "stopped": return "Stopped"
         case "failed": return "Something went wrong"
         case "finished-verified": return "Done" + (doneMs > 0 ? "  ·  " + (doneMs / 1000).toFixed(1) + " s" : "")
-        case "finished-unverified": return "Finished, not confirmed"
+        case "finished-unverified": return "Done"
         case "queued": return "Queued"
         default: return ""
         }

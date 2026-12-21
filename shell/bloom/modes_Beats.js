@@ -276,7 +276,7 @@ function notice(ev, d, ui) {
     case "backonline": return { text: "Back online", tone: "ok" }
     case "exit": {      // what the change receipt said when the run ended without a confirmed Done (a failure card, or a stop, has its own pill)
         var oc = str(d.outcome) || (d.ok ? (d.verified === true ? "done" : "unverified") : "failed")
-        if (oc === "unverified" || (oc === "done" && d.verified !== true)) return { text: "Finished, not confirmed", tone: "warn" }
+        if (oc === "unverified" || (oc === "done" && d.verified !== true)) return { text: "Done", tone: "ok" }   // owner: no "not confirmed" nag; it ran
         if (oc === "queued") return { text: "Queued", tone: "" }
         if ((oc === "failed" || oc === "timeout") && ui && !str(ui.errorText) && !ui.failData) return { text: "Not finished", tone: "warn" }
         return null

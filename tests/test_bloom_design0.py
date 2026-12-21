@@ -252,7 +252,7 @@ class InTheShell(unittest.TestCase):
         h.exec(ST + ".modesObj.advance()")
         h.event("exit", {"ok": True, "verified": False})
         self.settle(6)
-        self.assertEqual(h.run(ST + ".modesObj.current.text"), "Finished, not confirmed")
+        self.assertEqual(h.run(ST + ".modesObj.current.text"), "Done")
         # none of the old cards is up: the extra window has nothing to show
         self.assertEqual(h.run("root.extraHit.length"), 0)
 
