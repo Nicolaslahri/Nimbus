@@ -142,7 +142,8 @@ class SayStream:
     returns the part that can be spoken now (every sentence that is complete so far), or None when that did not
     grow. `text` is everything decoded so far; `closed` is True once the string's closing quote has arrived."""
 
-    def __init__(self) -> None:
+    def __init__(self, keys: tuple = ("say", "answer")) -> None:
+        self._key = re.compile(r'"(?:' + "|".join(re.escape(k) for k in keys) + r')"\s*:\s*"')
         self.buf = ""
         self.i = -1          # scan position inside the string; -1 until its opening quote has been seen
         self.text = ""
@@ -154,7 +155,7 @@ class SayStream:
             return None
         self.buf += piece
         if self.i < 0:
-            m = _SAY_KEY.search(self.buf)
+            m = self._key.search(self.buf)
             if not m:
                 return None
             self.i = m.end()

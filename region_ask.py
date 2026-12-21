@@ -526,12 +526,24 @@ class Engine:
     # ---- describe my screen
     def describe_screen(self) -> None:
         t0 = time.time()
+        said_box = [""]
         self.emit("status", "Looking at your screen…")
         try:
             content = [{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": self.screen_b64()}},
                        {"type": "text", "text": json.dumps({"question": "Describe my screen.",
                                                             "time": time.strftime("%A %d %B %Y, %H:%M")})}]
-            r = self.ask(DESCRIBE_PROMPT, content)
+            from vision_answer import SayStream   # noqa: PLC0415
+            stream = SayStream(("summary",))
+
+            def partial(piece: str) -> None:      # say the summary sentence by sentence while the rest is written
+                part = stream.feed(piece)
+                if part and part != said_box[0]:
+                    said_box[0] = part
+                    self.emit("say", part)
+            try:
+                r = self.ask(DESCRIBE_PROMPT, content, on_partial=partial)
+            except TypeError:                     # an ask without streaming (tests, other hosts)
+                r = self.ask(DESCRIBE_PROMPT, content)
         except Exception as e:  # noqa: BLE001
             self.emit("say", "I could not look at the screen.")
             self.emit("exit", {"outcome": "failed", "verified": False, "ok": False, "error": str(e)})
@@ -544,7 +556,8 @@ class Engine:
         self.s.answer = spoken
         self.emit("card", {"type": "notes", "title": "Your screen", "items": [
             (f"{i['title']}: {i['detail']}" if i["title"] else i["detail"]) for i in items] or [spoken]})
-        self.emit("say", spoken)
+        if spoken != said_box[0]:
+            self.emit("say", spoken)
         self.emit("exit", {"outcome": "done", "verified": None, "ok": True, "ms": round((time.time() - t0) * 1000)})
 
     # ---- chips
