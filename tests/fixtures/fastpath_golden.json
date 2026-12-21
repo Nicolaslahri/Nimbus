@@ -1195,6 +1195,7 @@
    "Close this tab",
    [
     {
+     "browser": true,
      "do": "key",
      "keys": "ctrl+w"
     }
@@ -1204,6 +1205,7 @@
    "Close this tab",
    [
     {
+     "browser": true,
      "do": "key",
      "keys": "ctrl+w"
     }
@@ -1880,6 +1882,7 @@
    "Go back",
    [
     {
+     "browser": true,
      "do": "key",
      "keys": "alt+left"
     }
@@ -1889,6 +1892,7 @@
    "Go back",
    [
     {
+     "browser": true,
      "do": "key",
      "keys": "alt+left"
     }
@@ -2931,6 +2935,7 @@
    "New tab",
    [
     {
+     "browser": true,
      "do": "key",
      "keys": "ctrl+t"
     }
@@ -2940,6 +2945,7 @@
    "New tab",
    [
     {
+     "browser": true,
      "do": "key",
      "keys": "ctrl+t"
     }
@@ -4026,6 +4032,7 @@
    "Reload the page",
    [
     {
+     "browser": true,
      "do": "key",
      "keys": "f5"
     }
@@ -4035,6 +4042,7 @@
    "Reload the page",
    [
     {
+     "browser": true,
      "do": "key",
      "keys": "f5"
     }
@@ -4372,6 +4380,7 @@
    "Reopen closed tab",
    [
     {
+     "browser": true,
      "do": "key",
      "keys": "ctrl+shift+t"
     }
@@ -4381,6 +4390,7 @@
    "Reopen closed tab",
    [
     {
+     "browser": true,
      "do": "key",
      "keys": "ctrl+shift+t"
     }
@@ -7002,6 +7012,7 @@
    "Zoom in",
    [
     {
+     "browser": true,
      "do": "key",
      "keys": "ctrl+plus"
     }
@@ -7011,6 +7022,7 @@
    "Zoom in",
    [
     {
+     "browser": true,
      "do": "key",
      "keys": "ctrl+plus"
     }

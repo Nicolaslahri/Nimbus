@@ -2229,7 +2229,11 @@ def _fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str =
         if re.fullmatch(pat, low):
             if not k:
                 return "Closing the window", [{"do": "close_window"}]
-            return t.capitalize(), [{"do": "key", "keys": k}]
+            # tab / page keys belong to the browser even when another window (the Claude app) is in front
+            # (live 2026-12-21: "close this tab" pressed Ctrl+W in the Claude app and closed one of its tabs)
+            browserish = k in ("ctrl+t", "ctrl+w", "ctrl+shift+t", "ctrl+tab", "ctrl+shift+tab", "alt+left", "alt+right",
+                               "f5", "ctrl+plus", "ctrl+minus", "ctrl+0")
+            return t.capitalize(), [{"do": "key", "keys": k, **({"browser": True} if browserish else {})}]
     return None
 
 
@@ -7260,6 +7264,18 @@ class Task:
             self.probe_window()
             h.type(str(a.get("text", "")))
             return "ok"
+        if do == "key" and a.get("browser"):
+            front = (hypr("activewindow") or {}) if not WIN else {}
+            if not WIN and not BROWSERS.search(str(front.get("class", ""))):
+                b = self.scroll_target()            # the browser on screen (scroll_target prefers it)
+                if b and BROWSERS.search(str(b.get("class", ""))):
+                    if a.get("keys") == "ctrl+w" and br.up:
+                        br.call("close_tab")        # the browser's own tab, no focus change
+                        return "closed the browser tab"
+                    dispatch(f'hl.dsp.focus({{window="address:{b["address"]}"}})')
+                    time.sleep(0.08)
+                elif b is None or not BROWSERS.search(str(b.get("class", ""))):
+                    pass                            # no browser on screen: the keys go to the app in front, as before
         if do == "key":
             desktop.focus_target_window()  # keys meant for the app on screen must not land in Nimbus's own bar
             in_browser = any(w["focused"] and BROWSERS.search(w["app"]) for w in windows)  # ctrl+n is "new file" elsewhere
