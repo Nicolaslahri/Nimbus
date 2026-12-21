@@ -232,7 +232,7 @@ Describe it for someone who cannot see it, to be read out loud: plain words, no 
 Reply with ONE JSON object: {"summary": "one or two sentences: what is on the screen and which app is in front", \
 "sections": [{"title": "short name of a part of the screen", "detail": "one sentence"}], \
 "attention": ["anything that needs the user's attention: an error, a dialog, a notification, a deadline"]}
-At most 5 sections and 3 attention items; leave the lists empty when there is nothing."""
+Be brief, it is spoken: the summary is at most two short sentences; at most 2 sections of at most 12 words each, only when they add something; at most 2 attention items; leave the lists empty when there is nothing."""
 
 _INTENT_HINT = {
     "identify": "What is in this image? Name it and say what it is for.",
