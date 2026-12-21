@@ -2411,6 +2411,17 @@ def build(cfg: Optional[Config] = None, clock: Optional[Clock] = None, source: A
         asr_obj = over.get("asr_pool") if "asr_pool" in over else make("asr_pool")
     if asr_obj is not None and callable(getattr(asr_obj, "start", None)):
         stages["asr_pool"] = asr_obj
+    # The endpoint's turn check gets a quick transcript of the pause so far, so a short complete command ("volume up")
+    # closes at short_ms (400 ms) instead of waiting the full silence (measured live 2026-12-21: always 600-620 ms).
+    ep = stages.get("endpoint")
+    if ep is not None and asr_obj is not None and getattr(ep, "partial_fn", None) is None and callable(getattr(asr_obj, "submit", None)):
+        from .core import Utterance as _Utt   # noqa: PLC0415
+
+        def _partial_text(pcm: bytes, _asr=asr_obj) -> str:
+            t = _asr.submit(_Utt(-1, 0.0, 0.0, pcm, 0, "auto", {"endpoint_partial": True}, {}), mode="partial", deadline_s=0.35)
+            tr = t.result(timeout=0.4)
+            return str(getattr(tr, "text", "") or "")
+        ep.partial_fn = _partial_text
     for n in ("hallucination", "lexical", "followup"):
         stages[n] = make(n)
     stages["context"] = make("context", probe=be.get("probe"))
