@@ -47,6 +47,8 @@ Stage contracts (all duck typed; every missing or broken stage degrades, see
 """
 from __future__ import annotations
 
+import re
+
 import collections
 import faulthandler
 import importlib
@@ -977,6 +979,10 @@ class Pipeline:
             self._spawn_decision_thread()
             self._watchdog = TickThread(self._watchdog_tick, 0.25, "nimbus-watchdog")
             self._watchdog.start()
+            if getattr(self.cfg.addressee, "session", False):   # live words on the orb while the owner talks to Nimbus
+                self._lp = {"busy": False, "last": ""}
+                self._live_partials = TickThread(self._live_partial_tick, 0.45, "nimbus-live-partial")
+                self._live_partials.start()
             if self.supervisor is not None:
                 _safe(self.supervisor.start)
             self._boot_thread = threading.Thread(target=self._boot, name="nimbus-boot", daemon=True)
@@ -984,6 +990,35 @@ class Pipeline:
         else:
             self._boot()
         return self
+
+    def _live_partial_tick(self) -> None:
+        """While speech is going on, show what has been heard so far (the owner: "instant feedback in text what its
+        hearing"). Only inside a session, or once the wake word is heard: a room or a video never shows up."""
+        ep, asr = self.stages.get("endpoint"), self.stages.get("asr_pool")
+        lp = getattr(self, "_lp", None)
+        if ep is None or asr is None or lp is None or lp["busy"]:
+            return
+        if getattr(ep, "_state", 0) != 2:          # not inside speech
+            lp["last"] = ""
+            return
+        pcm = b"".join(f.pcm for f in list(getattr(ep, "_act", []) or []))
+        if len(pcm) < BYTES_PER_SECOND // 2:      # wait for half a second of speech
+            return
+        lp["busy"] = True
+        try:
+            from .core import Utterance as _Utt   # noqa: PLC0415
+            t = asr.submit(_Utt(-1, 0.0, 0.0, pcm[-12 * BYTES_PER_SECOND:], 0, "auto", {"live_partial": True}, {}),
+                           mode="partial", deadline_s=0.4)
+            text = str(getattr(t.result(timeout=0.45), "text", "") or "").strip()
+            until = getattr(self.addressee, "_session_until", 0.0)
+            in_session = self.clock.now() < until
+            if text and text != lp["last"] and (in_session or re.search(r"\bnimbus\b", text, re.I)):
+                lp["last"] = text
+                self.say(partial=text)
+        except Exception:  # noqa: BLE001 - live words are a nicety; the final transcript is what counts
+            self._count("live_partial_error")
+        finally:
+            lp["busy"] = False
 
     def _start_stage(self, name: str, st: Any) -> None:
         if st is None:
@@ -2541,6 +2576,7 @@ def main(argv: Optional[list] = None) -> int:
         cfg = _sibling("config").load()
     except Exception:
         cfg = Config()
+    cfg.addressee.session = True   # the app: "Nimbus" opens a 20 s session, no guessing (owner's decision 2026-12-21)
     pl = build(cfg, auto=False, out=real_out)
     pl._hang_file = hang
 

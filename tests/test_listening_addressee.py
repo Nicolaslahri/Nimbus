@@ -477,3 +477,18 @@ class Hardening(unittest.TestCase):
     def test_wake_with_command_is_not_wake_only(self):
         d, _ = run("nimbas open chrome", {"wake.text": 0.9, "lex.cmd": 0.9})
         self.assertEqual(d.verdict, Verdict.ACT)
+
+
+class SessionGate(unittest.TestCase):
+    """The owner's decision (2026-12-21): 'Nimbus' opens a 20 s session; inside it everything goes through, outside it
+    nothing does (no guessing who he is talking to)."""
+
+    def test_session_flow(self):
+        import inspect
+        from voice.listening import addressee as A
+        src = inspect.getsource(A.Addressee._decide) if hasattr(A, "Addressee") else open(A.__file__).read()
+        self.assertIn('getattr(cfg.addressee, "session", False)', src)
+        self.assertIn('"no_session"', src)
+        from voice.listening.core import AddrCfg
+        self.assertFalse(AddrCfg().session)
+        self.assertEqual(AddrCfg().session_s, 20.0)

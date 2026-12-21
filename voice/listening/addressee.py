@@ -87,6 +87,10 @@ WAKE_FILLER = frozenset({
 _WAKE_STEMS = ("nim", "limb", "निम", "निं")
 
 
+SESSION_GATE = True     # "Nimbus" opens a session; no addressee guessing (owner's decision 2026-12-21)
+SESSION_S = 20.0        # seconds a session stays open after the last sentence
+
+
 def _wakeish(w: str) -> bool:
     """A word that is the wake word or a plausible mishearing of it."""
     if w in WAKE_FILLER or w.startswith(_WAKE_STEMS):
@@ -448,6 +452,29 @@ class Addressee(StageBase):
             return self._finish(ev, Verdict.IGNORE, min(p, 0.05), "none",
                                 reasons_with(Reason("spk_low", "hard", 0.0, f"sim {spk:.2f}, listening to the owner only")),
                                 feats)
+        # ---- session (the owner's decision, 2026-12-21): no guessing whether he is talking to Nimbus. "Nimbus" opens a
+        # SESSION_S session; inside it every sentence goes through (each one extends it). Outside a session only the
+        # wake word (or push-to-talk / the stop word above) gets through, so a video or a room never gives commands.
+        if getattr(cfg.addressee, "session", False):
+            now = self._clock.now() if self._clock is not None else ev.utt.t1
+            until = getattr(self, "_session_until", 0.0)
+            if tts_echo or (foreign_playback and not has_wake):
+                return self._finish(ev, Verdict.IGNORE, min(p, 0.05), "none",
+                                    reasons_with(Reason("tts_echo" if tts_echo else "play_corr", "hard", 0.0, "own voice / playback")), feats)
+            if has_wake or now < until:
+                self._session_until = now + float(getattr(cfg.addressee, "session_s", SESSION_S))
+                if has_wake and self._wake_only(text, feats):
+                    return self._finish(ev, Verdict.WAKE_ONLY, max(p, cfg.addressee.act), "wake",
+                                        reasons_with(Reason("wake_text", "hard", 0.0, "session opened")), feats)
+                if hall >= 0.9 and not has_wake:   # Whisper inventing words in silence ("Thank you.") is not a command
+                    return self._finish(ev, Verdict.IGNORE, min(p, 0.05), "none",
+                                        reasons_with(Reason("hallucination", "hard", 0.0, f"{hall:.2f}")), feats)
+                return self._finish(ev, Verdict.ACT, max(p, cfg.addressee.act), "wake" if has_wake else "followup",
+                                    reasons_with(Reason("wake_text" if has_wake else "followup_open", "hard", 0.0,
+                                                        "wake word" if has_wake else "in a session")), feats)
+            return self._finish(ev, Verdict.IGNORE, min(p, 0.05), "none",
+                                reasons_with(Reason("no_session", "hard", 0.0, "say Nimbus first")), feats)
+
         if wt >= WAKE_TEXT_MIN and g("lex.cmd") >= CMD_MIN and hall < HALL_MAX_FOR_ACT \
                 and not tts_echo and not foreign_playback and not foreign_voice:
             return self._finish(ev, Verdict.ACT, max(p, cfg.addressee.act), "wake",

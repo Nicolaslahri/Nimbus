@@ -515,6 +515,8 @@ class AddrCfg:
     followup_act: float = 0.50
     media_bonus: float = 0.10
     game_bonus: float = 0.15
+    session: bool = False      # "Nimbus" opens a session_s session, no addressee guessing (the live app turns it on)
+    session_s: float = 20.0
 
 
 @dataclass
