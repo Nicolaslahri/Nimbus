@@ -49,6 +49,38 @@ CALL_TITLE_RE = re.compile(
     r"microsoft teams|\bteams\b|huddle|discord|skype|webex|jitsi|whereby|"
     r"\bon a call\b|video call|voice call)", re.I)
 HEADSET_RE = re.compile(r"(headset|headphone|bluez|bluetooth|usb|airpods|buds|earphone)", re.I)
+_SINK_KIND: dict = {}
+
+
+def sink_is_headset(sink: str, headset_re=HEADSET_RE) -> bool:
+    """Does this output go to the ears? The device's own form factor first (a Bluetooth soundbar such as the HT-A9 says
+    "speaker"; live 2026-12-21 it was taken for headphones by its bluez name), the name pattern only as a fallback."""
+    if not sink:
+        return False
+    hit = _SINK_KIND.get(sink)
+    if hit and time.monotonic() - hit[0] < 10.0:
+        return hit[1]
+    hs = bool(headset_re.search(sink))
+    try:
+        info = subprocess.run(["pactl", "list", "sinks"], capture_output=True, text=True, timeout=0.5).stdout
+        block = next((b for b in info.split("Sink #") if f"Name: {sink}\n" in b), "")
+        ff = (re.search(r'device\.form_factor = "([^"]*)"', block) or [None, ""])[1].lower()
+        icon = (re.search(r'device\.icon_name = "([^"]*)"', block) or [None, ""])[1].lower()
+        port = (re.search(r"Active Port: (\S+)", block) or [None, ""])[1].lower()
+        if "headphone" in port or "headset" in port:
+            hs = True                   # a laptop's jack with headphones in: same device, the port says it
+        elif "speaker" in port or "hdmi" in port:
+            hs = False
+        elif ff in ("speaker", "tv", "computer", "hifi", "car") or "speaker" in icon:
+            hs = False
+        elif ff in ("headset", "headphone", "hands-free", "handset", "earbud") or any(k in icon for k in ("headset", "headphone")):
+            hs = True
+        elif block and "usb" in sink.lower() and not re.search(r"headset|headphone|arctis|hyperx|airpods|buds", sink, re.I):
+            hs = False                  # an unknown USB device: speakers (a needless duck beats hearing a video)
+    except Exception:  # noqa: BLE001
+        pass
+    _SINK_KIND[sink] = (time.monotonic(), hs)
+    return hs
 # Fullscreen windows of these classes are not games (video is MEDIA, not GAME).
 _NON_GAME_CLASSES = re.compile(
     r"^(firefox|chromium|google-chrome|chrome|brave|vivaldi|opera|zen|librewolf|"
@@ -299,7 +331,7 @@ class LinuxProbe:
         playing_apps = sorted(set(pc.get("sink_apps", [])) | set(pc.get("mpris", [])))
         sink = pc.get("sink", "")
         source = pc.get("source", "")
-        headset = bool(self.headset_re.search(sink)) if sink else bool(
+        headset = sink_is_headset(sink, self.headset_re) if sink else bool(
             source and self.headset_re.search(source))
         fcls, ftitle, ffs = pc.get("focus", ("", "", False))
         self.last = ProbeSample(

@@ -897,7 +897,15 @@ class Pipeline:
         (a video or a room talking must not make it pulse, 2026-12-21). Without session mode: always."""
         if not getattr(self.cfg.addressee, "session", False) or self._ptt_on:
             return True
-        return getattr(self, "_wake_live", False) or self.clock.now() < getattr(self.addressee, "_session_until", 0.0)
+        if getattr(self, "_wake_live", False):
+            return True
+        try:   # a video on speakers: no follow-up window, so the orb does not react to the video's speech
+            tr = getattr(self.stages.get("context"), "tracker", None)
+            if tr is not None and _sibling("core").Mode.MEDIA == tr.mode:
+                return False
+        except Exception:  # noqa: BLE001
+            pass
+        return self.clock.now() < getattr(self.addressee, "_session_until", 0.0)
 
     def _on_level(self, p: dict) -> None:
         if (self._speaking and self._engaged()) or self._ptt_on:

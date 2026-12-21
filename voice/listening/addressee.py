@@ -502,7 +502,12 @@ class Addressee(StageBase):
             # commands and scroll follow-ons in a session always go through ("Sonic, scroll down" ... "more"): only chatter
             # is held back by media or a noisy room (live 18:09: every "More." was dropped as media_mode)
             commandish = g("lex.cmd") >= 0.5 or bool(_FOLLOW_ON.match(text.lower()))
-            if not has_wake and now < until and not commandish and (g("ctx.media") >= 0.5 or noisy):
+            # a video playing on speakers (ctx.media means playing AND not on a headset): no follow-ups at all, every
+            # command needs "Sonic" (owner's choice 2026-12-21); its speech runs into anything said without the wake word
+            if not has_wake and g("ctx.media") >= 0.5:
+                return self._finish(ev, Verdict.IGNORE, min(p, 0.05), "none",
+                                    reasons_with(Reason("media_mode", "hard", 0.0, "video on speakers: say Sonic")), feats)
+            if not has_wake and now < until and not commandish and noisy:
                 return self._finish(ev, Verdict.IGNORE, min(p, 0.05), "none",
                                     reasons_with(Reason("media_mode", "hard", 0.0,
                                                         "media playing: say Sonic" if g("ctx.media") >= 0.5 else "noisy room: say Sonic")), feats)
