@@ -7211,6 +7211,9 @@ class Task:
             log_line(f"spot box={rect} snapped={bool(exact)}")
             emit("spotlight", {"rect": rect, "label": str(a.get("label") or "")[:60],
                                "ms": int(a.get("ms") or 7000)})
+            if not exact and not WIN and str(a.get("label") or "").strip():
+                # nothing on screen to snap to (a face in a video, a photo in a viewer): a close look tightens the ring
+                threading.Thread(target=self.spot_refine, args=(list(rect), str(a.get("label"))), daemon=True).start()
             return "ringed it"
         if do == "wheel":  # scroll the window the user is working in, not whatever is under the mouse
             n = int(a.get("notches", 5))
@@ -8022,6 +8025,41 @@ class Task:
             host = re.sub(r"^https?://(www\.)?", "", str(a["url"])).split("/")[0]
             return host[:40]
         return ""
+
+    def spot_refine(self, rect: list, label: str) -> None:
+        """Crop round the model's loose box, ask the warm brain for a tight box of `label` in the crop, move the ring."""
+        try:
+            t0 = time.time()
+            x, y, w, h = rect
+            m = 0.6 * max(w, h)
+            sx, sy = self.screen.x, self.screen.y
+            rx0, ry0 = max(sx, int(x - m)), max(sy, int(y - m))
+            rx1, ry1 = min(sx + self.screen.w, int(x + w + m)), min(sy + self.screen.h, int(y + h + m))
+            if rx1 - rx0 < 20 or ry1 - ry0 < 20:
+                return
+            png = subprocess.run(["grim", "-s", "1", "-g", f"{rx0},{ry0} {rx1 - rx0}x{ry1 - ry0}", "-"], capture_output=True,
+                                 timeout=3).stdout
+            from PIL import Image  # noqa: PLC0415
+            im = Image.open(io.BytesIO(png)).convert("RGB")
+            k = min(1.0, 768 / max(im.size))
+            if k < 1:
+                im = im.resize((round(im.width * k), round(im.height * k)))
+            buf = io.BytesIO(); im.save(buf, "JPEG", quality=85)
+            b64 = base64.b64encode(buf.getvalue()).decode()
+            rules = (f'This picture is {im.width}x{im.height} px. Find "{label}" in it. Reply with JSON only: '
+                     '{"box":[x,y,w,h]} tight round it in this picture\'s pixels (top-left x,y, width, height), or {"box":null} '
+                     'if it is not there.')
+            out = self.d.warm_ask(rules, [{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": b64}}])
+            box = (out or {}).get("box")
+            if not (isinstance(box, list) and len(box) == 4):
+                log_line(f"spot refine: no box ({str(out)[:80]})")
+                return
+            bx, by, bw, bh = (float(v) / k for v in box)
+            new = [round(rx0 + bx), round(ry0 + by), max(8, round(bw)), max(8, round(bh))]
+            log_line(f"spot refine {rect} -> {new} in {int((time.time() - t0) * 1000)} ms")
+            emit("spotlight", {"rect": new, "label": label[:60], "ms": 6000})
+        except Exception as e:  # noqa: BLE001 - the loose ring stays
+            log_line(f"spot refine failed: {e}")
 
     def spot_snap(self, a: dict, rect: list) -> list | None:
         """The exact box of what a loose model box means: the page element it names (n) or overlaps, a picture on the
