@@ -38,6 +38,7 @@ ColumnLayout {
     // true: the event was ours and is fully dealt with. false: the host carries on (jobs still draw their card).
     function handle(ev, d) {
         if (ev === "repo_pick") { pick = d; ui.expanded = true; return true }
+        if (ev === "repo_pick_done") { if (pick && pick.id === d.id) pick = null; return true }   // answered by voice
         if (ev === "repo_plan") { plan = d; ui.expanded = true; return true }
         if (ev === "ask_secret") { secret = d; ui.expanded = true; return true }
         if (ev === "elevate") { elevate = d; ui.expanded = true; return true }

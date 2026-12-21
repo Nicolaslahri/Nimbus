@@ -10688,6 +10688,17 @@ class Daemon:
         emit("ack", {"run": run, "side": bool(busy)})   # the bar knows Nimbus has it, within milliseconds; side: a request turned away or queued, the live run is not its
         if o.get("text"):
             self.last_request = dict(o)
+        try:   # a spoken answer to the open "Which one?" repo list (it only took clicks)
+            vp = self.setup.interact.voice_pick(str(o.get("text") or "")) if o.get("text") and getattr(self, "setup", None) else None
+        except Exception:  # noqa: BLE001
+            vp = None
+        if vp:
+            qid, idx, label = vp
+            self.setup.handle_cmd({"cmd": "repo_pick", "id": qid, "choice": idx})
+            emit("repo_pick_done", {"id": qid})
+            emit("say", "None of these, searching again" if idx is None else f"Picked {label}")
+            self.end_run(run, "done", verified=True)
+            return
         if o.get("text") and self.loops is not None and OPENS_SOMETHING.search(str(o["text"])):
             # "open YouTube" while the page scrolls by itself: the scroll belonged to the old page (owner 2026-12-21)
             try:
