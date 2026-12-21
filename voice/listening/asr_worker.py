@@ -68,7 +68,17 @@ K_PCM = 2
 MAX_FRAME = 64 << 20          # 64 MiB of PCM is ~33 minutes: anything bigger is a desync
 MAX_JSON = 1 << 20
 HINGLISH_PROMPT = "Hinglish: kholo browser, volume kam karo"
-NIMBUS_PROMPT = "Nimbus, scroll down. Faster. Go to the top. Nimbus, open YouTube."   # spells the name for Whisper ("Then"/"Let us" otherwise)
+# The spoken wake word is "Sonic" (owner, 2026-12-21: benchmark on his voice, turbo with no hint 2.8% WER and 12/12
+# wakes vs "Nimbus" 17% and 12/15). Whisper is told to expect it, and it is renamed to "Nimbus" as the text leaves
+# here, so everything downstream (session, wake checks, commands) is unchanged. Saying "Nimbus" still works.
+SPOKEN_WAKE = "Sonic"
+NIMBUS_PROMPT = f"{SPOKEN_WAKE}, scroll down. Faster. Go to the top. {SPOKEN_WAKE}, open YouTube."
+_SPOKEN_WAKE_RE = re.compile(r"\b(?:sonic|sonik|sonics|sonic's)\b", re.I)
+
+
+def spoken_wake_to_name(text: str) -> str:
+    """'Sonic, scroll down' -> 'Nimbus, scroll down'."""
+    return _SPOKEN_WAKE_RE.sub("Nimbus", text) if text else text   # spells the name for Whisper ("Then"/"Let us" otherwise)
 DEFAULT_HOTWORDS = "Nimbus Claude ChatGPT Discord Spotify"
 _hot = {"at": 0.0, "mtime": 0.0, "words": DEFAULT_HOTWORDS}
 
@@ -769,7 +779,7 @@ class WhisperBackend:
         if cand.get("echo"):
             text, segs = "", ()
         else:
-            text, segs = cand["text"], cand["segs"]
+            text, segs = spoken_wake_to_name(cand["text"]), cand["segs"]
         reason = cand["reason"]
         t = Transcript(text, lang, float(lang_p), tuple(segs), int((time.monotonic() - t0) * 1000),
                        req.audio_s, req.mode == "partial", not reason, reason)
