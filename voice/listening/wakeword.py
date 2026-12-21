@@ -277,8 +277,15 @@ def _ratio(a: str, b: str) -> float:
     return difflib.SequenceMatcher(None, a, b).ratio()
 
 
+# The spoken names that wake it. None = every known form of "Nimbus" plus "Sonic" (tests, older setups). The app sets
+# {"sonic", "sonik"} (owner 2026-12-21: Sonic only; "Nimbus" and its mishearings - members, limber - woke it by mistake).
+SPOKEN_NAMES: Optional[frozenset] = None
+
+
 def _name_q(lat: str, skel: str) -> float:
     """Quality 0..1 that this latin/devanagari string is the name."""
+    if SPOKEN_NAMES is not None:
+        return 1.0 if lat and lat in SPOKEN_NAMES else 0.0
     if lat:
         if lat in _KNOWN_LAT:
             return 1.0

@@ -1021,7 +1021,7 @@ class Pipeline:
             text = str(getattr(t.result(timeout=0.45), "text", "") or "").strip()
             until = getattr(self.addressee, "_session_until", 0.0)
             in_session = self.clock.now() < until
-            if text and text != lp["last"] and (in_session or re.search(r"\b(?:nimbus|sonic)\b", text, re.I)):
+            if text and text != lp["last"] and (in_session or re.search(r"\bsonic\b", text, re.I)):
                 lp["last"] = text
                 if not in_session and not getattr(self, "_wake_live", False):
                     self._wake_live = True          # "Nimbus" heard mid-sentence: the orb wakes up now
@@ -2592,6 +2592,7 @@ def main(argv: Optional[list] = None) -> int:
     except Exception:
         cfg = Config()
     cfg.addressee.keep_audio = True   # owner's call: keep all audio for benchmarking
+    _sibling("wakeword").SPOKEN_NAMES = frozenset({"sonic", "sonik"})   # owner 2026-12-21: "Sonic" only wakes it
     cfg.addressee.session = True   # the app: "Nimbus" opens a 20 s session, no guessing (owner's decision 2026-12-21)
     pl = build(cfg, auto=False, out=real_out)
     pl._hang_file = hang
