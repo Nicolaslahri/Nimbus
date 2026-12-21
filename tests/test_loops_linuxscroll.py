@@ -96,7 +96,7 @@ class LinuxScrollTests(unittest.TestCase):
         self.assertGreater(len(dev.events), n)
         # the paused three seconds did not turn into a jump afterwards
         sent = dev.total(ls.REL_WHEEL_HI_RES)
-        self.assertLess(sent, 0.6 * 120 * 7.5)
+        self.assertLess(sent, ls.BASE_NOTCHES_PER_S * 120 * 7.5)
 
     def test_reverse_goes_through_rest_and_flips(self):
         drv, loop, dev, clk = make({"speed": 1.0})
@@ -163,7 +163,7 @@ class LinuxScrollTests(unittest.TestCase):
             clk.advance(0.1)
             total_t += 0.1
             self.assertAlmostEqual(drv.tick(loop), 0.1)
-        want = 0.6 * 4.0 * total_t
+        want = ls.BASE_NOTCHES_PER_S * 4.0 * total_t
         notches = sum(-int(c[-1]) for c in calls)
         self.assertLessEqual(abs(notches - want), 1.0)
         self.assertTrue(all(c[:2] == ["mousemove", "-w"] for c in calls))

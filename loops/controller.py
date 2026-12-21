@@ -85,6 +85,9 @@ def parse(text) -> Command | None:
     t = _norm(text)
     if not t or len(t) > MAX_LEN:
         return None
+    # what Whisper made of "faster" live (2026-12-21), and "10x faster" / "ten times faster" = as fast as it goes
+    t = re.sub(r"^(?:buster|fastest|foster)\W*$", "faster", t)
+    t = re.sub(r"\b(?:\d+\s*x|\d+\s+times|ten\s+times|twice\s+as)\s+(?=faster|quicker|slower)", "much ", t)
     if RE_LIST.match(t):
         return Command("list")
     if RE_STOP_ALL.match(t):
@@ -106,7 +109,8 @@ def parse(text) -> Command | None:
     for rx, op in ((RE_FASTER, "faster"), (RE_SLOWER, "slower")):
         m = rx.match(t)
         if m:
-            return Command(op, amount="half" if m.group(1) or re.search(r"\ba (?:bit|little|touch|tad)\b", t) else None)
+            return Command(op, amount="half" if m.group(1) or re.search(r"\ba (?:bit|little|touch|tad)\b", t)
+                           else "max" if re.search(r"\b(?:much|way|a lot)\b", t) else None)
     if RE_REVERSE.match(t):
         return Command("reverse")
     m = RE_DIR.match(t)
@@ -224,8 +228,14 @@ def handle(text, reg, speak=None) -> Handled | bool:
         l = reg.adjust(None, op)   # the registry repeats the last relative adjust at half size
         return _result(op, "A bit " + op + ".", [l] if l else [])
     if op in ("faster", "slower"):
+        if cmd.amount == "max":   # "much faster" / "10x faster": straight to the top (or bottom) speed
+            from .runtime import SPEED_LADDER   # noqa: PLC0415
+            l = reg.adjust(None, "set", {"speed": SPEED_LADDER[-1] if op == "faster" else SPEED_LADDER[0]})
+            return _result(op, "Much " + op + ".", [l] if l else [])
         l = reg.adjust(None, op, cmd.amount)
-        return _result(op, ("A bit " if cmd.amount else "") + op + ".", [l] if l else [])
+        if l and not cmd.amount:   # a plain "faster" doubles (two ~1.4x rungs): one rung was too small to notice
+            l = reg.adjust(None, op, None) or l
+        return _result(op, ("A bit " if cmd.amount else "") + op.capitalize() + ".", [l] if l else [])
     if op == "reverse":
         l = reg.adjust(None, "reverse")
         return _result(op, "Reversing.", [l] if l else [])

@@ -20,7 +20,7 @@ from typing import Callable
 from .runtime import INPUT_LOCK, Driver, LoopError, speed_value
 
 KIND = "scroll_native"
-BASE_NOTCHES_PER_S = 0.6     # speed 1.0 = 0.6 wheel notches per second: a slow, readable scroll
+BASE_NOTCHES_PER_S = 2.0     # speed 1.0 = 2 notches/s; "slowly" (0.5) = 1/s: readable and visibly moving (0.6 looked dead)
 HI_RES_PER_NOTCH = 120
 TICK_S = 1.0 / 60.0
 YDOTOOL_TICK_S = 0.1         # 10 Hz, bigger (whole-notch) steps

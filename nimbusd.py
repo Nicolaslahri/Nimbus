@@ -2183,6 +2183,11 @@ def _fast_path(text: str, bridge: Bridge, overlay: bool = False, last_app: str =
         if re.search(r"\b(?:bit|little)\b", low):
             n = 3 if n > 0 else -3
         return f"Scroll {'down' if n > 0 else 'up'}", [{"do": "wheel", "notches": n}]
+    m = re.match(r"^(?:(?:ok(?:ay)?|now|and|let'?s|let\s+us|can\s+you|just)\s+)?(?:scroll|go|jump|take\s+me)\s+(?:back\s+)?(?:up\s+)?"
+                 r"to\s+(?:the\s+)?(top|bottom|end|start|beginning)(?:\s+of\s+(?:the|this)\s+page)?$", low)
+    if m:   # "go back to top": instant, no model (took 1.4-1.9 s through it)
+        top = m.group(1) in ("top", "start", "beginning")
+        return ("Top" if top else "Bottom"), [{"do": "wheel", "to": "top" if top else "bottom", "notches": -1 if top else 1}]
     m = re.match(r"^(?:(?:ok(?:ay)?|now|and|let'?s|let\s+us|can\s+you|just)\s+)?(?:scroll|go|page|move)\s+(up|down)"
                  r"(?:\s+(?:a\s+)?(lot|little|bit|\d+))?(?:\s+(?:a\s+)?(?:bit|little|more))?$", low)
     if m:
@@ -7174,7 +7179,7 @@ class Task:
                 self.d.scroll_window, self.d.scroll_window_t = w["address"], time.time()
             if br.up and w and BROWSERS.search(str(w.get("class", ""))):
                 try:
-                    r = br.call("scroll", pages=round(0.8 * n / 6, 2))
+                    r = br.call("scroll", to=a["to"]) if a.get("to") else br.call("scroll", pages=round(0.8 * n / 6, 2))
                     if r.get("moved") or (n > 0 and r.get("at_bottom")) or (n < 0 and r.get("at_top")):
                         return "scrolled the page" + (" (at the bottom)" if n > 0 and r.get("at_bottom") else
                                                       " (at the top)" if n < 0 and r.get("at_top") else "")
@@ -7183,6 +7188,10 @@ class Task:
             if w and not _pointer_in(w):
                 h.move(round(w["at"][0] + w["size"][0] / 2), round(w["at"][1] + w["size"][1] / 2))
                 time.sleep(0.04)
+            if a.get("to"):   # not a browser: Ctrl+Home / Ctrl+End in the window
+                desktop.focus_target_window()
+                h.keys("ctrl+Home" if a["to"] == "top" else "ctrl+End")
+                return f"went to the {a['to']}"
             h.scroll(n)
             return f"scrolled {w['class'] if w else 'under the pointer'}"
         if do == "close_window":

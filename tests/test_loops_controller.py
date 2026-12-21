@@ -151,7 +151,9 @@ class Handle(unittest.TestCase):
         controller.handle("a bit less", r)
         controller.handle("speed 2x", r)
         controller.handle("up", r)
-        self.assertEqual(r.calls, [("adjust", None, "faster", None), ("adjust", None, "slower", None),
+        # a plain faster/slower is two ladder rungs (a doubling): one ~1.4x rung was too small to notice live
+        self.assertEqual(r.calls, [("adjust", None, "faster", None), ("adjust", None, "faster", None),
+                                   ("adjust", None, "slower", None), ("adjust", None, "slower", None),
                                    ("adjust", None, "faster", "half"), ("adjust", None, "reverse", None),
                                    ("adjust", None, "more", None), ("adjust", None, "less", None),
                                    ("adjust", None, "set", 2.0), ("adjust", None, "set", {"dir": -1})])
@@ -189,10 +191,10 @@ class RealRegistry(unittest.TestCase):
 
     def test_ladder_and_half_steps(self):
         controller.handle("faster", self.reg)
-        self.assertEqual(self.loop.params["speed"], 1.4)
+        self.assertEqual(self.loop.params["speed"], 2.0)      # doubles
         controller.handle("slow down", self.reg)
         controller.handle("slower", self.reg)
-        self.assertEqual(self.loop.params["speed"], 0.7)
+        self.assertEqual(self.loop.params["speed"], 0.5)
         controller.handle("faster", self.reg)
         controller.handle("a bit more", self.reg)   # repeats the last 'faster' at half size
         self.assertGreater(self.loop.params["speed"], 1.0)

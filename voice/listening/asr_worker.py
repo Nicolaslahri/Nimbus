@@ -68,7 +68,7 @@ K_PCM = 2
 MAX_FRAME = 64 << 20          # 64 MiB of PCM is ~33 minutes: anything bigger is a desync
 MAX_JSON = 1 << 20
 HINGLISH_PROMPT = "Hinglish: kholo browser, volume kam karo"
-NIMBUS_PROMPT = "Nimbus, scroll down. Nimbus, open YouTube."   # spells the name for Whisper ("Then"/"Let us" otherwise)
+NIMBUS_PROMPT = "Nimbus, scroll down. Faster. Go to the top. Nimbus, open YouTube."   # spells the name for Whisper ("Then"/"Let us" otherwise)
 DEFAULT_HOTWORDS = "Nimbus Claude ChatGPT Discord Spotify"
 _hot = {"at": 0.0, "mtime": 0.0, "words": DEFAULT_HOTWORDS}
 
