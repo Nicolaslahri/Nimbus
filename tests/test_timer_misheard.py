@@ -43,3 +43,13 @@ class MisheardTimer(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TimerWithAName(unittest.TestCase):
+    """Live 2026-12-21: 'Set a timer for 5 minute and call it pasta' became a scheduled job 'Claude pasta'."""
+
+    def test_named_timers_are_timers(self):
+        for t in ("set a timer for 5 minutes and call it pasta", "Set a timer for 5 minute and call it pasta",
+                  "set a pasta timer for 5 minutes", "set a timer for 5 minutes called pasta"):
+            label, a = quick.match(t)
+            self.assertEqual((a["do"], a["secs"], a["label"]), ("timer", 300.0, "pasta"), t)

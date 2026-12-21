@@ -1899,16 +1899,22 @@ def _timer_junk(m):
     return {"do": "timer", "secs": seconds_of(m.group(1) or m.group(2)), "label": ""}
 
 
-@rule(r"^(?:set|start|put)?\s*(?:a|an)?\s*" + DUR + r"\s*timer(?:\s+(?:for|called|named)\s+(.+))?$")
+@rule(r"^(?:set|start|put)?\s*(?:a|an)?\s*" + DUR + r"\s*timer(?:\s+(?:and\s+)?(?:for|called|named|to|call\s+it|name\s+it|label\s+it|titled)\s+(.+))?$")
 def _timer1(m):
     if seconds_of(m.group(1)) is None or re.fullmatch(r"(?:us|uh|ah|um)\s*s?", m.group(1).strip(), re.I):
         return None
     return {"do": "timer", "secs": seconds_of(m.group(1)), "label": (m.group(2) or "").strip()}
 
 
-@rule(r"^(?:(?:set|start|put)\s+(?:a|an)?\s*)?timer\s+(?:for|of|to)\s+" + DUR + r"(?:\s+(?:for|called|named|to)\s+(.+))?$")
+@rule(r"^(?:(?:set|start|put)\s+(?:a|an)?\s*)?timer\s+(?:for|of|to)\s+" + DUR + r"(?:\s+(?:and\s+)?(?:for|called|named|to|call\s+it|name\s+it|label\s+it|titled)\s+(.+))?$")
 def _timer2(m):
     return {"do": "timer", "secs": seconds_of(m.group(1)), "label": (m.group(2) or "").strip()}
+
+
+@rule(r"^(?:set|start|put)\s+(?:a|an|the|my)\s+([a-z][a-z ]{1,30}?)\s+timer\s+(?:for|of|to)\s+" + DUR + r"$")
+def _timer_named_first(m):   # "set a pasta timer for 5 minutes"
+    secs = seconds_of(m.group(2))
+    return {"do": "timer", "secs": secs, "label": m.group(1).strip()} if secs else None
 
 
 @rule(r"^(?:set an alarm|wake me up)\s+(?:for|at)\s+(.+?)(?:\s+(?:for|to)\s+(.+))?$")
@@ -3338,6 +3344,14 @@ def match(text: str) -> tuple[str, dict] | None:
     if glued:  # speech-to-text glues the verb to the site: "OpenGoogle.com", "OpenChess.com"
         site = glued.group(1).lower()
         return "Quicklink", {"do": "custom", "kind": "link", "name": site, "url": f"https://{site}/", "query": ""}
+    if re.match(r"^(?:set|start|put)\s+(?:a|an|the|my)\b.*\btimer\b|^timer\b", t, re.I):   # a timer, never a scheduled job
+        for rx, fn in RULES:                                                                  # (live: "...and call it pasta"
+            if fn.__name__.startswith("_timer"):                                              #  became a job "Claude pasta")
+                m2 = rx.match(t)
+                if m2:
+                    got = fn(m2)
+                    if got:
+                        return LABELS.get(got.get("do"), "Timer"), got
     sched = _sched_match(t)  # jobs: "in an hour ...", "every weekday ...", "cancel the 9 am one", "list my jobs"
     if sched:
         return LABELS["schedule"], sched
