@@ -14,12 +14,14 @@ class Interact:
         self.answers: dict[str, object] = {}
         self.pending: set[str] = set()
         self.picks: dict[str, list] = {}       # open "Which one?" questions: id -> candidates (a spoken answer picks)
+        self.open: dict[str, str] = {}          # every open question: id -> event (repo_plan, elevate, ...)
 
     def ask(self, event: str, payload: dict, timeout: float = 600, cancel: threading.Event | None = None):
         """Emit `event` with a fresh id and wait. Returns the answer, or None on timeout or cancel."""
         qid = f"rs{time.time_ns()}"
         with self.cv:
             self.pending.add(qid)
+            self.open[qid] = event
             if event == "repo_pick":
                 self.picks[qid] = list(payload.get("candidates") or [])
         self.emit(event, dict(payload, id=qid, timeout_s=timeout))
@@ -39,6 +41,7 @@ class Interact:
                 self.pending.discard(qid)
                 self.answers.pop(qid, None)
                 self.picks.pop(qid, None)
+                self.open.pop(qid, None)
 
     def answer(self, qid: str, value) -> bool:
         """False when nobody is waiting for that id (late or forged answers are ignored)."""
@@ -83,6 +86,30 @@ class Interact:
         if best is not None and len(words) <= 4 and (score >= 2 or (score >= 1 and anchored)):
             c = cands[best]
             return qid, best, f"{c.get('owner')}/{c.get('name')}"
+        return None
+
+    def voice_answer(self, text: str):
+        """A spoken answer to whatever setup question is open: (cmd dict for Service.handle_cmd, what to say) or None.
+        The plan card (install / cancel), the admin-rights card (done / skip) and the repo list. A secret is never
+        answered by voice. Owner 2026-12-21: "can't speak here as well"."""
+        import re  # noqa: PLC0415
+        with self.cv:
+            if not self.open:
+                return None
+            qid, event = next(reversed(self.open.items()))
+        t = re.sub(r"^\W*(?:sonic|nimbus)\W+", "", text.lower()).strip(" .!?")
+        yes = re.fullmatch(r"(?:yes|yeah|yep|sure|ok(?:ay)?|install(?: it)?|go(?: ahead)?|do it|start|set (?:it )?up|confirm|"
+                           r"go for it|let'?s go|proceed|continue|carry on|done|finished|i did it|it'?s done)(?: please)?", t)
+        no = re.fullmatch(r"(?:no|nope|cancel|stop|don'?t|never ?mind|forget it|skip(?: it)?|not now|abort)(?: please)?", t)
+        if event == "repo_plan" and (yes or no):
+            return {"cmd": "repo_plan", "id": qid, "decision": "yes" if yes else "no"}, ("Installing" if yes else "Cancelled")
+        if event == "elevate" and (yes or no):
+            return {"cmd": "elevate_done", "id": qid, "ok": bool(yes)}, ("Carrying on" if yes else "Skipped")
+        if event == "repo_pick":
+            vp = self.voice_pick(text)
+            if vp:
+                q, idx, label = vp
+                return {"cmd": "repo_pick", "id": q, "choice": idx}, ("None of these, searching again" if idx is None else f"Picked {label}")
         return None
 
     def owns(self, qid: str) -> bool:
