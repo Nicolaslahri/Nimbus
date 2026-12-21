@@ -23,6 +23,8 @@ Timeline of one turn
 """
 from __future__ import annotations
 
+import re
+
 import collections
 import math
 import os
@@ -382,6 +384,12 @@ class _Eval:
         self.p: Optional[float] = None
         self.text = ""
         self.t_real = 0.0
+
+
+_COMPLETE_CMD = re.compile(
+    r"(?:volume (?:up|down|max|\d+(?: percent)?)|(?:un)?mute|pause|play|resume|stop|next(?: song| track| video)?|"
+    r"previous(?: song| track)?|skip(?: this| song| track)?|louder|quieter|what time is it|what s the time|what day is it|"
+    r"cancel|never mind|go back|close (?:this )?tab|full ?screen|exit full ?screen)")
 
 
 @register("endpoint")
@@ -914,11 +922,13 @@ class Endpoint(StageBase):
         return len(words) == 1 and words[0] in self._barge_words
 
     def _short_cmd(self, text: str) -> bool:
+        """A command that is always complete on its own, so the pause can close early. Only these: a sentence that merely
+        starts like a command ("open youtube ... and play x") must keep the full silence, or it is cut in two (live
+        2026-12-21: 'up on YouTube.' was all that was heard)."""
         words = _strip_wake(normalize_words(text))
-        if not 1 <= len(words) <= 6:
+        if not 1 <= len(words) <= 4:
             return False
-        h = _heur_p(" ".join(words))
-        return h is not None and h >= 0.7
+        return bool(_COMPLETE_CMD.fullmatch(" ".join(words)))
 
     def _target(self, sil: float) -> float:
         base, mx = self._base, self._max

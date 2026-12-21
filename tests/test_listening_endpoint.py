@@ -437,8 +437,13 @@ class FastStop(unittest.TestCase):
             self.assertAlmostEqual(sil, 0.4, delta=0.03, msg=w)
 
     def test_complete_short_command_with_high_p(self):
-        sil, _ = self.sil(FakeTurn(0.9), "turn off the lights")
+        sil, _ = self.sil(FakeTurn(0.9), "volume up")
         self.assertAlmostEqual(sil, 0.4, delta=0.03)
+
+    def test_a_sentence_that_only_starts_like_a_command_keeps_the_full_pause(self):
+        # live 2026-12-21: "open youtube ... and play x" was cut at the pause and only "up on YouTube." was heard
+        sil, _ = self.sil(FakeTurn(0.9), "turn off the lights")
+        self.assertAlmostEqual(sil, 0.6, delta=0.03)
 
     def test_short_command_but_low_p_keeps_default(self):
         sil, _ = self.sil(FakeTurn(0.7), "turn off the lights")
