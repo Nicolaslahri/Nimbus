@@ -17,7 +17,7 @@ KINDS = ("scroll", "skip_ads", "refresh", "click", "watch", "keep_awake", "hold_
 OPS = ("stop", "pause", "resume", "faster", "slower", "reverse", "more", "less", "stop_all", "list", "set")
 STOP_ON = ("blur", "takeover", "end")
 PARAMS = {
-    "scroll": ("speed", "dir", "wpm", "speak"),
+    "scroll": ("speed", "dir", "wpm", "speak", "at"),
     "skip_ads": (),
     "refresh": ("every_s", "until", "speed"),
     "click": ("text", "selector", "every_s", "speed"),

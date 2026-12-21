@@ -6746,12 +6746,11 @@ class Task:
                 w = self.scroll_target()
                 # Linux: the smooth native wheel loop for every window, the browser included (the extension's page loop
                 # hung: loop_start timed out after 5 s, 2026-12-21); elsewhere the browser keeps its page loop
-                if w and (not WIN or not (br.up and BROWSERS.search(str(w.get("class", ""))))):
+                if w and not WIN:   # the native wheel loop: over the meant window (pointer moved there once if needed)
                     at = None if _pointer_in(w) else [round(w["at"][0] + w["size"][0] / 2), round(w["at"][1] + w["size"][1] / 2)]
-                    for d in [a, *(a.get("actions") or [])]:
-                        if d.get("kind") == "scroll":
-                            d["kind"] = "scroll_native"
-                            if at:
+                    if at:
+                        for d in [a, *(a.get("actions") or [])]:
+                            if d.get("kind") == "scroll":
                                 d.setdefault("params", {})["at"] = at
                 elif w and hypr("activewindow").get("address") != w["address"]:
                     dispatch(f'hl.dsp.focus({{ window = "address:{w["address"]}" }})')
@@ -9578,6 +9577,10 @@ class Daemon:
             reg = loops_pkg.install(emit=send, bridge=self.bridge, active_window=active_window_address,
                                     pointer=lambda: (lambda c: (c["x"], c["y"]))(hypr("cursorpos")),
                                     notify=lambda t: emit("say", t))
+            if not WIN and "scroll_native" in reg.drivers:
+                # Linux: "keep scrolling" is the smooth uinput wheel over the meant window, the browser included (the
+                # extension's page loop hung: loop_start timed out after 5 s, 2026-12-21)
+                reg.drivers["scroll"] = reg.drivers["scroll_native"]
             wd = loops_pkg.part("webdrv")
             self.bridge.on_loop = lambda msg: wd.on_event(reg, msg)
             reg.on_event(lambda e: emit("say", e["say"]) if e.get("type") == "warn" else None)
