@@ -4657,8 +4657,26 @@
  },
  "scroll to the bottom of the page": {
   "command": true,
-  "fast_down": null,
-  "fast_up": null,
+  "fast_down": [
+   "Bottom",
+   [
+    {
+     "do": "wheel",
+     "notches": 1,
+     "to": "bottom"
+    }
+   ]
+  ],
+  "fast_up": [
+   "Bottom",
+   [
+    {
+     "do": "wheel",
+     "notches": 1,
+     "to": "bottom"
+    }
+   ]
+  ],
   "quick": null
  },
  "scroll up a lot": {
