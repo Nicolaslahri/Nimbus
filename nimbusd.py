@@ -658,6 +658,15 @@ def click_selector_call(br, a: dict, tab: int | None = None):
 
 
 BROWSERS = re.compile(r"chrom|brave|vivaldi|edge|opera|thorium|helium", re.I)
+def _pointer_in(w: dict) -> bool:
+    """Is the mouse pointer over window w (a hyprctl client)?"""
+    try:
+        cp = hypr("cursorpos")
+        return w["at"][0] <= cp["x"] < w["at"][0] + w["size"][0] and w["at"][1] <= cp["y"] < w["at"][1] + w["size"][1]
+    except Exception:  # noqa: BLE001
+        return False
+
+
 LAST_SCROLL: list = [0, 0.0]   # [notches, when] of the last scroll: "keep going" / "more" repeat it
 NON_PREMIERE_WIN = re.compile(r"mozilla|firefox|cabinetwclass", re.I)  # Windows classes that are never Premiere (Firefox, Explorer)
 ANY_BROWSER = re.compile(r"firefox|zen|librewolf|waterfox|floorp|safari|epiphany|falkon|tor.?browser|mullvad", re.I)   # no page bridge, still a browser
@@ -6733,6 +6742,17 @@ class Task:
         if do == "loop":
             if self.dry:
                 return "would start or control a loop"
+            if a.get("kind") == "scroll":
+                w = self.scroll_target()
+                if w and not (br.up and BROWSERS.search(str(w.get("class", "")))):
+                    at = None if _pointer_in(w) else [round(w["at"][0] + w["size"][0] / 2), round(w["at"][1] + w["size"][1] / 2)]
+                    for d in [a, *(a.get("actions") or [])]:
+                        if d.get("kind") == "scroll":
+                            d["kind"] = "scroll_native"
+                            if at:
+                                d.setdefault("params", {})["at"] = at
+                elif w and hypr("activewindow").get("address") != w["address"]:
+                    dispatch(f'hl.dsp.focus({{ window = "address:{w["address"]}" }})')
             return loops_pkg.part("action").run(a, self.d) if loops_pkg and loops_pkg.part("action") else "loops are not available"
         if self.dry and do not in ("wait",):
             if do == "run":
@@ -7147,7 +7167,10 @@ class Task:
             # a browser in front: the page scrolls itself (the extension finds Gmail's inner list, YouTube's comments...)
             # by most of a screen, and says whether it moved; the wheel (6 notches, pointer jumped to the middle) was
             # often too little or landed on a part that does not scroll
-            if br.up and any(w.get("focused") and BROWSERS.search(str(w.get("app", ""))) for w in windows):
+            w = self.scroll_target()
+            if br.up and w and BROWSERS.search(str(w.get("class", ""))):
+                if hypr("activewindow").get("address") != w["address"]:   # the extension scrolls the browser's front tab
+                    dispatch(f'hl.dsp.focus({{ window = "address:{w["address"]}" }})')
                 try:
                     r = br.call("scroll", pages=round(0.8 * n / 6, 2))
                     if r.get("moved") or (n > 0 and r.get("at_bottom")) or (n < 0 and r.get("at_top")):
@@ -7155,8 +7178,7 @@ class Task:
                                                       " (at the top)" if n < 0 and r.get("at_top") else "")
                 except Exception:  # noqa: BLE001 - the wheel below still works
                     pass
-            w = self.scroll_target()
-            if w:
+            if w and not _pointer_in(w):
                 h.move(round(w["at"][0] + w["size"][0] / 2), round(w["at"][1] + w["size"][1] / 2))
                 time.sleep(0.04)
             h.scroll(n)
@@ -7407,16 +7429,35 @@ class Task:
         raise ValueError(f"unknown action {do!r}")
 
     def scroll_target(self) -> dict | None:
-        """The window Nimbus last worked in (if that was within a minute), else the active window."""
+        """Which window "scroll" means. The user's last move decides, else the conversation does (owner, 2026-12-21):
+        the window Nimbus just worked in (within a minute) while the user has not moved the mouse or switched
+        windows since; otherwise the window under the mouse pointer (like a real wheel), else the focused one."""
         clients = {c["address"]: c for c in hypr("clients") if c.get("mapped")}
-        last = self.d.last_window
-        if last and time.time() - self.d.last_task_end < 60 and last in clients:
-            return clients[last]
         try:
-            a = hypr("activewindow")
-            return clients.get(a.get("address")) or None
+            fw = clients.get((hypr("activewindow") or {}).get("address"))
         except Exception:  # noqa: BLE001
-            return None
+            fw = None
+        try:
+            cur = hypr("cursorpos")
+            cx, cy = int(cur["x"]), int(cur["y"])
+        except Exception:  # noqa: BLE001
+            cx = cy = None
+        last = clients.get(self.d.last_window) if time.time() - self.d.last_task_end < 60 else None
+        if last is not None:
+            lc = getattr(self.d, "last_cursor", None)
+            moved = cx is not None and lc is not None and (abs(cx - lc[0]) > 40 or abs(cy - lc[1]) > 40)
+            switched = fw is not None and fw["address"] != last["address"]
+            if not moved and not switched:
+                return last
+        if cx is not None:
+            view = hypr_view()
+            shown = {view[0], *view[2]} if view else None
+            under = [c for c in clients.values()
+                     if c["at"][0] <= cx < c["at"][0] + c["size"][0] and c["at"][1] <= cy < c["at"][1] + c["size"][1]
+                     and (shown is None or (c.get("workspace") or {}).get("id") in shown)]
+            if under:
+                return min(under, key=lambda c: c.get("focusHistoryID", 99))
+        return fw
 
     @staticmethod
     def app_window(target: str, cmd: str) -> dict | None:
@@ -10668,6 +10709,8 @@ class Daemon:
             aw = desktop.active_window() or {}
             self.last_window = aw.get("address", "") or self.last_window
             self.last_app = aw.get("class", "") or self.last_app
+            cp = hypr("cursorpos")
+            self.last_cursor = (int(cp["x"]), int(cp["y"]))   # "has the user moved since?" (scroll_target)
         except Exception:  # noqa: BLE001
             pass
 
