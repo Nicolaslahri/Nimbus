@@ -2576,6 +2576,7 @@ def main(argv: Optional[list] = None) -> int:
         cfg = _sibling("config").load()
     except Exception:
         cfg = Config()
+    cfg.addressee.keep_audio = True   # owner's call: keep all audio for benchmarking
     cfg.addressee.session = True   # the app: "Nimbus" opens a 20 s session, no guessing (owner's decision 2026-12-21)
     pl = build(cfg, auto=False, out=real_out)
     pl._hang_file = hang

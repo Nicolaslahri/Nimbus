@@ -91,6 +91,25 @@ SESSION_GATE = True     # "Nimbus" opens a session; no addressee guessing (owner
 SESSION_S = 20.0        # seconds a session stays open after the last sentence
 
 
+def _keep_audio(pcm: bytes, verdict: str, text: str, source: str) -> None:
+    """Every utterance the live app hears, kept for benchmarking (owner's call 2026-12-21: keep all, no expiry).
+    ~/.cache/nimbus-audio/<ms>.wav (16 kHz mono s16) + index.tsv: file, verdict, source, text. Off the decision thread."""
+    import os, time, wave  # noqa: E401, PLC0415
+
+    def write() -> None:
+        try:
+            d = os.path.expanduser("~/.cache/nimbus-audio")
+            os.makedirs(d, exist_ok=True)
+            name = f"{int(time.time() * 1000)}.wav"
+            with wave.open(os.path.join(d, name), "wb") as w:
+                w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000); w.writeframes(pcm)
+            with open(os.path.join(d, "index.tsv"), "a", encoding="utf-8") as f:
+                f.write(f"{name}\t{verdict}\t{source}\t{text.replace(chr(9), ' ').replace(chr(10), ' ')}\n")
+        except Exception:  # noqa: BLE001 - a full disk never breaks listening
+            pass
+    threading.Thread(target=write, name="nimbus-keep-audio", daemon=True).start()
+
+
 def _wakeish(w: str) -> bool:
     """A word that is the wake word or a plausible mishearing of it."""
     if w in WAKE_FILLER or w.startswith(_WAKE_STEMS):
@@ -378,6 +397,9 @@ class Addressee(StageBase):
             lat = int(max(0.0, now - ev.utt.t1) * 1000)
         else:
             lat = int(ev.tr.decode_ms) if ev.tr is not None else 0
+        if getattr(self._cfg.addressee, "keep_audio", False) and getattr(ev.utt, "pcm", None):
+            _keep_audio(ev.utt.pcm, verdict.value if hasattr(verdict, "value") else str(verdict),
+                        ev.tr.text.strip() if ev.tr is not None else "", ev.utt.source)
         return Decision(
             utt_id=ev.utt.id, verdict=verdict, p=float(p),
             text=ev.tr.text.strip() if ev.tr is not None else "",
