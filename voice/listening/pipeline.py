@@ -990,7 +990,7 @@ class Pipeline:
             self._watchdog.start()
             if getattr(self.cfg.addressee, "session", False):   # live words on the orb while the owner talks to Nimbus
                 self._lp = {"busy": False, "last": ""}
-                self._live_partials = TickThread(self._live_partial_tick, 0.45, "nimbus-live-partial")
+                self._live_partials = TickThread(self._live_partial_tick, 0.3, "nimbus-live-partial")
                 self._live_partials.start()
             if self.supervisor is not None:
                 _safe(self.supervisor.start)
@@ -1011,7 +1011,7 @@ class Pipeline:
             lp["last"] = ""
             return
         pcm = b"".join(f.pcm for f in list(getattr(ep, "_act", []) or []))
-        if len(pcm) < BYTES_PER_SECOND // 2:      # wait for half a second of speech
+        if len(pcm) < int(BYTES_PER_SECOND * 0.3):   # 0.3 s of speech: "Sonic" is in it, so the orb wakes early
             return
         lp["busy"] = True
         try:

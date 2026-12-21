@@ -401,7 +401,9 @@ function computeBeat(ui, ctx) {
         return mk("steps-of-a-task", GROUPS.working, { scene: "", label: "Working", rows: rows4, acts: [act("Stop", "stop", {})] })
     }
     if (ui.busy === true)
-        return mk("thinking", GROUPS.talking, { scene: "thinking", label: "Thinking", text: (str(ui.status) && ui.status !== "Thinking…") ? str(ui.status) : "", acts: [act("Stop", "stop", {})] })
+        // what was asked stays on screen while it thinks (owner: "sometimes it shows text, sometimes it doesn't")
+        return mk("thinking", GROUPS.talking, { scene: "thinking", label: "Thinking",
+            text: (str(ui.status) && ui.status !== "Thinking…") ? str(ui.status) : str(ui.lastText || ui.partial), acts: [act("Stop", "stop", {})] })
     // a hand gesture: the design's "A gesture" state (label Gesture, scene complete, ~2.6 s): armed, or what it did
     var bgb = D0.background(ui, ctx)    // the Done receipt, a standing goal, a repeating task
     if (bgb) return bgb
